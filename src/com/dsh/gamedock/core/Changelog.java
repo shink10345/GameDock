@@ -24,6 +24,8 @@ public final class Changelog {
     /** 新版本在最前。 */
     public static List<Entry> all() {
         List<Entry> list = new ArrayList<>();
+        list.add(new Entry("0.45.14", "2026-12-03",
+                "安装包改用原生工具链构建，构建更快、不再依赖模拟器，功能与 0.45.13 一致。"));
         list.add(new Entry("0.45.13", "2026-12-03",
                 "「忽略过短记录」选「自定义」时出现 1–120 秒滑条，拖动即时生效。",
                 "整理对接文档：模块边界、Host 契约、数据层、记录引擎、发布流程与已知边界。"));

@@ -77,7 +77,7 @@ sed -i "s/^VERSION_CODE=.*/VERSION_CODE=$NEW_CODE/; s/^VERSION_NAME=.*/VERSION_N
 
 # ---- 2. Changelog ----
 if [ ${#NOTES[@]} -gt 0 ] && ! grep -q "new Entry(\"$VER\"" src/com/dsh/gamedock/core/Changelog.java; then
-  TODAY=$(date +%Y-%m-%d)
+  TODAY=$(TZ=Asia/Shanghai date +%Y-%m-%d)
   python3 - "$VER" "$TODAY" "${NOTES[@]}" <<'PY'
 import io, sys
 ver, date, notes = sys.argv[1], sys.argv[2], sys.argv[3:]
@@ -107,7 +107,7 @@ echo "副本: $DIST_APK"
 
 # ---- 5. 文档同步 ----
 python3 tools/sync_docs.py "$VER" "$NEW_CODE" "$SHA" \
-  "$(date '+%Y-%m-%d %H:%M')"
+  "$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M')"
 
 # ---- 6. git ----
 if [ "$DO_COMMIT" = 1 ]; then
