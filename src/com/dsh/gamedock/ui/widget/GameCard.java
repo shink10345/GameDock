@@ -1,0 +1,464 @@
+package com.dsh.gamedock.ui.widget;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Typeface;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import com.dsh.gamedock.core.Game;
+import com.dsh.gamedock.core.TimeText;
+import com.dsh.gamedock.ui.Icons;
+import com.dsh.gamedock.ui.Motion;
+import com.dsh.gamedock.ui.Ui;
+import com.dsh.gamedock.ui.theme.Theme;
+import com.dsh.gamedock.util.AppIcons;
+
+/**
+ * 游戏库卡片。三种样式共用同一套数据绑定，只换布局：
+ * {@link #STYLE_STANDARD} 标准 2 列、{@link #STYLE_WIDE} 大图标 2 列、
+ * {@link #STYLE_COMPACT} 紧凑单列行。
+ */
+public final class GameCard extends FrameLayout {
+
+    public static final int STYLE_STANDARD = 0;
+    public static final int STYLE_WIDE = 1;
+    public static final int STYLE_COMPACT = 2;
+
+    /** 卡片点击：传入卡片当前绑定的 Game，避免回调持有旧对象。 */
+    public interface OnGame {
+        void run(Game game);
+    }
+
+    private final Theme theme;
+    private final int style;
+    private final int iconSize;
+    // 这些控件由 buildXxx() 按样式创建，构造时只会走其中一支，不能用 final。
+    private ImageView iconView;
+    private TextView letterView;
+    private TextView chip;
+    private TextView titleView;
+    private ImageView starView;
+    private ImageView pinView;
+    private TextView metaView;
+    private TextView infoView;
+    private final OnGame onClick;
+    private final OnGame onLongClick;
+
+    private Game game;
+    private boolean active;
+    /** 上一次绑定的收藏/置顶状态，用于只在"变化时"播过渡。 */
+    private boolean boundFavorite;
+    private boolean boundPinned;
+    private boolean firstBind = true;
+    private long totalMs;
+    private String boundChannel = "";
+
+    public GameCard(Context context, Theme theme, Game game, boolean active,
+                    OnGame onClick, OnGame onLongClick) {
+        this(context, theme, game, active, onClick, onLongClick, STYLE_STANDARD);
+    }
+
+    public GameCard(Context context, Theme theme, Game game, boolean active,
+                    OnGame onClick, OnGame onLongClick, int style) {
+        super(context);
+        this.theme = theme;
+        this.style = style;
+        this.onClick = onClick;
+        this.onLongClick = onLongClick;
+
+        boolean compact = style == STYLE_COMPACT;
+        int cardRadius = compact ? com.dsh.gamedock.ui.M3E.SHAPE_M
+                : com.dsh.gamedock.ui.M3E.SHAPE_L;
+        applyCardBackground();
+        Ui.setRipple(this, theme, cardRadius);
+        setClipToOutline(true);
+        setClickable(true);
+        setFocusable(true);
+        setOnClickListener(v -> {
+            if (this.onClick != null) this.onClick.run(this.game);
+        });
+        setOnLongClickListener(v -> {
+            if (this.onLongClick != null) this.onLongClick.run(this.game);
+            return true;
+        });
+        Ui.pressScale(this);
+
+        if (compact) {
+            iconSize = Ui.dp(context, 42);
+            buildCompact(context);
+        } else if (style == STYLE_WIDE) {
+            iconSize = Ui.dp(context, 64);
+            buildWide(context);
+        } else {
+            iconSize = Ui.dp(context, 50);
+            buildStandard(context);
+        }
+        setPadding(Ui.dp(context, compact ? 10 : 12), Ui.dp(context, compact ? 8 : 12),
+                Ui.dp(context, compact ? 12 : 12), Ui.dp(context, compact ? 8 : 11));
+        setMinimumHeight(Ui.dp(context, compact ? 72 : (style == STYLE_WIDE ? 176 : 128)));
+        bind(game, active);
+    }
+
+    /** 标准 2 列：图标 + 渠道徽标一行，下面是名称与状态。 */
+    private void buildStandard(Context context) {
+        LinearLayout column = Ui.column(context);
+        // 高度用 WRAP_CONTENT：卡片跟着内容长，字体放大时最后一行不会被裁。
+        addView(column, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        LinearLayout top = Ui.row(context);
+        top.setGravity(Gravity.TOP);
+        top.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
+        View spacer = new View(context);
+        top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        chip = buildChip(context);
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipLp.topMargin = Ui.dp(context, 2);
+        top.addView(chip, chipLp);
+        column.addView(top, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout titleRow = titleRow(context, true);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.topMargin = Ui.dp(context, 9);
+        column.addView(titleRow, titleLp);
+
+        metaView = metaText(context, Gravity.START);
+        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        metaLp.topMargin = Ui.dp(context, 4);
+        column.addView(metaView, metaLp);
+
+        infoView = infoText(context, Gravity.START);
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        infoLp.topMargin = Ui.dp(context, 2);
+        column.addView(infoView, infoLp);
+    }
+
+    /** 大图标 2 列：图标居中放大，名称与状态居中，信息一眼可辨。 */
+    private void buildWide(Context context) {
+        LinearLayout column = Ui.column(context);
+        column.setGravity(Gravity.CENTER_HORIZONTAL);
+        addView(column, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        column.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
+
+        LinearLayout titleRow = titleRow(context, false);
+        titleRow.setGravity(Gravity.CENTER);
+        // 名称连同收藏/置顶图标作为一组居中；超长名称先省略，不把卡片撑破。
+        titleView.setMaxWidth(Ui.dp(context, 168));
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.topMargin = Ui.dp(context, 10);
+        column.addView(titleRow, titleLp);
+
+        chip = buildChip(context);
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipLp.topMargin = Ui.dp(context, 6);
+        chipLp.gravity = Gravity.CENTER_HORIZONTAL;
+        column.addView(chip, chipLp);
+
+        metaView = metaText(context, Gravity.CENTER);
+        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        metaLp.topMargin = Ui.dp(context, 4);
+        column.addView(metaView, metaLp);
+
+        infoView = infoText(context, Gravity.CENTER);
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        infoLp.topMargin = Ui.dp(context, 2);
+        column.addView(infoView, infoLp);
+    }
+
+    /** 紧凑单列：一行放下图标、名称、状态与渠道，一屏能看更多游戏。 */
+    private void buildCompact(Context context) {
+        LinearLayout row = Ui.row(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        row.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
+
+        LinearLayout texts = Ui.column(context);
+        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        textsLp.leftMargin = Ui.dp(context, 12);
+        row.addView(texts, textsLp);
+
+        texts.addView(titleRow(context, true), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        metaView = metaText(context, Gravity.START);
+        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        metaLp.topMargin = Ui.dp(context, 3);
+        texts.addView(metaView, metaLp);
+
+        infoView = infoText(context, Gravity.START);
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        infoLp.topMargin = Ui.dp(context, 2);
+        texts.addView(infoView, infoLp);
+
+        chip = buildChip(context);
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipLp.leftMargin = Ui.dp(context, 8);
+        row.addView(chip, chipLp);
+    }
+
+    private FrameLayout iconBox(Context context) {
+        FrameLayout box = new FrameLayout(context);
+        box.setBackground(Ui.rounded(context, theme.surfaceContainerLowest,
+                style == STYLE_COMPACT ? 12 : (style == STYLE_WIDE ? 18 : 14)));
+        box.setClipToOutline(true);
+
+        iconView = new ImageView(context);
+        iconView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        box.addView(iconView, new FrameLayout.LayoutParams(iconSize, iconSize));
+
+        letterView = Ui.text(context, "?", style == STYLE_WIDE ? 24f : 20f,
+                theme.onSurfaceVariant, Typeface.BOLD);
+        letterView.setGravity(Gravity.CENTER);
+        box.addView(letterView, new FrameLayout.LayoutParams(iconSize, iconSize));
+        return box;
+    }
+
+    /** stretch=true 时标题占满剩余宽度；false 时按内容宽度，便于整组居中。 */
+    private LinearLayout titleRow(Context context, boolean stretch) {
+        LinearLayout row = Ui.row(context);
+        titleView = Ui.text(context, "", 15f, theme.onSurface, Typeface.BOLD);
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        row.addView(titleView, stretch
+                ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        starView = smallIcon(context, Icons.of("star"), theme.primary, Ui.dp(context, 4));
+        row.addView(starView);
+        pinView = smallIcon(context, Icons.of("pin"), theme.primary, Ui.dp(context, 3));
+        row.addView(pinView);
+        return row;
+    }
+
+    private TextView metaText(Context context, int gravity) {
+        TextView view = Ui.text(context, "", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
+        view.setSingleLine(true);
+        view.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        view.setGravity(gravity);
+        return view;
+    }
+
+    private TextView infoText(Context context, int gravity) {
+        TextView view = Ui.text(context, "", 11f, theme.onSurfaceVariant, Typeface.NORMAL);
+        view.setSingleLine(true);
+        view.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        view.setGravity(gravity);
+        return view;
+    }
+
+    /** 渠道品牌色：用于胶囊里的小圆点，直观区分来自哪个渠道。 */
+    private int channelColor(String channel) {
+        if (channel == null) return theme.onSurfaceVariant;
+        String c = channel.toLowerCase(java.util.Locale.ROOT);
+        if (c.contains("tap")) return 0xFF14B9C4;          // TapTap 青
+        if (c.contains("b服") || c.contains("bilibili")) return 0xFFFB7299; // 哔哩哔哩粉
+        if (c.contains("小米")) return 0xFFFF6900;          // 小米橙
+        if (c.contains("华为")) return 0xFFE60012;          // 华为红
+        if (c.contains("oppo")) return 0xFF1A9E4B;
+        if (c.contains("vivo")) return 0xFF415FFF;
+        if (c.contains("google") || c.contains("play")) return 0xFF34A853;
+        if (c.contains("steam")) return 0xFF1B2838;
+        return theme.onSurfaceVariant;
+    }
+
+    private TextView buildChip(Context context) {
+        TextView view = Ui.text(context, "", 10f, theme.onSurfaceVariant, Typeface.BOLD);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(Ui.dp(context, 7), Ui.dp(context, 3), Ui.dp(context, 7), Ui.dp(context, 3));
+        view.setMaxWidth(Ui.dp(context, 86));
+        view.setSingleLine(true);
+        view.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        return view;
+    }
+
+    private static ImageView smallIcon(Context context, int res, int color, int leftMargin) {
+        ImageView view = new ImageView(context);
+        view.setImageResource(res);
+        view.setColorFilter(color);
+        view.setVisibility(View.GONE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                Ui.dp(context, 13), Ui.dp(context, 13));
+        lp.leftMargin = leftMargin;
+        view.setLayoutParams(lp);
+        return view;
+    }
+
+    /** 全部游戏卡片背景：0 图标取色（HSV 规整），1 跟随主题。 */
+    private void applyCardBackground() {
+        int color = theme.surfaceContainerHigh;
+        if (com.dsh.gamedock.data.Prefs.get().cardTint() == 0 && game != null) {
+            int[] icon = com.dsh.gamedock.util.IconColors.of(getContext(), game.pkg,
+                    game.versionCode, theme);
+            if (icon != null && icon.length > 0) {
+                color = com.dsh.gamedock.ui.theme.Tint.of(icon[0], theme);
+            }
+        }
+        setBackground(Ui.rounded(getContext(), color, com.dsh.gamedock.ui.M3E.SHAPE_M));
+    }
+
+    public Game game() {
+        return game;
+    }
+
+    /** 数据变化时重新绑定；不重建视图、不重复解码图标。 */
+    public void bind(Game game, boolean active) {
+        bind(game, active, totalMs);
+    }
+
+    /** totalMs：历史累计游玩时长，用于卡片上的“累计 …”。 */
+    public void bind(Game game, boolean active, long totalMs) {
+        this.game = game;
+        applyCardBackground();
+        this.game = game;
+        this.active = active;
+        this.totalMs = Math.max(0, totalMs);
+        setContentDescription(game.title + "，"
+                + (game.channelName.isEmpty() ? "未知渠道" : game.channelName));
+
+        Bitmap bitmap = AppIcons.load(getContext(), game.pkg, iconSize);
+        if (bitmap != null) {
+            iconView.setImageBitmap(bitmap);
+            iconView.setVisibility(View.VISIBLE);
+            letterView.setVisibility(View.GONE);
+        } else {
+            iconView.setImageDrawable(null);
+            iconView.setVisibility(View.GONE);
+            letterView.setText(firstLetter(game.title));
+            letterView.setVisibility(View.VISIBLE);
+        }
+
+        boolean known = !game.channelName.isEmpty();
+        String channel = known ? game.channelName : "未知渠道";
+        if (!channel.equals(boundChannel)) {
+            boundChannel = channel;
+            // 渠道标志：前导色点用渠道品牌色 + 渠道名，比纯文字更易扫读。
+            android.text.SpannableString label = new android.text.SpannableString("● " + channel);
+            label.setSpan(new android.text.style.ForegroundColorSpan(channelColor(channel)),
+                    0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            chip.setText(label);
+            chip.setBackground(Ui.rounded(getContext(), theme.secondaryContainer,
+                    com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+            chip.setPadding(Ui.dp(getContext(), 8), Ui.dp(getContext(), 4),
+                    Ui.dp(getContext(), 10), Ui.dp(getContext(), 4));
+        }
+        chip.setTextColor(theme.onSecondaryContainer);
+
+        titleView.setText(game.title);
+        transitionMark(starView, boundFavorite, game.favorite);
+        transitionMark(pinView, boundPinned, game.pinned);
+        boundFavorite = game.favorite;
+        boundPinned = game.pinned;
+        firstBind = false;
+        updateMeta();
+        updateInfo();
+    }
+
+    /** 基础信息：版本号 + 累计游玩时长；都没有时整行隐藏，不留空行。 */
+    private void updateInfo() {
+        if (infoView == null) return;
+        StringBuilder text = new StringBuilder();
+        if (!game.versionName.isEmpty()) text.append("v").append(game.versionName);
+        if (totalMs > 0) {
+            if (text.length() > 0) text.append(" · ");
+            text.append("累计 ").append(TimeText.steam(totalMs));
+        }
+        infoView.setText(text);
+        infoView.setVisibility(text.length() == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    /** 只切换“正在游玩”状态，用于前台游戏变化时避免整页重建。 */
+    public void setActive(boolean active) {
+        if (this.active == active) return;
+        this.active = active;
+        updateMeta();
+    }
+
+    /**
+     * 收藏/置顶标记的过渡：新出现时从 0.5 弹到 1（弹簧）+ 淡入；取消时缩回并淡出再隐藏。
+     * 首次绑定直接按最终状态显示，不播动画（避免整页刷新时满屏弹）。
+     */
+    private void transitionMark(final android.widget.ImageView view, boolean was, boolean now) {
+        if (view == null) return;
+        if (firstBind || was == now) {
+            view.animate().cancel();
+            view.setVisibility(now ? View.VISIBLE : View.GONE);
+            view.setScaleX(1f);
+            view.setScaleY(1f);
+            view.setAlpha(1f);
+            return;
+        }
+        view.animate().cancel();
+        if (now) {
+            view.setVisibility(View.VISIBLE);
+            view.setScaleX(0.5f);
+            view.setScaleY(0.5f);
+            view.setAlpha(0f);
+            Motion.spring(0.5f, 1f, 0.55f, 520f, v -> {
+                view.setScaleX(v);
+                view.setScaleY(v);
+            }, null);
+            view.animate().alpha(1f).setDuration(Motion.duration(140)).start();
+        } else {
+            Motion.spring(1f, 0.55f, 0.9f, 600f, v -> {
+                view.setScaleX(v);
+                view.setScaleY(v);
+            }, null);
+            view.animate().alpha(0f).setDuration(Motion.duration(160))
+                    .withEndAction(() -> {
+                        if (view.getAlpha() < 0.5f) view.setVisibility(View.GONE);
+                    }).start();
+        }
+    }
+
+    private void updateMeta() {
+        long now = System.currentTimeMillis();
+        String meta;
+        int metaColor = theme.onSurfaceVariant;
+        if (active) {
+            meta = "正在游玩";
+            metaColor = theme.success;
+        } else if (com.dsh.gamedock.data.Prefs.get().isNoTrack(game.pkg)) {
+            meta = "不计时";
+        } else if (game.hasStoreUpdate()) {
+            meta = "可更新 · v" + game.availableVersion;
+            metaColor = theme.primary;
+        } else if (game.hasPendingUpdate()) {
+            meta = "已更新" + (game.versionName.isEmpty() ? "" : " · v" + game.versionName);
+            metaColor = theme.success;
+        } else if (!game.launchable) {
+            meta = "无法启动";
+            metaColor = theme.error;
+        } else if (game.lastPlayed <= 0) {
+            meta = "尚未游玩";
+        } else {
+            meta = "上次 " + TimeText.relative(game.lastPlayed, now);
+        }
+        metaView.setText(meta);
+        metaView.setTextColor(metaColor);
+    }
+
+    private static String firstLetter(String title) {
+        if (title == null || title.isEmpty()) return "?";
+        return title.substring(0, 1).toUpperCase();
+    }
+}

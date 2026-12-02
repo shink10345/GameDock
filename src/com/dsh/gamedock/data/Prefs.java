@@ -1,0 +1,453 @@
+package com.dsh.gamedock.data;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/** 轻量配置。只保存偏好，不保存业务数据（业务数据在 SQLite 中）。 */
+public final class Prefs {
+
+    private static final String FILE = "gamedock";
+    private static Prefs instance;
+
+    private final SharedPreferences sp;
+
+    private Prefs(Context context) {
+        sp = context.getApplicationContext().getSharedPreferences(FILE, Context.MODE_PRIVATE);
+    }
+
+    public static synchronized void init(Context context) {
+        if (instance == null) instance = new Prefs(context);
+    }
+
+    public static Prefs get() {
+        if (instance == null) throw new IllegalStateException("Prefs.init() not called");
+        return instance;
+    }
+
+    public boolean autoTrack() {
+        return sp.getBoolean("auto_track", true);
+    }
+
+    public void setAutoTrack(boolean value) {
+        sp.edit().putBoolean("auto_track", value).apply();
+    }
+
+    /** 不记录时长的包名集合（逗号分隔存储）。 */
+    public java.util.Set<String> noTrack() {
+        java.util.Set<String> set = new java.util.HashSet<>();
+        String raw = sp.getString("no_track", "");
+        if (raw == null || raw.isEmpty()) return set;
+        for (String part : raw.split(",")) {
+            if (!part.trim().isEmpty()) set.add(part.trim());
+        }
+        return set;
+    }
+
+    public long lastVersionCode() {
+        return sp.getLong("last_version_code", -1L);
+    }
+
+    public void setLastVersionCode(long code) {
+        sp.edit().putLong("last_version_code", code).apply();
+    }
+
+    /** 忽略过短记录：0=10s，1=20s，2=30s，3=自定义。 */
+    public int ignorePreset() {
+        return sp.getInt("ignore_preset", 2);
+    }
+
+    public void setIgnorePreset(int value) {
+        sp.edit().putInt("ignore_preset", value).apply();
+    }
+
+    /** 自定义忽略秒数（1–120）。 */
+    public int ignoreCustomSeconds() {
+        return sp.getInt("ignore_custom_s", 45);
+    }
+
+    public void setIgnoreCustomSeconds(int value) {
+        sp.edit().putInt("ignore_custom_s", Math.max(1, Math.min(120, value))).apply();
+    }
+
+    /** 实际生效的忽略阈值（毫秒）。 */
+    public long ignoreMs() {
+        switch (ignorePreset()) {
+            case 0: return 10_000L;
+            case 1: return 20_000L;
+            case 3: return ignoreCustomSeconds() * 1000L;
+            default: return 30_000L;
+        }
+    }
+
+    /** 统计页「按游戏」排序：0 时长，1 次数，2 名称。 */
+    public int statsSort() {
+        return sp.getInt("stats_sort", 0);
+    }
+
+    public void setStatsSort(int value) {
+        sp.edit().putInt("stats_sort", value).apply();
+    }
+
+    /** 全部游戏卡片背景：0 图标取色，1 跟随主题。 */
+    public int cardTint() {
+        return sp.getInt("card_tint", 1);
+    }
+
+    public void setCardTint(int value) {
+        sp.edit().putInt("card_tint", value).apply();
+    }
+
+    /** Root 增强（预测性返回的整页位移与圆角）：默认关闭。 */
+    public boolean rootEnhance() {
+        return sp.getBoolean("root_enhance", false);
+    }
+
+    public void setRootEnhance(boolean on) {
+        sp.edit().putBoolean("root_enhance", on).apply();
+    }
+
+    public long lastGithubCheck() {
+        return sp.getLong("github_check_at", 0L);
+    }
+
+    public void setLastGithubCheck(long at) {
+        sp.edit().putLong("github_check_at", at).apply();
+    }
+
+    public boolean isNoTrack(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        return noTrack().contains(pkg);
+    }
+
+    public void setNoTrack(String pkg, boolean noTrack) {
+        if (pkg == null || pkg.isEmpty()) return;
+        java.util.Set<String> set = noTrack();
+        if (noTrack) set.add(pkg); else set.remove(pkg);
+        sp.edit().putString("no_track", join(set)).apply();
+    }
+
+    private static String join(java.util.Set<String> set) {
+        StringBuilder sb = new StringBuilder();
+        for (String s : set) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(s);
+        }
+        return sb.toString();
+    }
+
+    /** 最近搜索关键词（最新在前，最多 5 个）。 */
+    public java.util.List<String> recentSearch() {
+        java.util.List<String> list = new java.util.ArrayList<>();
+        String raw = sp.getString("recent_search", "");
+        if (raw == null || raw.isEmpty()) return list;
+        for (String part : raw.split("\u0001")) {
+            if (!part.trim().isEmpty()) list.add(part.trim());
+        }
+        return list;
+    }
+
+    public void addRecentSearch(String query) {
+        String q = query == null ? "" : query.trim();
+        if (q.isEmpty() || q.length() > 40) return;
+        java.util.List<String> list = recentSearch();
+        list.remove(q);
+        list.add(0, q);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.min(5, list.size()); i++) {
+            if (i > 0) sb.append('\u0001');
+            sb.append(list.get(i));
+        }
+        sp.edit().putString("recent_search", sb.toString()).apply();
+    }
+
+    public void clearRecentSearch() {
+        sp.edit().remove("recent_search").apply();
+    }
+
+    /** 通知栏“暂停”的时长（分钟），固定四档。 */
+    public int pauseMinutes() {
+        int v = sp.getInt("pause_minutes", 60);
+        return v == 15 || v == 30 || v == 60 || v == 120 ? v : 60;
+    }
+
+    public void setPauseMinutes(int value) {
+        sp.edit().putInt("pause_minutes",
+                value == 15 || value == 30 || value == 60 || value == 120 ? value : 60).apply();
+    }
+
+    /** 通知栏“暂停”的截止时间；0 表示未暂停。 */
+    public long pauseUntil() {
+        return sp.getLong("pause_until", 0L);
+    }
+
+    public void setPauseUntil(long ts) {
+        sp.edit().putLong("pause_until", ts).apply();
+    }
+
+    public boolean liveNotification() {
+        return sp.getBoolean("live_notification", true);
+    }
+
+    public void setLiveNotification(boolean value) {
+        sp.edit().putBoolean("live_notification", value).apply();
+    }
+
+    /** 0 跟随系统，1 浅色，2 深色。 */
+    public int themeMode() {
+        return sp.getInt("theme_mode", 0);
+    }
+
+    public void setThemeMode(int mode) {
+        sp.edit().putInt("theme_mode", mode).apply();
+    }
+
+    /** 内置配色索引（ThemeColor）；莫奈取色开启时不使用。 */
+    public int colorSeed() {
+        return sp.getInt("color_seed", 0);
+    }
+
+    public void setColorSeed(int value) {
+        sp.edit().putInt("color_seed", value).apply();
+    }
+
+    public boolean dynamicColor() {
+        return sp.getBoolean("dynamic_color", true);
+    }
+
+    public void setDynamicColor(boolean value) {
+        sp.edit().putBoolean("dynamic_color", value).apply();
+    }
+
+    /** 悬浮底栏：底栏变成浮在内容上的圆角卡片。 */
+    public boolean floatingNav() {
+        return sp.getBoolean("floating_nav", true);
+    }
+
+    public void setFloatingNav(boolean value) {
+        sp.edit().putBoolean("floating_nav", value).apply();
+    }
+
+
+    public void setPredictiveScale(boolean value) {
+        sp.edit().putBoolean("predictive_scale", value).apply();
+    }
+
+
+    public void setPredictiveBack(boolean value) {
+        sp.edit().putBoolean("predictive_back", value).apply();
+    }
+
+    /** 磨砂玻璃：面板/详情页打开时把背后的内容模糊（Android 12+）。 */
+    public boolean frostedGlass() {
+        return sp.getBoolean("frosted_glass", true);
+    }
+
+    public void setFrostedGlass(boolean value) {
+        sp.edit().putBoolean("frosted_glass", value).apply();
+    }
+
+    /** 悬浮底栏内部上间距（dp）。 */
+    public int navTopPadDp() {
+        return Math.max(0, Math.min(26, sp.getInt("nav_top_pad_dp", 6)));
+    }
+
+    public void setNavTopPadDp(int value) {
+        sp.edit().putInt("nav_top_pad_dp", Math.max(0, Math.min(26, value))).apply();
+    }
+
+    /** 悬浮底栏下沿到屏幕底部的距离（dp）。 */
+    public int navBottomGapDp() {
+        return Math.max(0, Math.min(40, sp.getInt("nav_bottom_gap_dp", 10)));
+    }
+
+    public void setNavBottomGapDp(int value) {
+        sp.edit().putInt("nav_bottom_gap_dp", Math.max(0, Math.min(40, value))).apply();
+    }
+
+    /** 悬浮底栏左右外边距（dp），0 = 贴边。 */
+    public int navSideMarginDp() {
+        return Math.max(0, Math.min(48, sp.getInt("nav_side_margin_dp", 14)));
+    }
+
+    public void setNavSideMarginDp(int value) {
+        sp.edit().putInt("nav_side_margin_dp", Math.max(0, Math.min(48, value))).apply();
+    }
+
+    /** 悬浮底栏圆角（dp）。 */
+    public int navRadiusDp() {
+        return Math.max(0, Math.min(38, sp.getInt("nav_radius_dp", 28)));
+    }
+
+    public void setNavRadiusDp(int value) {
+        sp.edit().putInt("nav_radius_dp", Math.max(0, Math.min(38, value))).apply();
+    }
+
+    /** 游戏库顶部「继续游玩」分类开关。 */
+    public boolean heroEnabled() {
+        return sp.getBoolean("hero_enabled", true);
+    }
+
+    public void setHeroEnabled(boolean value) {
+        sp.edit().putBoolean("hero_enabled", value).apply();
+    }
+
+    /** 快速 / 标准 / 舒缓：跨度拉到 4 倍，体感差异才明显。 */
+    private static final float[] ANIM_PRESETS = {0.5f, 1f, 2f};
+
+    /** 动画速率预设：0 快速，1 标准，2 舒缓，3 自定义。 */
+    public int animPreset() {
+        return sp.getInt("anim_preset", 1);
+    }
+
+    public void setAnimPreset(int value) {
+        sp.edit().putInt("anim_preset", Math.max(0, Math.min(3, value))).apply();
+    }
+
+    public float animCustomSpeed() {
+        return sp.getFloat("anim_custom_speed", 1.2f);
+    }
+
+    public void setAnimCustomSpeed(float value) {
+        sp.edit().putFloat("anim_custom_speed",
+                Math.max(0.5f, Math.min(2.0f, value))).apply();
+    }
+
+    /** 全局动画时长倍率（>1 更慢）。 */
+    public float animSpeed() {
+        int preset = animPreset();
+        if (preset >= 0 && preset < ANIM_PRESETS.length) return ANIM_PRESETS[preset];
+        return animCustomSpeed();
+    }
+
+    /** 自动备份：0 关闭，1 每天，2 每周。 */
+    public int autoBackupMode() {
+        return sp.getInt("auto_backup_mode", 0);
+    }
+
+    public void setAutoBackupMode(int value) {
+        sp.edit().putInt("auto_backup_mode", Math.max(0, Math.min(2, value))).apply();
+    }
+
+    /** SAF 备份目录（持久授权的 tree uri）。 */
+    public String backupTree() {
+        return sp.getString("backup_tree", "");
+    }
+
+    public void setBackupTree(String value) {
+        sp.edit().putString("backup_tree", value == null ? "" : value).apply();
+    }
+
+    /** 最近一次自动/手动备份的失败原因；成功后清空。 */
+    public String backupError() {
+        return sp.getString("backup_error", "");
+    }
+
+    public void setBackupError(String value) {
+        sp.edit().putString("backup_error", value == null ? "" : value).apply();
+    }
+
+    public long lastAutoBackup() {
+        return sp.getLong("last_auto_backup", 0L);
+    }
+
+    public void setLastAutoBackup(long value) {
+        sp.edit().putLong("last_auto_backup", value).apply();
+    }
+
+    /** 头版背景：0 图标取色，1 跟随主题。 */
+    public int heroStyle() {
+        return sp.getInt("hero_style", 0);
+    }
+
+    public void setHeroStyle(int value) {
+        sp.edit().putInt("hero_style", value).apply();
+    }
+
+    /** 页面切换动效：0 滑动，1 淡入，2 缩放，3 扩散。 */
+    public int pageMotion() {
+        // 0.10.4 起默认“扩散”；老安装一次性迁移，仍可在外观里改回。
+        if (!sp.getBoolean("motion_reveal_migrated", false)) {
+            sp.edit().putInt("page_motion", 3)
+                    .putBoolean("motion_reveal_migrated", true).apply();
+        }
+        return sp.getInt("page_motion", 3);
+    }
+
+    public void setPageMotion(int value) {
+        sp.edit().putInt("page_motion", value).apply();
+    }
+
+    /** 0 最近游玩，1 名称，2 总时长，3 最近添加，4 启动次数，5 安装时间，6 应用大小。 */
+    public int sortMode() {
+        return Math.max(0, Math.min(6, sp.getInt("sort_mode", 0)));
+    }
+
+    public void setSortMode(int mode) {
+        sp.edit().putInt("sort_mode", Math.max(0, Math.min(6, mode))).apply();
+    }
+
+    /** 游戏卡片样式：0 标准（2 列），1 大图标（2 列），2 紧凑列表（1 列）。 */
+    public int cardStyle() {
+        return Math.max(0, Math.min(2, sp.getInt("card_style", 0)));
+    }
+
+    public void setCardStyle(int style) {
+        sp.edit().putInt("card_style", Math.max(0, Math.min(2, style))).apply();
+    }
+
+    public long lastScan() {
+        return sp.getLong("last_scan", 0);
+    }
+
+    public void setLastScan(long ts) {
+        sp.edit().putLong("last_scan", ts).apply();
+    }
+
+    public long lastSync() {
+        return sp.getLong("last_sync", 0);
+    }
+
+    public void setLastSync(long ts) {
+        sp.edit().putLong("last_sync", ts).apply();
+    }
+
+    public boolean updateNotify() {
+        return sp.getBoolean("update_notify", true);
+    }
+
+    public void setUpdateNotify(boolean value) {
+        sp.edit().putBoolean("update_notify", value).apply();
+    }
+
+    public boolean storeCheck() {
+        return sp.getBoolean("store_check", true);
+    }
+
+    public void setStoreCheck(boolean value) {
+        sp.edit().putBoolean("store_check", value).apply();
+    }
+
+    public long lastStoreCheck() {
+        return sp.getLong("last_store_check", 0);
+    }
+
+    public void setLastStoreCheck(long ts) {
+        sp.edit().putLong("last_store_check", ts).apply();
+    }
+
+    public long lastUpdateCheck() {
+        return sp.getLong("last_update_check", 0);
+    }
+
+    public void setLastUpdateCheck(long ts) {
+        sp.edit().putLong("last_update_check", ts).apply();
+    }
+
+    public boolean usagePromptShown() {
+        return sp.getBoolean("usage_prompt", false);
+    }
+
+    public void setUsagePromptShown() {
+        sp.edit().putBoolean("usage_prompt", true).apply();
+    }
+}

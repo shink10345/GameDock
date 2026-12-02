@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 108 108"><defs>
+<linearGradient id="bg" x1="8" y1="0" x2="100" y2="108" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#8568DE"/><stop offset="0.55" stop-color="#5E42AB"/><stop offset="1" stop-color="#3E2377"/>
+</linearGradient>
+<clipPath id="squircle"><rect x="0" y="0" width="108" height="108" rx="24"/></clipPath>
+<clipPath id="circle"><circle cx="54" cy="54" r="54"/></clipPath>
+</defs><g clip-path="url(#circle)"><rect width="108" height="108" fill="url(#bg)"/>
+<circle cx="88" cy="4" r="42" fill="#FFFFFF" fill-opacity="0.094"/>
+<circle cx="10" cy="102" r="32" fill="#000000" fill-opacity="0.063"/>
+<circle cx="54" cy="54" r="37" fill="#FFFFFF" fill-opacity="0.071"/>
+<circle cx="54" cy="54" r="40" fill="none" stroke="#FFFFFF" stroke-opacity="0.133" stroke-width="1.2"/><path fill="#F6EEFF" fill-rule="evenodd" d="M26.5,27 H33.5 A4.5,4.5 0 0 1 38,31.5 V57.5 A4.5,4.5 0 0 1 33.5,62 H26.5 A4.5,4.5 0 0 1 22,57.5 V31.5 A4.5,4.5 0 0 1 26.5,27 Z M26.5,31 H33.5 A2,2 0 0 1 35.5,33 V55 A2,2 0 0 1 33.5,57 H26.5 A2,2 0 0 1 24.5,55 V33 A2,2 0 0 1 26.5,31 Z M30,29 m-0.9,0 a0.9,0.9 0 1,0 1.8,0 a0.9,0.9 0 1,0 -1.8,0"/><path fill="#F6EEFF" fill-rule="evenodd" d="M48,27 H78 A4,4 0 0 1 82,31 V48 A4,4 0 0 1 78,52 H48 A4,4 0 0 1 44,48 V31 A4,4 0 0 1 48,27 Z M48.5,29.5 H77.5 A2,2 0 0 1 79.5,31.5 V44.5 A2,2 0 0 1 77.5,46.5 H48.5 A2,2 0 0 1 46.5,44.5 V31.5 A2,2 0 0 1 48.5,29.5 Z"/>
+<path fill="#F6EEFF" d="M58,52 H64 V57.5 A1.5,1.5 0 0 1 62.5,59 H59.5 A1.5,1.5 0 0 1 58,57.5 Z M52,59 H68 A1.5,1.5 0 0 1 69.5,60.5 V61 H50.5 V60.5 A1.5,1.5 0 0 1 52,59 Z"/><path fill="#F6EEFF" fill-rule="evenodd" d="M35,66 H73 A8,8 0 0 1 81,74 V75 A7,7 0 0 1 74,82 H71.5 A5.5,5.5 0 0 1 66.5,78.5 L64,76 H44 L41.5,78.5 A5.5,5.5 0 0 1 36.5,82 H34 A7,7 0 0 1 27,75 V74 A8,8 0 0 1 35,66 Z M38.2,68.2 H40.8 V71 H43.5 V73.5 H40.8 V76.3 H38.2 V73.5 H35.5 V71 H38.2 Z M61,69.5 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0 M67,74.5 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0"/></g></svg>

@@ -1,0 +1,789 @@
+package com.dsh.gamedock.ui.page;
+
+import android.content.Context;
+import android.graphics.Typeface;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import com.dsh.gamedock.core.GameStat;
+import com.dsh.gamedock.core.StatRange;
+import com.dsh.gamedock.core.Stats;
+import com.dsh.gamedock.core.TimeText;
+import com.dsh.gamedock.ui.Host;
+import com.dsh.gamedock.ui.Icons;
+import com.dsh.gamedock.ui.Motion;
+import com.dsh.gamedock.ui.Ui;
+import com.dsh.gamedock.ui.theme.Theme;
+import com.dsh.gamedock.ui.widget.BarChart;
+import com.dsh.gamedock.ui.widget.HourBars;
+import com.dsh.gamedock.ui.widget.M3Button;
+import com.dsh.gamedock.ui.widget.SegmentedControl;
+import com.dsh.gamedock.ui.widget.StatRow;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** 统计页：一周 / 一个月 / 半年 / 一年，列表 + 分布图。 */
+public final class StatsPage extends FrameLayout {
+
+    private final Host host;
+    private final Theme theme;
+    private final ScrollView scroll;
+    private final LinearLayout content;
+    private final SegmentedControl segmented;
+    private final TextView totalText;
+    private TextView launchText;
+    private TextView averageText;
+    private final TextView topText;
+    private final TextView chartCaption;
+    private final TextView bucketText;
+    private final TextView listCount;
+    private final TextView footer;
+    private final BarChart chart;
+    private final LinearLayout listContainer;
+    private final LinearLayout chartCard;
+    private final LinearLayout listCard;
+    private final LinearLayout insightCard;
+    private final TextView streakText;
+    private final TextView longestText;
+    private final TextView sessionsText;
+    private final TextView trendText;
+    private final TextView hourText;
+    private TextView trendHourPct;
+    private LinearLayout lengthBar;
+    private final TextView[] lengthLegend = new TextView[3];
+    private final HourBars hourBars;
+    private final View emptyState;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+
+    private StatRange range = StatRange.WEEK;
+    private int loadToken;
+    /** 统计查询缓存：切页/返回时 30 秒内复用，避免每次全量查询。 */
+    private static final long CACHE_MS = 30_000L;
+    private Stats cached;
+    private long cachedAt;
+    private StatRange cachedRange;
+    /** 列表签名：数据没变就不重建行。 */
+    private String listSignature = "";
+    /** 上一次「游戏排行」的顺序（pkg → 序号），用于切换排序时的位移动画。 */
+    private final java.util.Map<String, Integer> lastOrder = new java.util.HashMap<>();
+    private final java.util.Map<String, Integer> flipBefore = new java.util.HashMap<>();
+    private final java.util.Map<String, Integer> flipAfter = new java.util.HashMap<>();
+    private android.animation.ValueAnimator totalAnimator;
+
+    public StatsPage(Context context, Host host) {
+        super(context);
+        this.host = host;
+        this.theme = host.theme();
+        setBackgroundColor(theme.surface);
+
+        LinearLayout root = Ui.column(context);
+        addView(root, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        LinearLayout header = Ui.column(context);
+        header.setBackgroundColor(theme.surface);
+        header.setPadding(Ui.dp(context, 20), Ui.dp(context, 12), Ui.dp(context, 20), Ui.dp(context, 10));
+        TextView title = Ui.text(context, "统计",
+                com.dsh.gamedock.ui.M3E.HEADLINE_LARGE, theme.onSurface, Typeface.BOLD);
+        LinearLayout titleRow = Ui.row(context);
+        LinearLayout titleBlock = Ui.column(context);
+        titleBlock.addView(title);
+        TextView subtitle = Ui.text(context, "亮屏且游戏在前台时计时 · 含小窗与分屏", 12f,
+                theme.onSurfaceVariant, Typeface.NORMAL);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(context, 3);
+        titleBlock.addView(subtitle, slp);
+        titleRow.addView(titleBlock, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        View record = Ui.iconButton(context, theme, Icons.of("timer"), 22,
+                theme.onSurfaceVariant, v -> host.openRecordSettings());
+        record.setContentDescription("记录设置");
+        titleRow.addView(record);
+        header.addView(titleRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        segmented = new SegmentedControl(context, theme,
+                new String[]{"一周", "一个月", "半年", "一年"}, 0, index -> {
+                    range = StatRange.values()[index];
+                    load(true);
+                });
+        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 44));
+        segLp.topMargin = Ui.dp(context, 14);
+        header.addView(segmented, segLp);
+        root.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        scroll = new ScrollView(context);
+        scroll.setClipToPadding(false);
+        scroll.setVerticalScrollBarEnabled(false);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        content = Ui.column(context);
+        content.setPadding(Ui.dp(context, 16), Ui.dp(context, 4), Ui.dp(context, 16), Ui.dp(context, 28));
+        scroll.addView(content, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 报告入口
+        LinearLayout reportCard = Ui.row(context);
+        reportCard.setGravity(Gravity.CENTER_VERTICAL);
+        reportCard.setBackground(Ui.card(context, theme));
+        reportCard.setPadding(Ui.dp(context, 16), Ui.dp(context, 14),
+                Ui.dp(context, 16), Ui.dp(context, 14));
+        reportCard.setClickable(true);
+        reportCard.setFocusable(true);
+        reportCard.setContentDescription("打开报告");
+        Ui.setRipple(reportCard, theme, 24);
+        Ui.pressScale(reportCard);
+        reportCard.addView(Ui.icon(context, Icons.of("calendar"), 22, theme.primary));
+        LinearLayout reportTexts = Ui.column(context);
+        reportTexts.setPadding(Ui.dp(context, 12), 0, 0, 0);
+        reportTexts.addView(Ui.text(context, "报告", com.dsh.gamedock.ui.M3E.TITLE_MEDIUM, theme.onSurface, Typeface.BOLD));
+        reportTexts.addView(Ui.text(context, "月度/年度总结，可分享长图",
+                11f, theme.onSurfaceVariant, Typeface.NORMAL));
+        reportCard.addView(reportTexts, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        reportCard.addView(Ui.icon(context, Icons.of("chevron"), 18, theme.onSurfaceVariant));
+        reportCard.setOnClickListener(v -> host.openReport());
+        LinearLayout.LayoutParams reportLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        reportLp.bottomMargin = Ui.dp(context, 12);
+        content.addView(reportCard, reportLp);
+
+        // 总计卡片
+        LinearLayout summary = Ui.column(context);
+        summary.setBackground(Ui.card(context, theme));
+        summary.setPadding(Ui.dp(context, 20), Ui.dp(context, 20), Ui.dp(context, 20), Ui.dp(context, 18));
+        TextView label = Ui.text(context, "总游玩时长",
+                com.dsh.gamedock.ui.M3E.LABEL_MEDIUM, theme.onSurfaceVariant, Typeface.NORMAL);
+        summary.addView(label);
+        totalText = Ui.text(context, "—", com.dsh.gamedock.ui.M3E.DISPLAY_SMALL,
+                theme.onSurface, Typeface.BOLD);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = Ui.dp(context, 2);
+        summary.addView(totalText, tlp);
+
+        LinearLayout miniRow = Ui.row(context);
+        LinearLayout.LayoutParams mrlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mrlp.topMargin = Ui.dp(context, 14);
+        // 分隔线把"大数字"和"次要指标"分成两层，符合 M3E 的信息层级。
+        View divider = Ui.divider(context, theme);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(context, 0.5f)));
+        dlp.topMargin = Ui.dp(context, 14);
+        summary.addView(divider, dlp);
+        mrlp.topMargin = Ui.dp(context, 12);
+        summary.addView(miniRow, mrlp);
+
+        LinearLayout launchCol = miniCol(context, "启动次数");
+        launchText = (TextView) launchCol.getChildAt(1);
+        miniRow.addView(launchCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        View colDivider = new View(context);
+        colDivider.setBackgroundColor(Theme.alpha(theme.outlineVariant, 0.6f));
+        LinearLayout.LayoutParams cdlp = new LinearLayout.LayoutParams(
+                Math.max(1, Ui.dp(context, 0.5f)), Ui.dp(context, 30));
+        cdlp.leftMargin = Ui.dp(context, 6);
+        cdlp.rightMargin = Ui.dp(context, 10);
+        cdlp.gravity = Gravity.CENTER_VERTICAL;
+        miniRow.addView(colDivider, cdlp);
+        LinearLayout avgCol = miniCol(context, "活跃日均");
+        averageText = (TextView) avgCol.getChildAt(1);
+        miniRow.addView(avgCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        topText = Ui.text(context, "", com.dsh.gamedock.ui.M3E.LABEL_MEDIUM,
+                theme.onSecondaryContainer, Typeface.BOLD);
+        topText.setBackground(Ui.rounded(context, Theme.alpha(theme.secondaryContainer, 0.7f),
+                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        topText.setPadding(Ui.dp(context, 12), Ui.dp(context, 6),
+                Ui.dp(context, 12), Ui.dp(context, 6));
+        LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        topLp.topMargin = Ui.dp(context, 14);
+        summary.addView(topText, topLp);
+
+        content.addView(summary, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 洞察卡片
+        insightCard = Ui.column(context);
+        insightCard.setBackground(Ui.card(context, theme));
+        insightCard.setPadding(Ui.dp(context, 18), Ui.dp(context, 18),
+                Ui.dp(context, 18), Ui.dp(context, 16));
+        LinearLayout.LayoutParams iclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        iclp.topMargin = Ui.dp(context, 12);
+        content.addView(insightCard, iclp);
+
+        LinearLayout insightHead = Ui.row(context);
+        insightHead.addView(Ui.text(context, "时段分析", com.dsh.gamedock.ui.M3E.TITLE_MEDIUM,
+                        theme.onSurface, Typeface.BOLD),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        trendText = Ui.text(context, "", 11f, theme.onSurfaceVariant, Typeface.BOLD);
+        insightHead.addView(trendText);
+        insightCard.addView(insightHead);
+
+        LinearLayout insightRow = Ui.row(context);
+        LinearLayout.LayoutParams irlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        irlp.topMargin = Ui.dp(context, 10);
+        insightCard.addView(insightRow, irlp);
+        LinearLayout streakCol = miniCol(context, "连续活跃");
+        streakText = (TextView) streakCol.getChildAt(1);
+        insightRow.addView(streakCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        insightRow.addView(insightDivider(), insightDividerLp());
+        LinearLayout longestCol = miniCol(context, "最长时间");
+        longestText = (TextView) longestCol.getChildAt(1);
+        insightRow.addView(longestCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        insightRow.addView(insightDivider(), insightDividerLp());
+        LinearLayout sessionsCol = miniCol(context, "游玩次数");
+        sessionsText = (TextView) sessionsCol.getChildAt(1);
+        insightRow.addView(sessionsCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        hourBars = new HourBars(context, theme);
+        LinearLayout.LayoutParams hblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 84));
+        hblp.topMargin = Ui.dp(context, 12);
+        insightCard.addView(hourBars, hblp);
+        // 「最常玩时段」：左标签 11sp，右侧值 12.5sp 粗体，百分比用主题色。
+        LinearLayout hourRow = Ui.row(context);
+        hourRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView hourLabel = Ui.text(context, "最常玩时段", com.dsh.gamedock.ui.M3E.LABEL_SMALL,
+                theme.onSurfaceVariant, Typeface.NORMAL);
+        hourRow.addView(hourLabel);
+        hourText = Ui.text(context, "", 12.5f, theme.onSurface, Typeface.BOLD);
+        LinearLayout.LayoutParams htlp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        htlp.leftMargin = Ui.dp(context, 10);
+        hourRow.addView(hourText, htlp);
+        trendHourPct = Ui.text(context, "", 12f, theme.primary, Typeface.BOLD);
+        trendHourPct.setGravity(Gravity.END);
+        hourRow.addView(trendHourPct);
+        LinearLayout.LayoutParams hrlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hrlp.topMargin = Ui.dp(context, 8);
+        insightCard.addView(hourRow, hrlp);
+
+        // 「单次游玩」：轨道 + 分段条 + 图例（标签与数值分开，不再挤成一句话）。
+        FrameLayout track = new FrameLayout(context);
+        track.setBackground(Ui.rounded(context, Theme.alpha(theme.surfaceVariant, 0.22f), 6));
+        track.setPadding(Ui.dp(context, 2), Ui.dp(context, 2),
+                Ui.dp(context, 2), Ui.dp(context, 2));
+        lengthBar = Ui.row(context);
+        track.addView(lengthBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams lblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 10));
+        lblp.topMargin = Ui.dp(context, 10);
+        insightCard.addView(track, lblp);
+
+        LinearLayout legendRow = Ui.row(context);
+        legendRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        String[] legendLabels = {"<5 分", "5–30 分", "30 分+"};
+        for (int i = 0; i < 3; i++) {
+            LinearLayout item = Ui.row(context);
+            item.setGravity(Gravity.CENTER);
+            View dot = new View(context);
+            dot.setBackground(Ui.rounded(context, lengthColor(i), 3));
+            item.addView(dot, new LinearLayout.LayoutParams(Ui.dp(context, 6), Ui.dp(context, 6)));
+            TextView rangeLabel = Ui.text(context, legendLabels[i], 12f,
+                    theme.onSurfaceVariant, Typeface.NORMAL);
+            LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            labelLp.leftMargin = Ui.dp(context, 6);
+            item.addView(rangeLabel, labelLp);
+            TextView count = Ui.text(context, "0 次", 15f, theme.onSurface, Typeface.BOLD);
+            LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            countLp.leftMargin = Ui.dp(context, 5);
+            item.addView(count, countLp);
+            lengthLegend[i] = count;
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            legendRow.addView(item, ilp);
+        }
+        LinearLayout.LayoutParams lglp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lglp.topMargin = Ui.dp(context, 6);
+        insightCard.addView(legendRow, lglp);
+
+        // 分布卡片
+        chartCard = Ui.column(context);
+        chartCard.setBackground(Ui.card(context, theme));
+        chartCard.setPadding(Ui.dp(context, 16), Ui.dp(context, 16), Ui.dp(context, 16), Ui.dp(context, 14));
+        LinearLayout.LayoutParams cclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cclp.topMargin = Ui.dp(context, 12);
+        content.addView(chartCard, cclp);
+
+        LinearLayout chartHead = Ui.row(context);
+        TextView chartTitle = Ui.text(context, "时间分布", com.dsh.gamedock.ui.M3E.TITLE_MEDIUM, theme.onSurface, Typeface.BOLD);
+        chartHead.addView(chartTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        chartCaption = Ui.text(context, "过去 7 天", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
+        chartHead.addView(chartCaption);
+        chartCard.addView(chartHead, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        chart = new BarChart(context, theme);
+        LinearLayout.LayoutParams chartLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 176));
+        chartLp.topMargin = Ui.dp(context, 6);
+        chartCard.addView(chart, chartLp);
+
+        bucketText = Ui.text(context, "点按柱形查看该时段时长", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = Ui.dp(context, 6);
+        chartCard.addView(bucketText, blp);
+        chart.setOnSelect(index -> {
+            if (index >= 0 && index < chartValues.length) {
+                bucketText.setText(labelsCache[index] + " · " + TimeText.duration(chartValues[index]));
+                bucketText.setTextColor(theme.onSurface);
+            }
+        });
+
+        // 列表卡片
+        listCard = Ui.column(context);
+        listCard.setBackground(Ui.card(context, theme));
+        listCard.setPadding(Ui.dp(context, 8), Ui.dp(context, 16), Ui.dp(context, 8), Ui.dp(context, 8));
+        LinearLayout.LayoutParams lclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lclp.topMargin = Ui.dp(context, 12);
+        content.addView(listCard, lclp);
+
+        LinearLayout listHead = Ui.row(context);
+        listHead.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        listHead.setPadding(Ui.dp(context, 10), 0, Ui.dp(context, 10), Ui.dp(context, 6));
+        TextView listTitle = Ui.text(context, "游戏排行", com.dsh.gamedock.ui.M3E.TITLE_MEDIUM, theme.onSurface, Typeface.BOLD);
+        listHead.addView(listTitle, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        listCount = Ui.text(context, "", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
+        LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        countLp.leftMargin = Ui.dp(context, 8);
+        listHead.addView(listCount, countLp);
+        View headSpacer = new View(getContext());
+        listHead.addView(headSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        // 排序：自绘两段滑块（自控尺寸，避免 SegmentedControl 在窄头部被裁切）
+        final int segW = Ui.dp(getContext(), 132);
+        final int segH = Ui.dp(getContext(), 36);
+        final int pad = Ui.dp(getContext(), 4);
+        final int segItemW = (segW - pad * 2) / 2;
+        final android.widget.FrameLayout sortBox = new android.widget.FrameLayout(getContext());
+        sortBox.setBackground(Ui.rounded(getContext(), theme.surfaceContainerHigh,
+                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        final View indicator = new View(getContext());
+        indicator.setBackground(Ui.rounded(getContext(), theme.secondaryContainer,
+                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        android.widget.FrameLayout.LayoutParams indLp = new android.widget.FrameLayout.LayoutParams(
+                segItemW, segH - pad * 2);
+        indLp.leftMargin = pad;
+        indLp.topMargin = pad;
+        sortBox.addView(indicator, indLp);
+        final TextView[] sortLabels = new TextView[2];
+        String[] sortNames = {"时长", "次数"};
+        final int[] sortIndex = {Math.min(1, com.dsh.gamedock.data.Prefs.get().statsSort())};
+        for (int i = 0; i < 2; i++) {
+            final int idx = i;
+            TextView tv = Ui.text(getContext(), sortNames[i], 12f, theme.onSurfaceVariant, Typeface.BOLD);
+            tv.setGravity(android.view.Gravity.CENTER);
+            tv.setClickable(true);
+            tv.setOnClickListener(v -> {
+                if (sortIndex[0] == idx) return;
+                sortIndex[0] = idx;
+                animateSortIndicator(indicator, sortLabels, idx, pad, segItemW, theme);
+                com.dsh.gamedock.data.Prefs.get().setStatsSort(idx);
+                listSignature = "";
+                load(false);
+            });
+            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                    segItemW, segH);
+            lp.leftMargin = pad + idx * segItemW;
+            sortBox.addView(tv, lp);
+            sortLabels[i] = tv;
+        }
+        applySortLabels(sortLabels, theme.onSurfaceVariant, theme.onSecondaryContainer,
+                Math.min(1, com.dsh.gamedock.data.Prefs.get().statsSort()));
+        indicator.setTranslationX(sortIndex[0] * segItemW);
+        LinearLayout.LayoutParams sortLp = new LinearLayout.LayoutParams(segW, segH);
+        sortLp.gravity = android.view.Gravity.CENTER_VERTICAL;
+        listHead.addView(sortBox, sortLp);
+        listCard.addView(listHead, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        listContainer = Ui.column(context);
+        listCard.addView(listContainer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        footer = Ui.text(context, "", 11f, theme.onSurfaceVariant, Typeface.NORMAL);
+        footer.setGravity(Gravity.CENTER);
+        footer.setLineSpacing(Ui.dp(context, 3), 1f);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        flp.topMargin = Ui.dp(context, 14);
+        content.addView(footer, flp);
+
+        // 空状态
+        emptyState = buildEmpty(context);
+        content.addView(emptyState, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        emptyState.setVisibility(View.GONE);
+
+        requestInitialLoad();
+    }
+
+    private long[] chartValues = new long[0];
+    private String[] labelsCache = new String[0];
+
+    private int lengthColor(int index) {
+        switch (index) {
+            case 0:
+                return theme.primary;
+            case 1:
+                return Theme.blend(theme.primary, theme.surfaceVariant, 0.45f);
+            default:
+                return theme.surfaceVariant;
+        }
+    }
+
+    /** 单次游玩的分段条：按三段数量比例铺开，全为 0 时显示一条灰色底。 */
+    private void applySortLabels(TextView[] labels, int idleColor, int activeColor, int active) {
+        for (int i = 0; i < labels.length; i++) {
+            labels[i].setTextColor(i == active ? activeColor : idleColor);
+        }
+    }
+
+    private void animateSortIndicator(View indicator, TextView[] labels, int index,
+                                      int pad, int itemWidth, com.dsh.gamedock.ui.theme.Theme theme) {
+        indicator.animate().cancel();
+        indicator.animate().translationX((float) index * itemWidth)
+                .setDuration(Motion.duration(220))
+                .setInterpolator(Motion.EMPHASIZED).start();
+        applySortLabels(labels, theme.onSurfaceVariant, theme.onSecondaryContainer, index);
+    }
+
+    /** 排序切换时让排行行从旧位置滑到新位置（FLIP）。 */
+    private void animateReorder(java.util.Map<String, Integer> before,
+                                 java.util.Map<String, Integer> after) {
+        if (before.equals(after)) return;
+        final float rowH = Ui.dpF(getContext(), 62);
+        listContainer.post(() -> {
+            int childCount = listContainer.getChildCount();
+            for (int i = 0; i < childCount; i++) {
+                View child = listContainer.getChildAt(i);
+                if (child instanceof StatRow) continue;
+            }
+            for (int i = 1; i < childCount; i += 1) {
+                View child = listContainer.getChildAt(i);
+                if (!(child instanceof StatRow)) continue;
+            }
+            for (java.util.Map.Entry<String, Integer> e : after.entrySet()) {
+                Integer oldIdx = before.get(e.getKey());
+                if (oldIdx == null || oldIdx == e.getValue()) continue;
+                int delta = Math.round((oldIdx - e.getValue()) * rowH);
+                if (delta == 0) continue;
+                // 行与分隔线成对出现，索引 *1.5 近似整行高度。
+                int childIndex = (e.getValue() * 2);
+                if (childIndex >= childCount) continue;
+                View row = listContainer.getChildAt(childIndex);
+                if (!(row instanceof StatRow)) continue;
+                row.setTranslationY(delta);
+                row.animate().translationY(0f)
+                        .setDuration(Motion.duration(320))
+                        .setInterpolator(Motion.EMPHASIZED).start();
+            }
+        });
+    }
+
+    private void updateLengthBar(int[] buckets) {
+        if (lengthBar == null) return;
+        lengthBar.removeAllViews();
+        int total = buckets[0] + buckets[1] + buckets[2];
+        for (int i = 0; i < 3; i++) {
+            if (lengthLegend[i] != null) lengthLegend[i].setText(buckets[i] + " 次");
+        }
+        if (total <= 0) {
+            View empty = new View(getContext());
+            empty.setBackground(Ui.rounded(getContext(), theme.surfaceVariant, 4));
+            lengthBar.addView(empty, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            return;
+        }
+        for (int i = 0; i < 3; i++) {
+            int count = buckets[i];
+            if (count <= 0) continue;
+            View seg = new View(getContext());
+            seg.setBackground(Ui.rounded(getContext(), lengthColor(i), 4));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, count));
+            if (i > 0) lp.leftMargin = Ui.dp(getContext(), 2);
+            lengthBar.addView(seg, lp);
+        }
+    }
+
+    private View insightDivider() {
+        View v = new View(getContext());
+        v.setBackgroundColor(Theme.alpha(theme.outlineVariant, 0.55f));
+        return v;
+    }
+
+    private LinearLayout.LayoutParams insightDividerLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                Math.max(1, Ui.dp(getContext(), 0.5f)), Ui.dp(getContext(), 28));
+        lp.leftMargin = Ui.dp(getContext(), 4);
+        lp.rightMargin = Ui.dp(getContext(), 8);
+        lp.gravity = Gravity.CENTER_VERTICAL;
+        return lp;
+    }
+
+    private LinearLayout miniCol(Context context, String label) {
+        LinearLayout col = Ui.column(context);
+        TextView l = Ui.text(context, label, com.dsh.gamedock.ui.M3E.LABEL_SMALL,
+                theme.onSurfaceVariant, Typeface.NORMAL);
+        TextView v = Ui.text(context, "—", 18f, theme.onSurface, Typeface.BOLD);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vlp.topMargin = Ui.dp(context, 1);
+        col.addView(l);
+        col.addView(v, vlp);
+        return col;
+    }
+
+    private View buildEmpty(Context context) {
+        LinearLayout card = Ui.column(context);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setBackground(Ui.card(context, theme));
+        card.setPadding(Ui.dp(context, 20), Ui.dp(context, 28), Ui.dp(context, 20), Ui.dp(context, 20));
+        card.addView(Ui.icon(context, Icons.of("stats"), 40, theme.onSurfaceVariant));
+        TextView title = Ui.text(context, "还没有可统计的数据", 17f, theme.onSurface, Typeface.BOLD);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = Ui.dp(context, 12);
+        card.addView(title, tlp);
+        TextView body = Ui.text(context, "开启使用情况访问后，游戏在前台且屏幕点亮的时间会被自动记录。",
+                12f, theme.onSurfaceVariant, Typeface.NORMAL);
+        body.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                Ui.dp(context, 300), ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = Ui.dp(context, 6);
+        card.addView(body, blp);
+        M3Button btn = new M3Button(context, theme,
+                host.usageGranted() ? "重新扫描游戏" : "开启使用情况访问", 0, M3Button.TONAL);
+        btn.setOnClickListener(v -> {
+            if (host.usageGranted()) host.requestScan();
+            else host.requestUsageAccess();
+        });
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(context, 52));
+        btnLp.topMargin = Ui.dp(context, 16);
+        card.addView(btn, btnLp);
+        return card;
+    }
+
+    private void requestInitialLoad() {
+        post(() -> load(false));
+    }
+
+    public void onShown() {
+        load(false);
+    }
+
+    public int scrollY() {
+        return scroll.getScrollY();
+    }
+
+    public void restoreScroll(int y) {
+        if (y <= 0) return;
+        scroll.post(() -> scroll.scrollTo(0, y));
+    }
+
+    public void dispose() {
+        executor.shutdownNow();
+    }
+
+    public void setInsets(int top, int bottom) {
+        View header = ((LinearLayout) getChildAt(0)).getChildAt(0);
+        header.setPadding(Ui.dp(getContext(), 20), top + Ui.dp(getContext(), 14),
+                Ui.dp(getContext(), 20), Ui.dp(getContext(), 10));
+        content.setPadding(Ui.dp(getContext(), 16), Ui.dp(getContext(), 4),
+                Ui.dp(getContext(), 16), bottom + Ui.dp(getContext(), 28));
+    }
+
+    /** 数据发生写入后调用，下一次 onShown 重新查询。 */
+    public void invalidate() {
+        cached = null;
+        listSignature = "";
+    }
+
+    private void load(boolean animate) {
+        final StatRange target = range;
+        Stats hit = cached;
+        if (!animate && hit != null && cachedRange == target
+                && System.currentTimeMillis() - cachedAt < CACHE_MS) {
+            apply(hit, false);
+            return;
+        }
+        final int token = ++loadToken;
+        executor.execute(() -> {
+            Stats stats;
+            try {
+                stats = host.repo().stats(target);
+            } catch (Throwable t) {
+                stats = null;
+            }
+            final Stats result = stats;
+            post(() -> {
+                if (token != loadToken || result == null) return;
+                cached = result;
+                cachedAt = System.currentTimeMillis();
+                cachedRange = result.frame.range;
+                apply(result, animate);
+            });
+        });
+    }
+
+    private void apply(Stats stats, boolean animate) {
+        if (stats.frame.range != range) return;
+        long shown = stats.totalMs;
+        if (animate) {
+            if (totalAnimator != null) totalAnimator.cancel();
+            totalAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            totalAnimator.setDuration(Motion.duration(480));
+            totalAnimator.addUpdateListener(a -> totalText.setText(TimeText.precise(
+                    (long) (shown * (float) a.getAnimatedValue()))));
+            totalAnimator.start();
+        } else {
+            totalText.setText(TimeText.precise(shown));
+        }
+        launchText.setText(stats.launches + " 次");
+        averageText.setText(stats.averagePerActiveDay() <= 0 ? "—" : TimeText.compact(stats.averagePerActiveDay()));
+        if (stats.top() != null) {
+            topText.setText("最常玩 · " + stats.top().game.title + " · " + TimeText.compact(stats.top().totalMs));
+            topText.setVisibility(View.VISIBLE);
+        } else {
+            topText.setVisibility(View.GONE);
+        }
+
+        streakText.setText(stats.currentStreak + " 天");
+        longestText.setText(stats.longestSessionMs <= 0 ? "—" : TimeText.precise(stats.longestSessionMs));
+        sessionsText.setText(stats.sessions + " 次");
+        if (stats.previousTotalMs >= 30 * 60_000L) {
+            long delta = stats.totalMs - stats.previousTotalMs;
+            int pct = (int) Math.round(delta * 100.0 / stats.previousTotalMs);
+            // 基数太小时百分比没有意义，夹在 ±999% 内显示。
+            if (pct > 999) pct = 999;
+            if (pct < -999) pct = -999;
+            trendText.setText("较上期 " + (pct >= 0 ? "+" : "") + pct + "%");
+            trendText.setTextColor(pct >= 0 ? theme.success : theme.error);
+        } else if (stats.totalMs > 0) {
+            // 上期不足 30 分钟：改用绝对差值，比"上期数据过少"更有信息量。
+            long delta = stats.totalMs - stats.previousTotalMs;
+            String sign = delta >= 0 ? "+" : "−";
+            trendText.setText("较上期 " + sign + TimeText.precise(Math.abs(delta)));
+            trendText.setTextColor(delta >= 0 ? theme.success : theme.error);
+        } else {
+            trendText.setText("");
+        }
+        int bestHour = 0;
+        long hourTotal = 0;
+        for (int i = 0; i < 24; i++) {
+            hourTotal += stats.hourBuckets[i];
+            if (stats.hourBuckets[i] > stats.hourBuckets[bestHour]) bestHour = i;
+        }
+        hourBars.setData(stats.hourBuckets);
+        if (hourTotal > 0) {
+            int pct = (int) Math.round(stats.hourBuckets[bestHour] * 100.0 / hourTotal);
+            hourText.setText(bestHour + ":00 – " + (bestHour + 1) + ":00");
+            hourText.setTextColor(theme.onSurface);
+            trendHourPct.setText(pct + "%");
+        } else {
+            hourText.setText("暂无时段数据");
+            hourText.setTextColor(theme.onSurfaceVariant);
+            trendHourPct.setText("");
+        }
+        updateLengthBar(stats.lengthBuckets);
+
+        chartCaption.setText(stats.frame.caption);
+        chartValues = stats.buckets;
+        labelsCache = stats.frame.labels;
+        chart.setData(stats.buckets, stats.frame.labels);
+        bucketText.setText("点按柱形查看该时段时长");
+        bucketText.setTextColor(theme.onSurfaceVariant);
+
+        // 排序：0 时长（默认）、1 次数、2 名称
+        java.util.List<GameStat> list = new java.util.ArrayList<>(stats.games);
+        int sortMode = com.dsh.gamedock.data.Prefs.get().statsSort();
+        if (sortMode == 1) {
+            java.util.Collections.sort(list, (a, b) -> Integer.compare(b.launches, a.launches));
+        }
+        int count = list.size();
+        listCount.setText(count + " 款");
+        StringBuilder signature = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            GameStat stat = list.get(i);
+            signature.append(stat.game.pkg).append(':').append(stat.totalMs)
+                    .append(':').append(stat.launches).append(';');
+        }
+        signature.append('|').append(stats.totalMs);
+        if (!signature.toString().equals(listSignature)) {
+            listSignature = signature.toString();
+            // FLIP：记录旧顺序，重建后让每行从旧位置滑到新位置。
+            flipBefore.clear();
+            flipBefore.putAll(lastOrder);
+            flipAfter.clear();
+            listContainer.removeAllViews();
+            for (int i = 0; i < count; i++) {
+                GameStat stat = list.get(i);
+                final int rank = i + 1;
+                flipAfter.put(stat.game.pkg, i);
+                StatRow row = new StatRow(getContext(), theme, stat, stats.totalMs, rank,
+                        () -> host.openDetail(stat.game));
+                listContainer.addView(row, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                if (i < count - 1) {
+                    View divider = Ui.divider(getContext(), theme);
+                    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            Math.max(1, Ui.dp(getContext(), 0.5f)));
+                    dlp.leftMargin = Ui.dp(getContext(), 66);
+                    listContainer.addView(divider, dlp);
+                }
+            }
+        }
+
+        if (!flipBefore.isEmpty()) {
+            animateReorder(flipBefore, flipAfter);
+            // 整块列表淡入 + 上浮：即使行数少，切换也能看出过渡。
+            listContainer.animate().cancel();
+            listContainer.setAlpha(0.35f);
+            listContainer.setTranslationY(Ui.dpF(getContext(), 6));
+            listContainer.animate().alpha(1f).translationY(0f)
+                    .setDuration(Motion.duration(220))
+                    .setInterpolator(Motion.STANDARD).start();
+        }
+        lastOrder.clear();
+        lastOrder.putAll(flipAfter);
+
+        boolean empty = count == 0 && stats.launches == 0;
+        insightCard.setVisibility(empty ? View.GONE : View.VISIBLE);
+        chartCard.setVisibility(empty ? View.GONE : View.VISIBLE);
+        listCard.setVisibility(empty ? View.GONE : View.VISIBLE);
+        emptyState.setVisibility(empty ? View.VISIBLE : View.GONE);
+
+        String since = stats.firstRecorded > 0
+                ? "统计开始于 " + TimeText.fullDate(stats.firstRecorded) + " · "
+                : "";
+        footer.setText(since + "亮屏且游戏在前台时计时（含小窗、分屏）；锁屏或切到后台即暂停，"
+                + "同一局在 10 分钟内回到前台会合并计算。");
+    }
+}

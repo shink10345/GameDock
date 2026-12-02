@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M3 标签图标：吊牌轮廓 + 打孔 + 内部短横线，比旧的运动手柄更贴合"标签"语义 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M20.4,11.6 L12.4,3.6 C12.02,3.22 11.5,3 10.95,3 H5 C3.9,3 3,3.9 3,5 V10.95 C3,11.5 3.22,12.02 3.6,12.4 L11.6,20.4 C12.37,21.17 13.63,21.17 14.4,20.4 L20.4,14.4 C21.17,13.63 21.17,12.37 20.4,11.6 Z M6.5,7.5 C5.95,7.5 5.5,7.05 5.5,6.5 C5.5,5.95 5.95,5.5 6.5,5.5 C7.05,5.5 7.5,5.95 7.5,6.5 C7.5,7.05 7.05,7.5 6.5,7.5 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M9.2,13.2 H14.8 V14.8 H9.2 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M9.2,16.2 H12.6 V17.6 H9.2 Z" />
+</vector>

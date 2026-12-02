@@ -1,0 +1,1116 @@
+package com.dsh.gamedock.data;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+
+import com.dsh.gamedock.core.Game;
+import com.dsh.gamedock.core.SessionRow;
+import com.dsh.gamedock.core.UpdateEvent;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Calendar;
+import java.util.Locale;
+
+/**
+ * 本地 SQLite 存储。
+ *
+ * <p>表结构刻意保持简单，方便用户用任意 SQLite 工具查看/修改：</p>
+ * <ul>
+ *   <li>games：游戏库识别结果（隐藏、手动加入、渠道、证据）</li>
+ *   <li>sessions：每次前台游玩区间，主键 (pkg, start_ms) 天然去重</li>
+ *   <li>launches：启动事件，主键 (pkg, ts)</li>
+ * </ul>
+ */
+public final class Db extends SQLiteOpenHelper {
+
+    private static final String NAME = "gamedock.db";
+    private static final int VERSION = 5;
+    private static volatile Db instance;
+
+    private static final String GAME_COLS =
+            "pkg,title,version_name,channel_id,channel_name,channel_source,evidence,confidence,"
+                    + "source,hidden,launchable,installed,system_app,added_at,last_played,size_bytes,install_time,"
+                    + "version_code,updated_at,previous_version,update_seen,"
+                    + "available_version,available_source,available_checked_at,"
+                    + "favorite,pinned,tags,note,title_override,channel_override,not_game,"
+                    + "ignored_version";
+
+    private Db(Context context) {
+        super(context.getApplicationContext(), NAME, null, VERSION);
+        setWriteAheadLoggingEnabled(true);
+    }
+
+    public static synchronized void init(Context context) {
+        if (instance == null) instance = new Db(context);
+    }
+
+    public static Db get(Context context) {
+        if (instance == null) init(context);
+        return instance;
+    }
+
+    @Override
+    public void onCreate(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE games ("
+                + "pkg TEXT PRIMARY KEY,"
+                + "title TEXT NOT NULL DEFAULT '',"
+                + "version_name TEXT NOT NULL DEFAULT '',"
+                + "channel_id TEXT NOT NULL DEFAULT '',"
+                + "channel_name TEXT NOT NULL DEFAULT '',"
+                + "channel_source TEXT NOT NULL DEFAULT '',"
+                + "evidence TEXT NOT NULL DEFAULT '',"
+                + "confidence INTEGER NOT NULL DEFAULT 0,"
+                + "source INTEGER NOT NULL DEFAULT 0,"
+                + "hidden INTEGER NOT NULL DEFAULT 0,"
+                + "launchable INTEGER NOT NULL DEFAULT 1,"
+                + "installed INTEGER NOT NULL DEFAULT 1,"
+                + "system_app INTEGER NOT NULL DEFAULT 0,"
+                + "added_at INTEGER NOT NULL DEFAULT 0,"
+                + "last_played INTEGER NOT NULL DEFAULT 0,"
+                + "size_bytes INTEGER NOT NULL DEFAULT 0,"
+                + "install_time INTEGER NOT NULL DEFAULT 0,"
+                + "version_code INTEGER NOT NULL DEFAULT 0,"
+                + "updated_at INTEGER NOT NULL DEFAULT 0,"
+                + "previous_version TEXT NOT NULL DEFAULT '',"
+                + "update_seen INTEGER NOT NULL DEFAULT 1,"
+                + "available_version TEXT NOT NULL DEFAULT '',"
+                + "available_source TEXT NOT NULL DEFAULT '',"
+                + "available_checked_at INTEGER NOT NULL DEFAULT 0,"
+                + "favorite INTEGER NOT NULL DEFAULT 0,"
+                + "pinned INTEGER NOT NULL DEFAULT 0,"
+                + "tags TEXT NOT NULL DEFAULT '',"
+                + "note TEXT NOT NULL DEFAULT '',"
+                + "title_override INTEGER NOT NULL DEFAULT 0,"
+                + "channel_override INTEGER NOT NULL DEFAULT 0,"
+                + "not_game INTEGER NOT NULL DEFAULT 0,"
+                + "ignored_version TEXT NOT NULL DEFAULT '')");
+        db.execSQL("CREATE TABLE sessions ("
+                + "pkg TEXT NOT NULL,"
+                + "start_ms INTEGER NOT NULL,"
+                + "end_ms INTEGER NOT NULL DEFAULT 0,"
+                + "heartbeat_ms INTEGER NOT NULL DEFAULT 0,"
+                + "source INTEGER NOT NULL DEFAULT 0,"
+                + "PRIMARY KEY(pkg,start_ms))");
+        db.execSQL("CREATE INDEX idx_sessions_start ON sessions(start_ms)");
+        db.execSQL("CREATE TABLE launches ("
+                + "pkg TEXT NOT NULL,"
+                + "ts INTEGER NOT NULL,"
+                + "source INTEGER NOT NULL DEFAULT 0,"
+                + "PRIMARY KEY(pkg,ts))");
+        db.execSQL("CREATE INDEX idx_launches_ts ON launches(ts)");
+        db.execSQL("CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT)");
+        db.execSQL("CREATE TABLE updates ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "pkg TEXT NOT NULL,"
+                + "old_version TEXT NOT NULL DEFAULT '',"
+                + "new_version TEXT NOT NULL DEFAULT '',"
+                + "old_code INTEGER NOT NULL DEFAULT 0,"
+                + "new_code INTEGER NOT NULL DEFAULT 0,"
+                + "ts INTEGER NOT NULL DEFAULT 0,"
+                + "seen INTEGER NOT NULL DEFAULT 0)");
+        db.execSQL("CREATE INDEX idx_updates_ts ON updates(ts)");
+    }
+
+    @Override
+    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE games ADD COLUMN ignored_version TEXT NOT NULL DEFAULT ''");
+        }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE games ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE games ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE games ADD COLUMN tags TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE games ADD COLUMN note TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE games ADD COLUMN title_override INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE games ADD COLUMN channel_override INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE games ADD COLUMN not_game INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE games ADD COLUMN available_version TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE games ADD COLUMN available_source TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE games ADD COLUMN available_checked_at INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE games ADD COLUMN version_code INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE games ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE games ADD COLUMN previous_version TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE games ADD COLUMN update_seen INTEGER NOT NULL DEFAULT 1");
+            db.execSQL("CREATE TABLE IF NOT EXISTS updates ("
+                    + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                    + "pkg TEXT NOT NULL,"
+                    + "old_version TEXT NOT NULL DEFAULT '',"
+                    + "new_version TEXT NOT NULL DEFAULT '',"
+                    + "old_code INTEGER NOT NULL DEFAULT 0,"
+                    + "new_code INTEGER NOT NULL DEFAULT 0,"
+                    + "ts INTEGER NOT NULL DEFAULT 0,"
+                    + "seen INTEGER NOT NULL DEFAULT 0)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_updates_ts ON updates(ts)");
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // games
+    // ---------------------------------------------------------------------
+
+    public Game findGame(String pkg) {
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT " + GAME_COLS + " FROM games WHERE pkg=?", new String[]{pkg})) {
+            return c.moveToFirst() ? readGame(c) : null;
+        }
+    }
+
+    public List<Game> allGames() {
+        ArrayList<Game> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT " + GAME_COLS + " FROM games ORDER BY last_played DESC, title COLLATE NOCASE", null)) {
+            while (c.moveToNext()) out.add(readGame(c));
+        }
+        return out;
+    }
+
+    public Map<String, Game> gameMap() {
+        HashMap<String, Game> map = new HashMap<>();
+        for (Game g : allGames()) map.put(g.pkg, g);
+        return map;
+    }
+
+    /** 扫描结果合并：保留用户收藏、标签、标题/渠道覆盖、隐藏/手动状态。 */
+    public synchronized void upsertAutoGame(Game g) {
+        Game old = findGame(g.pkg);
+        // 用户明确标记“不是游戏”后，扫描不再把它恢复。
+        if (old != null && old.notGame) return;
+
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues cv = new ContentValues();
+        if (old == null || !old.titleOverride) cv.put("title", g.title);
+        if (old == null || !old.channelOverride) {
+            cv.put("channel_id", g.channelId);
+            cv.put("channel_name", g.channelName);
+            cv.put("channel_source", g.channelSource);
+        }
+        cv.put("version_name", g.versionName);
+        cv.put("evidence", g.evidence);
+        cv.put("confidence", g.confidence);
+        cv.put("launchable", g.launchable ? 1 : 0);
+        cv.put("installed", 1);
+        cv.put("system_app", g.systemApp ? 1 : 0);
+        cv.put("size_bytes", g.sizeBytes);
+        cv.put("install_time", g.installTime);
+        long now = System.currentTimeMillis();
+        if (g.versionCode > 0) cv.put("version_code", g.versionCode);
+        boolean versionChanged = old != null && old.versionCode > 0 && g.versionCode > 0
+                && old.versionCode != g.versionCode;
+        if (versionChanged) {
+            cv.put("previous_version", old.versionName);
+            cv.put("updated_at", now);
+            cv.put("update_seen", 0);
+        }
+        if (old == null) {
+            cv.put("pkg", g.pkg);
+            cv.put("source", Game.SOURCE_AUTO);
+            cv.put("hidden", 0);
+            cv.put("update_seen", 1);
+            cv.put("added_at", now);
+            db.insertWithOnConflict("games", null, cv, SQLiteDatabase.CONFLICT_IGNORE);
+        } else {
+            // 手动加入的游戏不会被扫描覆盖来源、隐藏状态、加入时间。
+            if (old.source == Game.SOURCE_MANUAL) cv.remove("source");
+            db.update("games", cv, "pkg=?", new String[]{g.pkg});
+            if (versionChanged) {
+                insertUpdate(g.pkg, old.versionName, g.versionName,
+                        old.versionCode, g.versionCode, now);
+            }
+        }
+    }
+
+    public synchronized void addManualGame(String pkg, String title, boolean launchable) {
+        Game old = findGame(pkg);
+        ContentValues cv = new ContentValues();
+        cv.put("pkg", pkg);
+        cv.put("title", title);
+        cv.put("source", Game.SOURCE_MANUAL);
+        cv.put("hidden", 0);
+        cv.put("not_game", 0);
+        cv.put("title_override", 1);
+        cv.put("installed", 1);
+        cv.put("launchable", launchable ? 1 : 0);
+        if (old == null) {
+            cv.put("added_at", System.currentTimeMillis());
+            getWritableDatabase().insertWithOnConflict("games", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+        } else {
+            getWritableDatabase().update("games", cv, "pkg=?", new String[]{pkg});
+        }
+    }
+
+    public synchronized void setHidden(String pkg, boolean hidden) {
+        ContentValues cv = new ContentValues();
+        cv.put("hidden", hidden ? 1 : 0);
+        // 用户主动恢复过、且不再被自动识别的游戏，转为手动收藏，避免下次扫描再次隐藏。
+        if (!hidden) {
+            cv.put("source", Game.SOURCE_MANUAL);
+            cv.put("not_game", 0);
+        }
+        getWritableDatabase().update("games", cv, "pkg=?", new String[]{pkg});
+    }
+
+    public synchronized void markMissing(ArrayList<String> installedPkgs) {
+        // 扫描失败时可能拿到空列表；此时不能把整个游戏库标记为已卸载。
+        if (installedPkgs == null || installedPkgs.isEmpty()) return;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            StringBuilder sql = new StringBuilder("UPDATE games SET installed=0 WHERE pkg NOT IN (");
+            for (int i = 0; i < installedPkgs.size(); i++) {
+                if (i > 0) sql.append(',');
+                sql.append('?');
+            }
+            sql.append(')');
+            db.execSQL(sql.toString(), installedPkgs.toArray());
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public synchronized void touchLastPlayed(String pkg, long ts) {
+        getWritableDatabase().execSQL(
+                "UPDATE games SET last_played=MAX(last_played,?) WHERE pkg=?", new Object[]{ts, pkg});
+    }
+
+    public List<Game> hiddenGames() {
+        ArrayList<Game> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT " + GAME_COLS + " FROM games WHERE hidden=1 AND installed=1 ORDER BY title COLLATE NOCASE",
+                null)) {
+            while (c.moveToNext()) out.add(readGame(c));
+        }
+        return out;
+    }
+
+    private static Game readGame(Cursor c) {
+        Game g = new Game(c.getString(0));
+        g.title = c.getString(1);
+        g.versionName = c.getString(2);
+        g.channelId = c.getString(3);
+        g.channelName = c.getString(4);
+        g.channelSource = c.getString(5);
+        g.evidence = c.getString(6);
+        g.confidence = c.getInt(7);
+        g.source = c.getInt(8);
+        g.hidden = c.getInt(9) != 0;
+        g.launchable = c.getInt(10) != 0;
+        g.installed = c.getInt(11) != 0;
+        g.systemApp = c.getInt(12) != 0;
+        g.addedAt = c.getLong(13);
+        g.lastPlayed = c.getLong(14);
+        g.sizeBytes = c.getLong(15);
+        g.installTime = c.getLong(16);
+        g.versionCode = c.getLong(17);
+        g.updatedAt = c.getLong(18);
+        g.previousVersionName = c.getString(19);
+        g.updateSeen = c.getInt(20) != 0;
+        g.availableVersion = c.getString(21);
+        g.availableSource = c.getString(22);
+        g.availableCheckedAt = c.getLong(23);
+        g.favorite = c.getInt(24) != 0;
+        g.pinned = c.getInt(25) != 0;
+        g.tags = c.getString(26);
+        g.note = c.getString(27);
+        g.titleOverride = c.getInt(28) != 0;
+        g.channelOverride = c.getInt(29) != 0;
+        g.notGame = c.getInt(30) != 0;
+        g.ignoredVersion = c.getString(31);
+        return g;
+    }
+
+    public synchronized void updateAvailable(String pkg, String version, String source, long checkedAt) {
+        ContentValues cv = new ContentValues();
+        cv.put("available_version", version == null ? "" : version);
+        cv.put("available_source", source == null ? "" : source);
+        cv.put("available_checked_at", checkedAt);
+        getWritableDatabase().update("games", cv, "pkg=?", new String[]{pkg});
+    }
+
+    public synchronized void clearAvailable() {
+        ContentValues cv = new ContentValues();
+        cv.put("available_version", "");
+        cv.put("available_source", "");
+        cv.put("available_checked_at", 0);
+        getWritableDatabase().update("games", cv, null, null);
+    }
+
+    public synchronized void ignoreAvailableVersion(String pkg, String version) {
+        ContentValues cv = new ContentValues();
+        cv.put("ignored_version", version == null ? "" : version);
+        getWritableDatabase().update("games", cv, "pkg=?", new String[]{pkg});
+    }
+
+    public synchronized void clearIgnoredVersion(String pkg) {
+        ContentValues cv = new ContentValues();
+        cv.put("ignored_version", "");
+        getWritableDatabase().update("games", cv, "pkg=?", new String[]{pkg});
+    }
+
+    public synchronized void setFavorite(String pkg, boolean favorite) {
+        ContentValues cv = new ContentValues();
+        cv.put("favorite", favorite ? 1 : 0);
+        getWritableDatabase().update("games", cv, "pkg=?", new String[]{pkg});
+    }
+
+    public synchronized void setFavoriteBatch(Collection<String> pkgs, boolean favorite) {
+        if (pkgs == null || pkgs.isEmpty()) return;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            ContentValues cv = new ContentValues();
+            cv.put("favorite", favorite ? 1 : 0);
+            for (String pkg : pkgs) db.update("games", cv, "pkg=?", new String[]{pkg});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public synchronized void addTagsBatch(Collection<String> pkgs, String rawTags) {
+        if (pkgs == null || pkgs.isEmpty()) return;
+        LinkedHashSet<String> add = new LinkedHashSet<>();
+        if (rawTags != null) {
+            for (String part : rawTags.split("[,，;；]")) {
+                String t = part.trim();
+                if (!t.isEmpty()) add.add(t);
+            }
+        }
+        if (add.isEmpty()) return;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (String pkg : pkgs) {
+                String existing = "";
+                try (Cursor c = db.rawQuery("SELECT tags FROM games WHERE pkg=?", new String[]{pkg})) {
+                    if (c.moveToFirst()) existing = c.getString(0);
+                }
+                LinkedHashSet<String> merged = new LinkedHashSet<>();
+                if (existing != null) {
+                    for (String part : existing.split("[,，;；]")) {
+                        String t = part.trim();
+                        if (!t.isEmpty()) merged.add(t);
+                    }
+                }
+                merged.addAll(add);
+                ContentValues cv = new ContentValues();
+                cv.put("tags", String.join(", ", merged));
+                db.update("games", cv, "pkg=?", new String[]{pkg});
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public synchronized void hideBatch(Collection<String> pkgs) {
+        if (pkgs == null || pkgs.isEmpty()) return;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            ContentValues cv = new ContentValues();
+            cv.put("hidden", 1);
+            for (String pkg : pkgs) db.update("games", cv, "pkg=?", new String[]{pkg});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public synchronized void setPinned(String pkg, boolean pinned) {
+        ContentValues cv = new ContentValues();
+        cv.put("pinned", pinned ? 1 : 0);
+        getWritableDatabase().update("games", cv, "pkg=?", new String[]{pkg});
+    }
+
+    public synchronized void updateMeta(String pkg, String title, String tags, String note,
+                                        String channelName, boolean favorite, boolean pinned,
+                                        boolean titleOverride, boolean channelOverride) {
+        ContentValues cv = new ContentValues();
+        cv.put("title", title == null ? "" : title.trim());
+        cv.put("tags", tags == null ? "" : tags.trim());
+        cv.put("note", note == null ? "" : note.trim());
+        cv.put("favorite", favorite ? 1 : 0);
+        cv.put("pinned", pinned ? 1 : 0);
+        cv.put("title_override", titleOverride ? 1 : 0);
+        if (channelName != null) {
+            cv.put("channel_name", channelName.trim());
+            cv.put("channel_override", channelOverride ? 1 : 0);
+        }
+        getWritableDatabase().update("games", cv, "pkg=?", new String[]{pkg});
+    }
+
+    public synchronized void resetOverrides(String pkg) {
+        ContentValues cv = new ContentValues();
+        cv.put("title_override", 0);
+        cv.put("channel_override", 0);
+        getWritableDatabase().update("games", cv, "pkg=?", new String[]{pkg});
+    }
+
+    public synchronized void markNotGame(String pkg) {
+        ContentValues cv = new ContentValues();
+        cv.put("hidden", 1);
+        cv.put("not_game", 1);
+        cv.put("source", Game.SOURCE_MANUAL);
+        getWritableDatabase().update("games", cv, "pkg=?", new String[]{pkg});
+    }
+
+    private void insertUpdate(String pkg, String oldVersion, String newVersion,
+                              long oldCode, long newCode, long ts) {
+        ContentValues cv = new ContentValues();
+        cv.put("pkg", pkg);
+        cv.put("old_version", oldVersion == null ? "" : oldVersion);
+        cv.put("new_version", newVersion == null ? "" : newVersion);
+        cv.put("old_code", oldCode);
+        cv.put("new_code", newCode);
+        cv.put("ts", ts);
+        cv.put("seen", 0);
+        getWritableDatabase().insert("updates", null, cv);
+    }
+
+    /** 系统包更新/周期校验使用：版本变化时记录事件并返回。 */
+    public synchronized UpdateEvent recordVersionChange(String pkg, long newCode, String newName, long now) {
+        if (pkg == null || newCode <= 0) return null;
+        Game old = findGame(pkg);
+        if (old == null) return null;
+        long oldCode = old.versionCode;
+        ContentValues cv = new ContentValues();
+        cv.put("version_code", newCode);
+        if (newName != null && !newName.isEmpty()) cv.put("version_name", newName);
+        if (oldCode > 0 && oldCode != newCode) {
+            cv.put("previous_version", old.versionName);
+            cv.put("updated_at", now);
+            cv.put("update_seen", 0);
+        }
+        getWritableDatabase().update("games", cv, "pkg=?", new String[]{pkg});
+        if (oldCode > 0 && oldCode != newCode) {
+            insertUpdate(pkg, old.versionName, newName, oldCode, newCode, now);
+            UpdateEvent event = new UpdateEvent();
+            event.pkg = pkg;
+            event.oldVersion = old.versionName;
+            event.newVersion = newName == null ? "" : newName;
+            event.oldCode = oldCode;
+            event.newCode = newCode;
+            event.ts = now;
+            event.seen = false;
+            event.game = findGame(pkg);
+            return event;
+        }
+        return null;
+    }
+
+    /** QA/演示用：不改变真实安装版本，只生成一条“已更新”提示。 */
+    public synchronized UpdateEvent recordSimulatedUpdate(String pkg, long now) {
+        Game old = findGame(pkg);
+        if (old == null) return null;
+        String newName = (old.versionName == null || old.versionName.isEmpty())
+                ? "演示版本" : old.versionName + " (演示)";
+        ContentValues cv = new ContentValues();
+        cv.put("previous_version", old.versionName);
+        cv.put("updated_at", now);
+        cv.put("update_seen", 0);
+        getWritableDatabase().update("games", cv, "pkg=?", new String[]{pkg});
+        insertUpdate(pkg, old.versionName, newName, old.versionCode, old.versionCode, now);
+        UpdateEvent event = new UpdateEvent();
+        event.pkg = pkg;
+        event.oldVersion = old.versionName;
+        event.newVersion = newName;
+        event.oldCode = old.versionCode;
+        event.newCode = old.versionCode;
+        event.ts = now;
+        event.seen = false;
+        event.game = findGame(pkg);
+        return event;
+    }
+
+    public synchronized void markUpdateSeen(String pkg) {
+        ContentValues cv = new ContentValues();
+        cv.put("update_seen", 1);
+        getWritableDatabase().update("games", cv, "pkg=?", new String[]{pkg});
+        getWritableDatabase().execSQL("UPDATE updates SET seen=1 WHERE pkg=?", new Object[]{pkg});
+    }
+
+    public int pendingUpdateCount() {
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COUNT(DISTINCT u.pkg) FROM updates u "
+                        + "JOIN games g ON g.pkg=u.pkg "
+                        + "WHERE u.seen=0 AND g.hidden=0 AND g.installed=1", null)) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
+
+    public List<UpdateEvent> updates(int limit) {
+        ArrayList<UpdateEvent> out = new ArrayList<>();
+        Map<String, Game> games = gameMap();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id,pkg,old_version,new_version,old_code,new_code,ts,seen "
+                        + "FROM updates ORDER BY ts DESC LIMIT ?", new String[]{String.valueOf(limit)})) {
+            while (c.moveToNext()) {
+                UpdateEvent e = new UpdateEvent();
+                e.id = c.getLong(0);
+                e.pkg = c.getString(1);
+                e.oldVersion = c.getString(2);
+                e.newVersion = c.getString(3);
+                e.oldCode = c.getLong(4);
+                e.newCode = c.getLong(5);
+                e.ts = c.getLong(6);
+                e.seen = c.getInt(7) != 0;
+                e.game = games.get(e.pkg);
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
+    public synchronized void markAllUpdatesSeen() {
+        getWritableDatabase().execSQL("UPDATE games SET update_seen=1 WHERE update_seen=0");
+        getWritableDatabase().execSQL("UPDATE updates SET seen=1 WHERE seen=0");
+    }
+
+    /** 清空更新历史；不影响游戏库与时长/启动记录。 */
+    public synchronized void clearUpdates() {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.execSQL("DELETE FROM updates");
+            db.execSQL("UPDATE games SET updated_at=0, previous_version='', update_seen=1");
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public UpdateEvent latestUpdate(String pkg) {
+        for (UpdateEvent e : updates(50)) {
+            if (e.pkg.equals(pkg)) return e;
+        }
+        return null;
+    }
+
+    // ---------------------------------------------------------------------
+    // sessions
+    // ---------------------------------------------------------------------
+
+    /** 开始一段实时游玩；同一开始时间重复写入会覆盖为进行中。 */
+    public synchronized void openSession(String pkg, long start, long now) {
+        ContentValues cv = new ContentValues();
+        cv.put("pkg", pkg);
+        cv.put("start_ms", start);
+        cv.put("end_ms", 0);
+        cv.put("heartbeat_ms", now);
+        cv.put("source", 0);
+        getWritableDatabase().insertWithOnConflict("sessions", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public synchronized void closeSession(String pkg, long start, long end) {
+        if (end <= start) end = start;
+        ContentValues cv = new ContentValues();
+        cv.put("end_ms", end);
+        cv.put("heartbeat_ms", end);
+        getWritableDatabase().update("sessions", cv, "pkg=? AND start_ms=?",
+                new String[]{pkg, String.valueOf(start)});
+    }
+
+    public synchronized void deleteSession(String pkg, long start) {
+        getWritableDatabase().delete("sessions", "pkg=? AND start_ms=?",
+                new String[]{pkg, String.valueOf(start)});
+    }
+
+    public synchronized void heartbeat(String pkg, long start, long now) {
+        ContentValues cv = new ContentValues();
+        cv.put("heartbeat_ms", now);
+        getWritableDatabase().update("sessions", cv, "pkg=? AND start_ms=? AND end_ms=0",
+                new String[]{pkg, String.valueOf(start)});
+    }
+
+    /** 进程被杀后，把心跳过期的“进行中”记录按最后心跳时间收尾。 */
+    public synchronized void closeStale(long now, long staleMs) {
+        getWritableDatabase().execSQL(
+                "UPDATE sessions SET end_ms=CASE WHEN heartbeat_ms>start_ms THEN heartbeat_ms ELSE start_ms END "
+                        + "WHERE end_ms=0 AND heartbeat_ms>0 AND heartbeat_ms < ?",
+                new Object[]{now - staleMs});
+    }
+
+    /**
+     * 历史回填：只有与已有记录不重叠时才插入，避免与实时记录重复计时。
+     * 历史数据以 event 时间戳为准，因此可与实时记录主键合并。
+     */
+    public synchronized void insertBackfillSession(String pkg, long start, long end) {
+        // 与实时记录同一套规则：< 30 秒视为误触，不写入历史。
+        if (end - start < Prefs.get().ignoreMs()) return;
+        SQLiteDatabase db = getWritableDatabase();
+        try (Cursor c = db.rawQuery(
+                "SELECT 1 FROM sessions WHERE pkg=? AND end_ms>0 AND start_ms<? AND end_ms>? LIMIT 1",
+                new String[]{pkg, String.valueOf(end - 2000L), String.valueOf(start + 2000L)})) {
+            if (c.moveToFirst()) return;
+        }
+        ContentValues cv = new ContentValues();
+        cv.put("pkg", pkg);
+        cv.put("start_ms", start);
+        cv.put("end_ms", end);
+        cv.put("heartbeat_ms", end);
+        cv.put("source", 1);
+        db.insertWithOnConflict("sessions", null, cv, SQLiteDatabase.CONFLICT_IGNORE);
+    }
+
+    public List<SessionRow> activeSessions() {
+        ArrayList<SessionRow> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT pkg,start_ms,end_ms,heartbeat_ms FROM sessions WHERE end_ms=0 ORDER BY start_ms DESC", null)) {
+            while (c.moveToNext()) out.add(new SessionRow(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3)));
+        }
+        return out;
+    }
+
+    public List<SessionRow> sessionsBetween(long from, long to) {
+        ArrayList<SessionRow> out = new ArrayList<>();
+        String sql = "SELECT pkg,start_ms,end_ms,heartbeat_ms FROM sessions "
+                + "WHERE start_ms<? AND (end_ms>? OR (end_ms=0 AND heartbeat_ms>?)) ORDER BY start_ms";
+        try (Cursor c = getReadableDatabase().rawQuery(sql,
+                new String[]{String.valueOf(to), String.valueOf(from), String.valueOf(from)})) {
+            while (c.moveToNext()) out.add(new SessionRow(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3)));
+        }
+        return out;
+    }
+
+    public List<SessionRow> recentSessions(String pkg, int limit) {
+        ArrayList<SessionRow> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT pkg,start_ms,end_ms,heartbeat_ms FROM sessions WHERE pkg=? ORDER BY start_ms DESC LIMIT ?",
+                new String[]{pkg, String.valueOf(limit)})) {
+            while (c.moveToNext()) out.add(new SessionRow(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3)));
+        }
+        return out;
+    }
+
+    public long totalPlayed(String pkg, long now) {
+        long total = 0;
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT start_ms,end_ms,heartbeat_ms FROM sessions WHERE pkg=? AND (end_ms>0 OR heartbeat_ms>0)",
+                new String[]{pkg})) {
+            while (c.moveToNext()) {
+                long s = c.getLong(0);
+                long e = c.getLong(1);
+                long hb = c.getLong(2);
+                if (e <= 0) e = Math.min(Math.max(hb, s), now);
+                total += Math.max(0, e - s);
+            }
+        }
+        return total;
+    }
+
+    public long todayTotalMs() {
+        Calendar cal = Calendar.getInstance();
+        cal.set(Calendar.HOUR_OF_DAY, 0);
+        cal.set(Calendar.MINUTE, 0);
+        cal.set(Calendar.SECOND, 0);
+        cal.set(Calendar.MILLISECOND, 0);
+        long dayStart = cal.getTimeInMillis();
+        long now = System.currentTimeMillis();
+        long total = 0;
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT start_ms,end_ms,heartbeat_ms FROM sessions "
+                        + "WHERE start_ms<? AND (end_ms=0 OR end_ms>?)",
+                new String[]{String.valueOf(now), String.valueOf(dayStart)})) {
+            while (c.moveToNext()) {
+                long start = c.getLong(0);
+                long end = c.getLong(1);
+                long hb = c.getLong(2);
+                if (end <= 0) end = Math.min(Math.max(hb, start), now);
+                long from = Math.max(start, dayStart);
+                long to = Math.min(end, now);
+                if (to > from) total += to - from;
+            }
+        }
+        return total;
+    }
+
+    public long firstRecorded() {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT MIN(start_ms) FROM sessions", null)) {
+            return c.moveToFirst() ? c.getLong(0) : 0;
+        }
+    }
+
+    private static final long MAX_SESSION_MS = 6 * 3600_000L;
+
+    public int anomalyCount() {
+        long now = System.currentTimeMillis();
+        String where = "(end_ms>0 AND (end_ms<=start_ms OR end_ms-start_ms>?))"
+                + " OR (end_ms=0 AND start_ms<?)";
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM sessions WHERE " + where,
+                new String[]{String.valueOf(MAX_SESSION_MS), String.valueOf(now - 10 * 60_000L)})) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
+
+    /** 删除异常游玩记录：负时长/超 6 小时/超过 10 分钟仍未收尾的孤儿记录。 */
+    public int deleteAnomalies() {
+        long now = System.currentTimeMillis();
+        String where = "(end_ms>0 AND (end_ms<=start_ms OR end_ms-start_ms>?))"
+                + " OR (end_ms=0 AND start_ms<?)";
+        String[] args = new String[]{String.valueOf(MAX_SESSION_MS),
+                String.valueOf(now - 10 * 60_000L)};
+        int deleted = getWritableDatabase().delete("sessions", where, args);
+        return deleted;
+    }
+
+    public int gameCount() {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM games", null)) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
+
+    public int totalSessionCount() {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM sessions", null)) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
+
+    public int totalLaunchCount() {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM launches", null)) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // backup / export
+    // ---------------------------------------------------------------------
+
+    public synchronized String exportJson() {
+        try {
+            JSONObject root = new JSONObject();
+            root.put("app", "GameDock");
+            root.put("schema", 5);
+            root.put("exported_at", System.currentTimeMillis());
+            JSONArray games = new JSONArray();
+            try (Cursor c = getReadableDatabase().rawQuery(
+                    "SELECT " + GAME_COLS + " FROM games ORDER BY added_at", null)) {
+                while (c.moveToNext()) {
+                    Game g = readGame(c);
+                    JSONObject o = new JSONObject();
+                    o.put("pkg", g.pkg);
+                    o.put("title", g.title);
+                    o.put("version_name", g.versionName);
+                    o.put("channel_id", g.channelId);
+                    o.put("channel_name", g.channelName);
+                    o.put("channel_source", g.channelSource);
+                    o.put("evidence", g.evidence);
+                    o.put("confidence", g.confidence);
+                    o.put("source", g.source);
+                    o.put("hidden", g.hidden);
+                    o.put("launchable", g.launchable);
+                    o.put("installed", g.installed);
+                    o.put("system_app", g.systemApp);
+                    o.put("added_at", g.addedAt);
+                    o.put("last_played", g.lastPlayed);
+                    o.put("size_bytes", g.sizeBytes);
+                    o.put("install_time", g.installTime);
+                    o.put("version_code", g.versionCode);
+                    o.put("updated_at", g.updatedAt);
+                    o.put("previous_version", g.previousVersionName);
+                    o.put("update_seen", g.updateSeen);
+                    o.put("available_version", g.availableVersion);
+                    o.put("available_source", g.availableSource);
+                    o.put("available_checked_at", g.availableCheckedAt);
+                    o.put("favorite", g.favorite);
+                    o.put("pinned", g.pinned);
+                    o.put("tags", g.tags);
+                    o.put("note", g.note);
+                    o.put("title_override", g.titleOverride);
+                    o.put("channel_override", g.channelOverride);
+                    o.put("not_game", g.notGame);
+                    o.put("ignored_version", g.ignoredVersion);
+                    games.put(o);
+                }
+            }
+            root.put("games", games);
+
+            JSONArray sessions = new JSONArray();
+            try (Cursor c = getReadableDatabase().rawQuery(
+                    "SELECT pkg,start_ms,end_ms,heartbeat_ms,source FROM sessions ORDER BY start_ms", null)) {
+                while (c.moveToNext()) {
+                    JSONObject o = new JSONObject();
+                    o.put("pkg", c.getString(0));
+                    o.put("start_ms", c.getLong(1));
+                    o.put("end_ms", c.getLong(2));
+                    o.put("heartbeat_ms", c.getLong(3));
+                    o.put("source", c.getInt(4));
+                    sessions.put(o);
+                }
+            }
+            root.put("sessions", sessions);
+
+            JSONArray launches = new JSONArray();
+            try (Cursor c = getReadableDatabase().rawQuery(
+                    "SELECT pkg,ts,source FROM launches ORDER BY ts", null)) {
+                while (c.moveToNext()) {
+                    JSONObject o = new JSONObject();
+                    o.put("pkg", c.getString(0));
+                    o.put("ts", c.getLong(1));
+                    o.put("source", c.getInt(2));
+                    launches.put(o);
+                }
+            }
+            root.put("launches", launches);
+
+            JSONArray updates = new JSONArray();
+            try (Cursor c = getReadableDatabase().rawQuery(
+                    "SELECT pkg,old_version,new_version,old_code,new_code,ts,seen "
+                            + "FROM updates ORDER BY ts", null)) {
+                while (c.moveToNext()) {
+                    JSONObject o = new JSONObject();
+                    o.put("pkg", c.getString(0));
+                    o.put("old_version", c.getString(1));
+                    o.put("new_version", c.getString(2));
+                    o.put("old_code", c.getLong(3));
+                    o.put("new_code", c.getLong(4));
+                    o.put("ts", c.getLong(5));
+                    o.put("seen", c.getInt(6) != 0);
+                    updates.put(o);
+                }
+            }
+            root.put("updates", updates);
+            return root.toString(2);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    public synchronized int importJson(String json) throws Exception {
+        JSONObject root = new JSONObject(json);
+        if (!"GameDock".equals(root.optString("app"))) {
+            throw new IllegalArgumentException("不是 GameDock 备份");
+        }
+        if (root.optInt("schema", 4) > 5) {
+            throw new IllegalArgumentException("备份来自更高版本");
+        }
+        JSONArray games = root.optJSONArray("games");
+        JSONArray sessions = root.optJSONArray("sessions");
+        JSONArray launches = root.optJSONArray("launches");
+        JSONArray updates = root.optJSONArray("updates");
+        if (games == null) throw new IllegalArgumentException("备份缺少游戏库");
+
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("games", null, null);
+            db.delete("sessions", null, null);
+            db.delete("launches", null, null);
+            db.delete("updates", null, null);
+            for (int i = 0; i < games.length(); i++) {
+                JSONObject o = games.getJSONObject(i);
+                ContentValues cv = new ContentValues();
+                cv.put("pkg", o.getString("pkg"));
+                cv.put("title", o.optString("title"));
+                cv.put("version_name", o.optString("version_name"));
+                cv.put("channel_id", o.optString("channel_id"));
+                cv.put("channel_name", o.optString("channel_name"));
+                cv.put("channel_source", o.optString("channel_source"));
+                cv.put("evidence", o.optString("evidence"));
+                cv.put("confidence", o.optInt("confidence"));
+                cv.put("source", o.optInt("source"));
+                cv.put("hidden", o.optBoolean("hidden") ? 1 : 0);
+                cv.put("launchable", o.optBoolean("launchable", true) ? 1 : 0);
+                cv.put("installed", o.optBoolean("installed", true) ? 1 : 0);
+                cv.put("system_app", o.optBoolean("system_app") ? 1 : 0);
+                cv.put("added_at", o.optLong("added_at"));
+                cv.put("last_played", o.optLong("last_played"));
+                cv.put("size_bytes", o.optLong("size_bytes"));
+                cv.put("install_time", o.optLong("install_time"));
+                cv.put("version_code", o.optLong("version_code"));
+                cv.put("updated_at", o.optLong("updated_at"));
+                cv.put("previous_version", o.optString("previous_version"));
+                cv.put("update_seen", o.optBoolean("update_seen", true) ? 1 : 0);
+                cv.put("available_version", o.optString("available_version"));
+                cv.put("available_source", o.optString("available_source"));
+                cv.put("available_checked_at", o.optLong("available_checked_at"));
+                cv.put("favorite", o.optBoolean("favorite") ? 1 : 0);
+                cv.put("pinned", o.optBoolean("pinned") ? 1 : 0);
+                cv.put("tags", o.optString("tags"));
+                cv.put("note", o.optString("note"));
+                cv.put("title_override", o.optBoolean("title_override") ? 1 : 0);
+                cv.put("channel_override", o.optBoolean("channel_override") ? 1 : 0);
+                cv.put("not_game", o.optBoolean("not_game") ? 1 : 0);
+                cv.put("ignored_version", o.optString("ignored_version"));
+                db.insertWithOnConflict("games", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+            }
+            if (sessions != null) {
+                for (int i = 0; i < sessions.length(); i++) {
+                    JSONObject o = sessions.getJSONObject(i);
+                    ContentValues cv = new ContentValues();
+                    cv.put("pkg", o.getString("pkg"));
+                    cv.put("start_ms", o.getLong("start_ms"));
+                    cv.put("end_ms", o.optLong("end_ms"));
+                    cv.put("heartbeat_ms", o.optLong("heartbeat_ms"));
+                    cv.put("source", o.optInt("source"));
+                    db.insertWithOnConflict("sessions", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+                }
+            }
+            if (launches != null) {
+                for (int i = 0; i < launches.length(); i++) {
+                    JSONObject o = launches.getJSONObject(i);
+                    ContentValues cv = new ContentValues();
+                    cv.put("pkg", o.getString("pkg"));
+                    cv.put("ts", o.getLong("ts"));
+                    cv.put("source", o.optInt("source"));
+                    db.insertWithOnConflict("launches", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+                }
+            }
+            if (updates != null) {
+                for (int i = 0; i < updates.length(); i++) {
+                    JSONObject o = updates.getJSONObject(i);
+                    ContentValues cv = new ContentValues();
+                    cv.put("pkg", o.getString("pkg"));
+                    cv.put("old_version", o.optString("old_version"));
+                    cv.put("new_version", o.optString("new_version"));
+                    cv.put("old_code", o.optLong("old_code"));
+                    cv.put("new_code", o.optLong("new_code"));
+                    cv.put("ts", o.optLong("ts"));
+                    cv.put("seen", o.optBoolean("seen") ? 1 : 0);
+                    db.insert("updates", null, cv);
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return games.length();
+    }
+
+    public String exportCsv() {
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA);
+        StringBuilder sb = new StringBuilder("\uFEFF");
+        sb.append("包名,游戏,开始时间,结束时间,时长(秒),来源\n");
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT s.pkg,COALESCE(g.title,s.pkg),s.start_ms,s.end_ms,s.heartbeat_ms,s.source "
+                        + "FROM sessions s LEFT JOIN games g ON g.pkg=s.pkg ORDER BY s.start_ms", null)) {
+            while (c.moveToNext()) {
+                long start = c.getLong(2);
+                long end = c.getLong(3);
+                long hb = c.getLong(4);
+                if (end <= 0) end = Math.min(Math.max(hb, start), System.currentTimeMillis());
+                long seconds = Math.max(0, end - start) / 1000L;
+                sb.append(csv(c.getString(0))).append(',')
+                        .append(csv(c.getString(1))).append(',')
+                        .append(csv(fmt.format(new Date(start)))).append(',')
+                        .append(csv(end > 0 ? fmt.format(new Date(end)) : "")).append(',')
+                        .append(seconds).append(',')
+                        .append(c.getInt(5)).append('\n');
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String csv(String value) {
+        if (value == null) return "";
+        String v = value.replace("\"", "\"\"");
+        if (v.contains(",") || v.contains("\n") || v.contains("\"")) {
+            return "\"" + v + "\"";
+        }
+        return v;
+    }
+
+    public void clearStats() {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("sessions", null, null);
+            db.delete("launches", null, null);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // launches
+    // ---------------------------------------------------------------------
+
+    public synchronized void insertLaunch(String pkg, long ts, int source) {
+        ContentValues cv = new ContentValues();
+        cv.put("pkg", pkg);
+        cv.put("ts", ts);
+        cv.put("source", source);
+        getWritableDatabase().insertWithOnConflict("launches", null, cv, SQLiteDatabase.CONFLICT_IGNORE);
+    }
+
+    /** 用于“从本应用启动”去重：10 秒内已有启动事件就不再补写。 */
+    public boolean hasLaunchNear(String pkg, long ts, long windowMs) {
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT 1 FROM launches WHERE pkg=? AND ts BETWEEN ? AND ? LIMIT 1",
+                new String[]{pkg, String.valueOf(ts - windowMs), String.valueOf(ts + windowMs)})) {
+            return c.moveToFirst();
+        }
+    }
+
+    public Map<String, Integer> launchCounts(long from, long to) {
+        HashMap<String, Integer> out = new HashMap<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT pkg,COUNT(*) FROM launches WHERE ts>=? AND ts<? GROUP BY pkg",
+                new String[]{String.valueOf(from), String.valueOf(to)})) {
+            while (c.moveToNext()) out.put(c.getString(0), c.getInt(1));
+        }
+        return out;
+    }
+
+    /** 每个游戏的历史总时长（包含进行中的游玩），用于游戏库按时长排序。 */
+    public Map<String, Long> totalsByPkg(long now) {
+        HashMap<String, Long> out = new HashMap<>();
+        String sql = "SELECT pkg,SUM(CASE WHEN end_ms>0 THEN end_ms-start_ms "
+                + "ELSE MAX(0,MIN(heartbeat_ms,?)-start_ms) END) FROM sessions GROUP BY pkg";
+        try (Cursor c = getReadableDatabase().rawQuery(sql, new String[]{String.valueOf(now)})) {
+            while (c.moveToNext()) out.put(c.getString(0), c.getLong(1));
+        }
+        return out;
+    }
+
+    public int sessionCount(String pkg) {
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM sessions WHERE pkg=?", new String[]{pkg})) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
+
+    public int launchCount(String pkg) {
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM launches WHERE pkg=?", new String[]{pkg})) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // kv
+    // ---------------------------------------------------------------------
+
+    public void putKv(String key, String value) {
+        ContentValues cv = new ContentValues();
+        cv.put("k", key);
+        cv.put("v", value);
+        getWritableDatabase().insertWithOnConflict("kv", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public String getKv(String key) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT v FROM kv WHERE k=?", new String[]{key})) {
+            return c.moveToFirst() ? c.getString(0) : null;
+        }
+    }
+}

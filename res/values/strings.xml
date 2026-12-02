@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">游迹</string>
+    <string name="channel_tracking">游戏时长记录</string>
+    <string name="channel_tracking_desc">在前台服务中记录游戏的真实游玩时间</string>
+    <string name="notification_title">正在记录游戏时间</string>
+</resources>
