@@ -430,7 +430,7 @@ public final class GameWatchService extends Service {
             String name = names.get(pkg);
             if (name == null || name.isEmpty()) name = pkg;
             title = "正在记录 · " + name;
-            text = TimeText.clock(now - start) + " · 仅统计点亮屏幕的前台时间";
+            text = TimeText.clock(now - start) + " · 仅统计点亮屏幕的前台时间"; // lint-allow: clock 通知栏需逐秒跳动，实时计时用 h:mm:ss
         } else if (pkg != null) {
             title = getString(R.string.notification_title);
             text = "游戏运行中，已开启静默记录";
