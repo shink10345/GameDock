@@ -43,6 +43,16 @@ public final class SteamSheet {
         note.setLineSpacing(Ui.dp(activity, 2), 1f);
         content.addView(note);
 
+        long[] have = com.dsh.gamedock.data.LibraryRepository.get(activity).pcSummary();
+        TextView owned = Ui.text(activity,
+                "当前 PC 记录：" + have[0] + " 款 · "
+                        + com.dsh.gamedock.core.TimeText.compact(have[1]),
+                12f, theme.onSurface, Typeface.BOLD);
+        LinearLayout.LayoutParams ownedLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ownedLp.topMargin = Ui.dp(activity, 8);
+        content.addView(owned, ownedLp);
+
         TextView status = Ui.text(activity, "", 11.5f, theme.onSurfaceVariant, Typeface.NORMAL);
         status.setLineSpacing(Ui.dp(activity, 2), 1f);
         LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(

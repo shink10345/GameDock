@@ -76,6 +76,8 @@ public final class LibraryPage extends FrameLayout {
     private TextView emptyBody;
     private M3Button emptyScan;
     private M3Button emptyClear;
+    /** 空态第二个按钮的自定义动作；为 null 时回到「查看全部」。 */
+    private Runnable emptySecondary;
     private final View addLink;
     private ScrollView scroll;
     private LinearLayout content;
@@ -679,6 +681,12 @@ public final class LibraryPage extends FrameLayout {
 
         emptyClear = new M3Button(context, theme, "查看全部", 0, M3Button.TONAL);
         emptyClear.setOnClickListener(v -> {
+            if (emptySecondary != null) {
+                Runnable action = emptySecondary;
+                emptySecondary = null;
+                action.run();
+                return;
+            }
             resetFilterForScan();
             renderFilterChange();
         });
@@ -692,6 +700,7 @@ public final class LibraryPage extends FrameLayout {
 
     /** 空态不是一种情况：没识别到游戏 / 搜索无结果 / 收藏为空 要说不同的话、给不同的出口。 */
     private void updateEmptyState() {
+        emptySecondary = null;
         String q = query == null ? "" : query.trim();
         if (games.isEmpty()) {
             emptyTitle.setText("还没有识别到游戏");
@@ -715,8 +724,9 @@ public final class LibraryPage extends FrameLayout {
             setEmptyAction("查看全部", false);
         } else if (platformMode == 2) {
             emptyTitle.setText("PC 板块还没有游戏");
-            emptyBody.setText("在「设置 → 数据 → PC 数据」里导入 Steam 库，\n或等 PC 助手接入后自动同步。");
-            setEmptyAction("查看全部", false);
+            emptyBody.setText("导入 Steam 库，或手动添加一条 PC 记录；\n聚合时长只计入「累计」。");
+            setEmptyAction("导入 Steam", false);
+            emptySecondary = host::openPcData;
         } else if (platformMode == 1) {
             emptyTitle.setText("手机板块还没有游戏");
             emptyBody.setText("点右上角刷新重新扫描已安装的应用。");
@@ -925,6 +935,32 @@ public final class LibraryPage extends FrameLayout {
 
     private void showGameActions(Game game) {
         Sheet sheet = new Sheet(getContext(), theme, game.title);
+        if (game.isPc()) {
+            sheet.addAction(Icons.of("star"), game.favorite ? "取消收藏" : "收藏",
+                    "收藏后可在「收藏」里快速找到", () -> {
+                        host.repo().setFavorite(game.pkg, !game.favorite);
+                        host.reloadLibrary();
+                    });
+            sheet.addAction(Icons.of("pin"), game.pinned ? "取消置顶" : "置顶",
+                    "置顶的游戏排在游戏库最前", () -> {
+                        host.repo().setPinned(game.pkg, !game.pinned);
+                        host.reloadLibrary();
+                    });
+            sheet.addAction(Icons.of("edit"), "编辑信息", "修改名称、标签与备注",
+                    () -> GameEditSheet.show((Activity) getContext(), theme, game,
+                            host::reloadLibrary));
+            sheet.addAction(Icons.of("delete"), "删除这条记录",
+                    "只删本机的聚合记录，不影响 Steam", () -> new M3Dialog(getContext(), theme,
+                            "删除这条记录？",
+                            "只删除本机的这条 PC 聚合记录，不会影响 Steam 或其它设备。",
+                            "取消", "删除", theme.error, () -> {
+                        host.repo().deletePcGame(game.pkg);
+                        host.snack("已删除 PC 记录");
+                        host.reloadLibrary();
+                    }).show());
+            sheet.show();
+            return;
+        }
         sheet.addAction(Icons.of("play"), "启动游戏",
                 game.channelName.isEmpty() ? "未知渠道" : game.channelName,
                 () -> host.launchGame(game));

@@ -1351,6 +1351,11 @@ public final class MainActivity extends Activity implements Host {
     }
 
     @Override
+    public void openPcData() {
+        com.dsh.gamedock.ui.SteamSheet.show(this, theme, this);
+    }
+
+    @Override
     public void openSysProc() {
         SysProcActivity.open(this);
     }

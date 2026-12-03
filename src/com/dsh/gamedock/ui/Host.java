@@ -39,6 +39,9 @@ public interface Host {
     /** 打开「系统进程」面板（LSPosed 模块 / root 备用通道）。 */
     void openSysProc();
 
+    /** 打开「PC 数据」面板（Steam 导入 / 手动添加）。 */
+    void openPcData();
+
     void syncHistory();
 
     void checkUpdates();
