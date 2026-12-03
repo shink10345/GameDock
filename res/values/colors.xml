@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Seed colour used when the platform does not expose wallpaper colours. -->
+    <color name="gd_seed">#5B5BD6</color>
+    <color name="gd_window_bg">#F8F7FC</color>
+    <color name="gd_window_bg_dark">#101014</color>
+    <color name="ic_launcher_background">#5B5BD6</color>
+</resources>

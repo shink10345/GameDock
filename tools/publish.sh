@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# 发布：版本名 +1，括号里的 versionCode 保持不变，构建后上传 GitHub。
+#
+#   bash tools/publish.sh 0.45.28 --reviewed
+#
+# 前提（缺一不可，见 docs/记忆.md §2.5）：
+#   1. 代码二次审查：tools/check.sh 全绿 + 人工通读本次 diff
+#   2. 用户真机验收：安装后由用户确认功能正常
+#   3. 没有已知未解决问题
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+VER=""
+REVIEWED=0
+DRY=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --reviewed) REVIEWED=1; shift ;;
+    --dry-run) DRY=1; shift ;;
+    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    -*) echo "未知选项: $1" >&2; exit 2 ;;
+    *) VER="$1"; shift ;;
+  esac
+done
+
+[ -n "$VER" ] || { echo "用法: bash tools/publish.sh <新版本名> --reviewed" >&2; exit 2; }
+echo "$VER" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "版本名格式应为 x.y.z" >&2; exit 2; }
+
+if [ "$REVIEWED" != 1 ]; then
+  cat >&2 <<'EOF'
+拒绝发布：还没有声明完成两道验收。
+
+  1. 代码二次审查：bash tools/check.sh 全绿 + 人工通读本次 diff
+  2. 用户真机验收：安装后由用户确认功能正常
+  3. 没有已知未解决问题
+
+确认后：bash tools/publish.sh <新版本名> --reviewed
+EOF
+  exit 1
+fi
+
+CUR_NAME=$(grep -oE '^VERSION_NAME=[0-9.]+' build.sh | cut -d= -f2)
+CUR_CODE=$(grep -oE '^VERSION_CODE=[0-9]+' build.sh | cut -d= -f2)
+EXPECT=$(echo "$CUR_NAME" | awk -F. '{print $1"."$2"."$3+1}')
+
+# 版本名只在发布时 +1，且只能 +1
+if [ "$VER" != "$EXPECT" ]; then
+  echo "当前版本名是 $CUR_NAME，发布时应为 $EXPECT（版本名只在发布时 +1）。" >&2
+  exit 1
+fi
+
+if [ "$DRY" = 1 ]; then
+  echo "[dry] 将把版本名 $CUR_NAME -> $VER（versionCode 保持 $CUR_CODE）、构建并上传"
+  echo "[dry] 待发布说明："
+  sed -n 's/^- /  · /p' docs/待发布说明.md 2>/dev/null || echo "  （空）"
+  exit 0
+fi
+
+# 用「待发布说明」生成该版本的新 Changelog 条目
+python3 - "$VER" "$(TZ=Asia/Shanghai date +%Y-%m-%d)" "$CUR_CODE" <<'PY' || exit 1
+import io, os, sys
+ver, date, code = sys.argv[1], sys.argv[2], sys.argv[3]
+pending = "docs/待发布说明.md"
+notes = []
+if os.path.exists(pending):
+    for line in io.open(pending, encoding="utf-8"):
+        line = line.strip()
+        if line.startswith("- "):
+            notes.append(line[2:].strip())
+if not notes:
+    print("待发布说明为空：没有任何用户可见改动，拒绝发布", file=sys.stderr)
+    sys.exit(1)
+path = "src/com/dsh/gamedock/core/Changelog.java"
+src = io.open(path, encoding="utf-8").read()
+anchor = '        list.add(new Entry("'
+i = src.index(anchor)
+body = ",\n".join('                "' + n.replace('\\', '\\\\').replace('"', '\\"') + '"' for n in notes)
+entry = '        list.add(new Entry("%s", "%s", %s,\n%s));\n' % (ver, date, code, body)
+io.open(path, "w", encoding="utf-8").write(src[:i] + entry + src[i:])
+io.open(pending, "w", encoding="utf-8").write(
+    "# 待发布说明\n\n> 迭代过程中累积的用户可读改动；发布时写进 Changelog 新条目并清空。\n\n")
+print("Changelog：已为 %s 新建条目（%d 条说明）" % (ver, len(notes)))
+PY
+
+sed -i "s/^VERSION_NAME=.*/VERSION_NAME=$VER/" build.sh
+echo "发布：$VER （versionCode 保持 $CUR_CODE）"
+
+if [ "$DRY" = 1 ]; then
+  echo "[dry] 将构建 $VER ($CUR_CODE) 并上传"
+  exit 0
+fi
+
+bash build.sh
+
+APK="$ROOT/dist/GameDock.apk"
+COPY="/sdcard/Download/DSH/游迹-GameTrace-$VER.apk"
+cp "$APK" "$COPY"
+A=$(sha256sum "$APK" | cut -d' ' -f1)
+B=$(sha256sum "$COPY" | cut -d' ' -f1)
+[ "$A" = "$B" ] || { echo "副本哈希不一致" >&2; exit 1; }
+
+python3 tools/sync_docs.py "$VER" "$CUR_CODE" "$A" "$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M')"
+
+git add -A
+git commit -q -m "release: $VER ($CUR_CODE)"
+git tag -f "v$VER" >/dev/null
+
+python3 /sdcard/Download/DSH/releases/upload_releases.py \
+  --repo shink10345/GameDock \
+  --token "$(cat "$ROOT/DSH-GameDock")" \
+  --start "$VER"
+
+bash tools/check.sh || true
+
+echo
+echo "已发布 $VER ($CUR_CODE)"
+echo "  APK : $COPY"
+echo "  SHA : $A"
+echo "  下一次迭代：bash tools/release.sh --note \"...\"   # 只加括号数字"

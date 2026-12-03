@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GameDock 系统增强</string>
+    <string name="module_desc">GameDock 的系统级增强：返回手势、后台存活</string>
+</resources>

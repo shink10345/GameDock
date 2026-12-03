@@ -1,0 +1,133 @@
+package com.dsh.gamedock.core;
+
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+/**
+ * GitHub Releases 更新检查。
+ *
+ * <p>只读 {@code /releases/latest}，解析 tag_name / body / html_url；
+ * 网络失败或没有更新时不打扰用户。</p>
+ */
+public final class GithubUpdates {
+
+    public static final String REPO = "shink10345/GameDock";
+    private static final String API = "https://api.github.com/repos/" + REPO + "/releases/latest";
+
+    public interface Callback {
+        /** release 为 null 表示"已是最新"；error 非空表示检查失败。 */
+        void onResult(Release release, String error);
+    }
+
+    public static final class Release {
+        public final String version;
+        public final String body;
+        public final String url;
+
+        Release(String version, String body, String url) {
+            this.version = version;
+            this.body = body;
+            this.url = url;
+        }
+    }
+
+    public static String currentVersion(Context context) {
+        try {
+            return context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return "0";
+        }
+    }
+
+    /** 后台线程请求，回调在主线程。 */
+    public static void check(final Context context, final Callback callback) {
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            Release release = null;
+            String error = null;
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(API).openConnection();
+                conn.setConnectTimeout(6000);
+                conn.setReadTimeout(6000);
+                conn.setRequestProperty("Accept", "application/vnd.github+json");
+                conn.setRequestProperty("User-Agent", "GameDock-Android");
+                int code = conn.getResponseCode();
+                if (code != 200) {
+                    error = "HTTP " + code;
+                } else {
+                    StringBuilder sb = new StringBuilder();
+                    try (BufferedReader r = new BufferedReader(
+                            new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
+                        String line;
+                        while ((line = r.readLine()) != null) sb.append(line);
+                    }
+                    JSONObject o = new JSONObject(sb.toString());
+                    String tag = o.optString("tag_name", "").trim();
+                    String body = o.optString("body", "");
+                    String url = o.optString("html_url", "");
+                    String version = tag.startsWith("v") ? tag.substring(1) : tag;
+                    if (!version.isEmpty() && compare(version, currentVersion(context)) > 0) {
+                        release = new Release(version, body, url);
+                    }
+                }
+            } catch (Throwable t) {
+                error = t.getClass().getSimpleName();
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+            final Release result = release;
+            final String err = error;
+            main.post(() -> callback.onResult(result, err));
+        }).start();
+    }
+
+    /** 用浏览器打开 Release 页面。 */
+    public static void openRelease(Context context, String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW,
+                    Uri.parse(url == null || url.isEmpty()
+                            ? "https://github.com/" + REPO + "/releases" : url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 语义化版本比较：1.10.0 > 1.9.9。 */
+    public static int compare(String a, String b) {
+        String[] x = a.split("\\.");
+        String[] y = b.split("\\.");
+        int n = Math.max(x.length, y.length);
+        for (int i = 0; i < n; i++) {
+            int xi = i < x.length ? parseInt(x[i]) : 0;
+            int yi = i < y.length ? parseInt(y[i]) : 0;
+            if (xi != yi) return Integer.compare(xi, yi);
+        }
+        return 0;
+    }
+
+    private static int parseInt(String s) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            for (char c : s.toCharArray()) {
+                if (Character.isDigit(c)) sb.append(c);
+                else break;
+            }
+            return sb.length() == 0 ? 0 : Integer.parseInt(sb.toString());
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+}
