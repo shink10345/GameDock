@@ -9,6 +9,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.text.TextUtils;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -47,6 +48,8 @@ public final class Ui {
         v.setIncludeFontPadding(false);
         v.setLineSpacing(dp(context, 2), 1f);
         v.setGravity(Gravity.CENTER_VERTICAL);
+        // 单行 TextView 不设省略号会直接裁字；多行未限高时该设置不生效。
+        v.setEllipsize(TextUtils.TruncateAt.END);
         return v;
     }
 

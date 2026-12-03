@@ -627,8 +627,11 @@ public final class MainActivity extends Activity implements Host {
             }
             final List<Game> result = games;
             final List<GameStat> top = repo().topPlayed(3);
+            // 场景重建（切主题）也走这里；不带上累计时长，卡片上的「累计 …」就会消失到下次 reload。
+            final java.util.Map<String, Long> totals = repository.playTotals();
             runOnUiThread(() -> {
                 if (!alive()) return;
+                libraryPage.setPlayTotals(totals);
                 libraryPage.setGames(result);
                 libraryPage.setTopGames(top);
                 libraryPage.setScanning(false);

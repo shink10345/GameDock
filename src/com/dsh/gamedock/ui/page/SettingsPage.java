@@ -992,9 +992,9 @@ public final class SettingsPage extends FrameLayout {
         addDivider(card);
         statusRow(card, Icons.of("download"), "导出 CSV", null, "", true, host::exportCsv);
         addDivider(card);
-        statusRow(card, Icons.of("sync"), "重新导入历史", null, "", true, host::syncHistory);
+        statusRow(card, Icons.of("refresh"), "重新导入历史", null, "", true, host::syncHistory);
         addDivider(card);
-        RowRef health = statusRow(card, Icons.of("bug"), "数据体检", null,
+        RowRef health = statusRow(card, Icons.of("verified"), "数据体检", null,
                 "", true, host::openDataHealth);
         healthStatus = health.status;
         addDivider(card);
@@ -1134,7 +1134,7 @@ public final class SettingsPage extends FrameLayout {
                 backupTimeStatus.setTextColor(theme.error);
             } else {
                 backupTimeStatus.setText(last <= 0 ? "尚未备份"
-                        : TimeText.relative(last, System.currentTimeMillis()) + "备份");
+                        : TimeText.relative(last, System.currentTimeMillis()) + " 备份");
                 backupTimeStatus.setTextColor(theme.onSurfaceVariant);
             }
         }

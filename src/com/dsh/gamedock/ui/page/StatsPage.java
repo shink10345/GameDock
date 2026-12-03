@@ -166,8 +166,13 @@ public final class StatsPage extends FrameLayout {
         summary.addView(label);
         totalText = Ui.text(context, "—", com.dsh.gamedock.ui.M3E.DISPLAY_SMALL,
                 theme.onSurface, Typeface.BOLD);
+        // 累计过百小时后 36sp 会顶到卡片边缘：宽度撑满 + 自动缩字号，最少 22sp。
+        totalText.setSingleLine(true);
+        totalText.setAutoSizeTextTypeUniformWithConfiguration(
+                22, (int) com.dsh.gamedock.ui.M3E.DISPLAY_SMALL, 1,
+                android.util.TypedValue.COMPLEX_UNIT_SP);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.topMargin = Ui.dp(context, 2);
         summary.addView(totalText, tlp);
 
