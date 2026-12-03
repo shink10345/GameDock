@@ -58,6 +58,8 @@ public final class ProcBridge {
         public final List<ProcInfo> list = new ArrayList<>();
         public int systemCount;
         public int appCount;
+        /** 模块 1.4.0 进程快照的时间；0=没拿到（模块旧版本或钩子没跑）。 */
+        public long procsAt;
 
         public boolean available() {
             return source != SOURCE_NONE;
@@ -243,6 +245,26 @@ public final class ProcBridge {
         for (ProcInfo p : s.list) {
             Integer kb = mem.get(p.pid);
             if (kb != null) p.memKb = kb;
+        }
+        // UsagePlus 1.4.0：模块每 3 秒在 system_server 里采 /proc，能补 AMS 没有的
+        // ppid / 线程数 / 进程状态 / 启动时间 / oom_score_adj。快照过旧就忽略，
+        // 不影响旧版模块和 root 通道。
+        ModuleProcs.Snapshot extra = ModuleProcs.snapshot(context);
+        if (extra.usable()) {
+            for (ProcInfo p : s.list) {
+                ProcInfo e = extra.byPid.get(p.pid);
+                if (e == null) continue;
+                if (p.ppid <= 0) p.ppid = e.ppid;
+                if (p.threads <= 0) p.threads = e.threads;
+                if (p.state == null || p.state.isEmpty()) p.state = e.state;
+                p.startedAt = e.startedAt;
+                p.oomAdj = e.oomAdj;
+                if (p.memKb <= 0 && e.memKb > 0) {
+                    p.memKb = e.memKb;
+                    p.memIsRss = true;
+                }
+            }
+            s.procsAt = extra.at;
         }
         s.source = SOURCE_MODULE;
     }

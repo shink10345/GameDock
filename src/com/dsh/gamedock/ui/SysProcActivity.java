@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -46,6 +47,9 @@ public final class SysProcActivity extends Activity {
 
     private final int[] filter = {0};
     private ProcBridge.Snapshot snap;
+    /** UsagePlus 1.4.0 的进程行为事件（启动/退出/importance 变化）。 */
+    private List<com.dsh.gamedock.core.ModuleProcs.Event> events = new ArrayList<>();
+    private LinearLayout eventsBox;
     private boolean loading;
     private String lastSig = "";
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.CHINA);
@@ -173,6 +177,12 @@ public final class SysProcActivity extends Activity {
         refreshLp.bottomMargin = Ui.dp(this, 6);
         content.addView(refreshRow, refreshLp);
 
+        eventsBox = Ui.column(this);
+        LinearLayout.LayoutParams evLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        evLp.topMargin = Ui.dp(this, 2);
+        content.addView(eventsBox, evLp);
+
         listBox = Ui.column(this);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -189,11 +199,19 @@ public final class SysProcActivity extends Activity {
                 s = ProcBridge.load(this);
             } catch (Throwable ignored) {
             }
+            List<com.dsh.gamedock.core.ModuleProcs.Event> ev;
+            try {
+                ev = com.dsh.gamedock.core.ModuleProcs.events(this, 12);
+            } catch (Throwable t) {
+                ev = new ArrayList<>();
+            }
             final ProcBridge.Snapshot result = s;
+            final List<com.dsh.gamedock.core.ModuleProcs.Event> eventList = ev;
             runOnUiThread(() -> {
                 loading = false;
                 if (isFinishing() || isDestroyed() || result == null) return;
                 snap = result;
+                events = eventList == null ? new ArrayList<>() : eventList;
                 if (result.available()) {
                     summary.setText("共 " + result.list.size() + " 个进程 · 系统 "
                             + result.systemCount + " · 应用 " + result.appCount);
@@ -216,6 +234,69 @@ public final class SysProcActivity extends Activity {
         }, "sysproc").start();
     }
 
+    /** 「最近动态」：模块 1.4.0 的进程启动/退出/状态变化，最多 8 条。 */
+    private void renderEvents() {
+        if (eventsBox == null) return;
+        eventsBox.removeAllViews();
+        if (events.isEmpty()) {
+            eventsBox.setVisibility(View.GONE);
+            return;
+        }
+        eventsBox.setVisibility(View.VISIBLE);
+        TextView head = Ui.text(this, "最近动态 · 最近 " + events.size() + " 条",
+                10.5f, theme.onSurfaceVariant, Typeface.NORMAL);
+        head.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 2));
+        eventsBox.addView(head);
+
+        LinearLayout card = Ui.column(this);
+        card.setBackground(Ui.card(this, theme));
+        card.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4));
+        eventsBox.addView(card, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        int shown = Math.min(events.size(), 8);
+        for (int i = 0; i < shown; i++) {
+            card.addView(eventRow(events.get(i)));
+        }
+    }
+
+    private View eventRow(com.dsh.gamedock.core.ModuleProcs.Event e) {
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 5), 0, Ui.dp(this, 5));
+
+        TextView time = Ui.text(this, clock.format(new Date(e.ts)), 10.5f,
+                theme.onSurfaceVariant, Typeface.NORMAL);
+        row.addView(time, new LinearLayout.LayoutParams(
+                Ui.dp(this, 62), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        String name = e.pkg.isEmpty() ? e.name : e.pkg;
+        TextView label = Ui.text(this, name, 12f, theme.onSurface, Typeface.NORMAL);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        llp.leftMargin = Ui.dp(this, 6);
+        llp.rightMargin = Ui.dp(this, 6);
+        row.addView(label, llp);
+
+        int color = theme.onSurfaceVariant;
+        if (e.type == com.dsh.gamedock.core.ModuleProcs.Event.TYPE_START) color = theme.primary;
+        else if (e.type == com.dsh.gamedock.core.ModuleProcs.Event.TYPE_STATE) color = theme.tertiary;
+        TextView kind = Ui.text(this, eventLabel(e), 10.5f, color, Typeface.BOLD);
+        kind.setSingleLine(true);
+        row.addView(kind);
+        return row;
+    }
+
+    private static String eventLabel(com.dsh.gamedock.core.ModuleProcs.Event e) {
+        if (e.type == com.dsh.gamedock.core.ModuleProcs.Event.TYPE_STATE) {
+            return ProcInfo.importanceLabel(e.oldImportance) + " → "
+                    + ProcInfo.importanceLabel(e.importance);
+        }
+        return e.kindLabel();
+    }
+
     /**
      * 重建列表：先在离屏容器里把行都建好，再一次性换上去。
      *
@@ -226,6 +307,7 @@ public final class SysProcActivity extends Activity {
     private void render() {
         final ProcBridge.Snapshot s = snap;
         if (s == null) return;
+        renderEvents();
 
         LinearLayout box = Ui.column(this);
         if (!s.available()) {
@@ -295,9 +377,15 @@ public final class SysProcActivity extends Activity {
             if (p.threads > 0) sb.append("线程数：").append(p.threads).append('\n');
             if (p.memKb > 0) {
                 sb.append("内存：").append(TimeText.bytes(p.memKb * 1024L))
-                        .append(s.source == ProcBridge.SOURCE_MODULE ? "（PSS）" : "（RSS）")
+                        .append(p.memIsRss || s.source == ProcBridge.SOURCE_ROOT ? "（RSS）" : "（PSS）")
                         .append('\n');
             }
+            if (p.startedAt > 0) {
+                sb.append("启动：").append(TimeText.dateTime(p.startedAt))
+                        .append("（").append(TimeText.relative(p.startedAt,
+                                System.currentTimeMillis())).append("）\n");
+            }
+            if (p.oomAdj != 0) sb.append("oom_score_adj：").append(p.oomAdj).append('\n');
             String state = p.stateLabel();
             if (!state.isEmpty()) sb.append("状态：").append(state).append('\n');
             sb.append("来源：").append(s.sourceLabel());
@@ -306,11 +394,13 @@ public final class SysProcActivity extends Activity {
         return row;
     }
 
-    private static String signature(ProcBridge.Snapshot s) {
+    private String signature(ProcBridge.Snapshot s) {
         StringBuilder sb = new StringBuilder();
         if (s == null) return "";
         if (!s.available()) return "off:" + s.error;
         for (ProcInfo p : s.list) sb.append(p.pid).append(',');
+        if (!events.isEmpty()) sb.append("|ev").append(events.size())
+                .append('@').append(events.get(0).ts);
         return sb.toString();
     }
 

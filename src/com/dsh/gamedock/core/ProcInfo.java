@@ -1,6 +1,7 @@
 package com.dsh.gamedock.core;
 
-/** 一条运行进程记录。字段按数据来源留空：模块通道没有 ppid/线程数，root 通道没有 importance。 */
+/** 一条运行进程记录。字段按数据来源留空：AMS 通道没有 ppid/线程数，root 通道没有 importance；
+ * UsagePlus 1.4.0 起可由模块快照补全 ppid/线程数/启动时间/oom_score_adj。 */
 public final class ProcInfo {
 
     public int pid;
@@ -17,6 +18,12 @@ public final class ProcInfo {
     public String state = "";
     /** AMS importance（模块通道有）。 */
     public int importance = -1;
+    /** 进程启动时间（epoch ms）。UsagePlus 1.4.0 的 /proc 采样补全；0=未知。 */
+    public long startedAt;
+    /** oom_score_adj。UsagePlus 1.4.0 快照提供；0=未知。 */
+    public int oomAdj;
+    /** memKb 是否来自 RSS（模块快照补全）而不是 PSS。 */
+    public boolean memIsRss;
 
     public boolean system() {
         return uid >= 0 && uid < 10000;
