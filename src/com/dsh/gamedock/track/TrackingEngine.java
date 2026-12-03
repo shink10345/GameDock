@@ -60,7 +60,6 @@ public final class TrackingEngine {
     private long lastEndedStart;
     private long lastEventAt;
     private Probe probe;
-    private long lastProbeAt;
     /** 收到 STOPPED 的时刻：稍等 1.5s，确认同包没有紧跟着 RESUME 再收尾。 */
     private long pendingStopAt;
     /** 上一次结束是「真的走了」（STOPPED / 划掉 / 杀进程），再启动应当开新段，不合并。 */
@@ -227,9 +226,14 @@ public final class TrackingEngine {
         if (!screenOn || locked) {
             closeAt(ts);
             hardExit = true;
+            return;
         }
-        // PAUSED 不排收尾：系统在「游戏上方盖了小窗」时也只发 PAUSED，
-        // 这里若按失焦处理，小窗一出现就停表。真正切走会有 STOPPED。
+        if (probe != null) {
+            // 有进程探测：先按失焦进宽限，到期问一次「是否还可见」再决定，避免小窗误停表。
+            pendingPauseAt = ts;
+        }
+        // 没有探测时不做任何事：系统在「游戏上方盖了小窗」时也只发 PAUSED，
+        // 这里若按失焦立即收尾，小窗一出现就停表；真正切走会有 STOPPED。
     }
 
     private void start(String pkg, long ts, boolean launch) {
@@ -283,14 +287,22 @@ public final class TrackingEngine {
     }
 
     public void sync(long now) {
-        // 兜底：长时间没有任何事件时，问一次进程表——进程没了就说明被杀/被划掉，
-        // 而有些 ROM 在这种情况不会补发 STOPPED。只在「久无事件」时探测，避免频繁打扰系统。
-        if (active != null && probe != null && now - lastEventAt > 90_000L
-                && now - lastProbeAt > 90_000L) {
-            lastProbeAt = now;
-            if (probe.state(active) == -1) {
-                closeAt(now);
-                hardExit = true;
+        // 失焦宽限到期：有进程探测时用它来判「还在不在」。
+        // 小窗/悬浮层盖在游戏上只会 PAUSED，此时进程仍是前台/可见，应当继续计时；
+        // 真的切走或被杀，进程会变成服务/缓存或直接消失，这才收尾。
+        if (pendingPauseAt > 0 && now - pendingPauseAt > PAUSE_GRACE && active != null) {
+            if (probe == null) {
+                closeAt(pendingPauseAt);
+            } else {
+                int st = probe.state(active);
+                if (st == 1) {
+                    pendingPauseAt = 0;          // 仍然可见：继续计
+                } else if (st == -2) {
+                    pendingPauseAt = 0;          // 通道不可用：交回给事件（STOPPED）判断
+                } else {
+                    closeAt(pendingPauseAt);
+                    hardExit = st == -1;         // 进程都没了 = 真实退出
+                }
             }
         }
         // 收尾只由 STOPPED / 息屏 / 锁屏驱动；PAUSED 可能是小窗盖上来，不能凭它收尾。
@@ -301,9 +313,6 @@ public final class TrackingEngine {
                 hardExit = true;
             }
             pendingStopAt = 0;
-        }
-        if (pendingPauseAt > 0 && now - pendingPauseAt > PAUSE_GRACE) {
-            closeAt(pendingPauseAt);
         }
     }
 
