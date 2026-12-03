@@ -22,10 +22,10 @@ import java.util.regex.Pattern;
  *
  * <p>两条通道，优先用第一条：</p>
  * <ol>
- *   <li><b>LSPosed 模块</b>（{@code com.dsh.sysproc.hook}，作用域「系统框架」）：模块在
- *       ActivityManagerService 里把游戏坞的调用临时提升到系统身份，所以这里仍然只调用
- *       公开的 {@link ActivityManager#getRunningAppProcesses()} 与
- *       {@link ActivityManager#getProcessMemoryInfo(int[])}，不需要隐藏 API，也不需要
+ *   <li><b>LSPosed 模块</b>（UsagePlus / {@code com.dsh.usageplus}，作用域「系统框架」）：
+ *       进程桥已合并进 UsagePlus，模块在 ActivityManagerService 里把游戏坞的调用临时提升到
+ *       系统身份，所以这里仍然只调用公开的 {@link ActivityManager#getRunningAppProcesses()}
+ *       与 {@link ActivityManager#getProcessMemoryInfo(int[])}，不需要隐藏 API，也不需要
  *       root。模块会在列表里放一个 {@code dsh:sysproc} 标记，用来确认在线。</li>
  *   <li><b>root 备用</b>（隐藏功能「root 增强」开启时）：用 {@code su -c ps} 直读内核
  *       进程表。没有模块、或者模块还没在 LSPosed 里启用时仍能看进程。</li>
@@ -39,7 +39,7 @@ public final class ProcBridge {
     public static final int SOURCE_MODULE = 1;
     public static final int SOURCE_ROOT = 2;
 
-    public static final String MODULE_PKG = "com.dsh.sysproc.hook";
+    public static final String MODULE_PKG = "com.dsh.usageplus";
     public static final String MODULE_MARKER = "dsh:sysproc";
     /** 与模块 AmsHook.PROTOCOL 对应。 */
     public static final int MODULE_PROTOCOL = 1;

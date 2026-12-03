@@ -35,8 +35,9 @@ public final class SysProcSheet {
         LinearLayout content = sheet.content();
 
         TextView note = Ui.text(activity,
-                "数据来自 LSPosed 模块「系统进程桥」：在系统框架里读取 /proc 与 AMS，"
-                        + "不需要 root。模块未启用时，如果开了「root 增强」，会走 ps 备用通道。",
+                "数据来自 LSPosed 模块 UsagePlus（真实使用时长）内置的进程桥：在系统框架里读取"
+                        + " /proc 与 AMS，不需要 root。模块未生效时，如果开了「root 增强」，"
+                        + "会走 ps 备用通道。",
                 11f, theme.onSurfaceVariant, Typeface.NORMAL);
         note.setLineSpacing(Ui.dp(activity, 2), 1f);
         note.setPadding(0, 0, 0, Ui.dp(activity, 10));
@@ -158,7 +159,7 @@ public final class SysProcSheet {
                                 + " · 用时 " + result.costMs + "ms · " + clock.format(new Date(result.at)));
                         source.setTextColor(theme.success);
                     } else {
-                        summary.setText("系统进程桥未连接");
+                        summary.setText("系统进程模块未连接");
                         summary.setTextColor(theme.error);
                         source.setText(hint(result.error));
                         source.setTextColor(theme.onSurfaceVariant);
@@ -224,7 +225,7 @@ public final class SysProcSheet {
     private static String hint(String error) {
         StringBuilder sb = new StringBuilder();
         if (error != null && !error.isEmpty()) sb.append(error).append('\n');
-        sb.append("启用方式：LSPosed → 模块 →「系统进程桥」→ 作用域勾选「系统框架」，重启系统框架生效。");
+        sb.append("启用方式：LSPosed → 模块 →「真实使用时长」（UsagePlus）→ 作用域勾选「系统框架」，重启系统框架生效。");
         if (!Prefs.get().rootEnhance()) {
             sb.append("\n或者在「关于」页连点「全平台架构」5 次开启 root 增强，用 ps 备用通道先看。");
         }

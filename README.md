@@ -158,13 +158,15 @@
 - 入口：设置 → 数据 → **系统进程**。展示系统级运行进程：进程名、PID、UID、包名、
   内存与状态/importance；「系统 / 应用 / 全部」筛选，点按一行看详情，可手动刷新。
 - 数据来源优先级：
-  1. **LSPosed 模块「系统进程桥」**（`xposed/SysProcHook`，作用域「系统框架」）：
-     模块在 system_server 里把游戏坞的 `ActivityManager` 调用临时提升到系统身份，
-     所以游戏坞只用公开 API 就能拿到全部进程与真实 PSS；不用 root、不用隐藏 API。
+  1. **LSPosed 模块 UsagePlus（真实使用时长）内置的进程桥**（`usageplus/` 同工作区，
+     作用域「系统框架」）：模块在 system_server 里把游戏坞的 `ActivityManager` 调用临时
+     提升到系统身份，所以游戏坞只用公开 API 就能拿到全部进程与真实 PSS；不用 root、
+     不用隐藏 API。进程桥已从独立模块 `SysProcHook` 合并进 UsagePlus。
   2. **root 备用通道**：没有模块或模块还没重启生效时，若开启了「root 增强」，
      就用 `su -c ps` 直读内核进程表（RSS、进程状态）。
-- 模块安装：`xposed/SysProcHook/dist/SysProcHook.apk` → LSPosed 里启用并勾选
-  「系统框架」→ 重启手机（system_server 只在启动时注入）。模块只对游戏坞的 uid 生效。
+- 模块安装：安装 UsagePlus（`usageplus/dist/UsagePlus-<版本>.apk`）→ LSPosed 里启用
+  「真实使用时长」并勾选「系统框架」→ 重启手机（system_server 只在启动时注入）。
+  进程桥只对游戏坞的 uid 生效；不再需要单独安装 `SysProcHook`。
 - 界面会标出来源；模块协议不匹配、未连接、root 未授权都会给出对应提示。
 
 ### 管理器基础（0.2.0）
