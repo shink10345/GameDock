@@ -11,6 +11,6 @@ NEXT_MINOR=$(echo "$NAME" | awk -F. '{print $1"."($2+1)".0"}')
 NEXT_MAJOR=$(echo "$NAME" | awk -F. '{print ($1+1)".0.0"}')
 printf '当前版本       : %s (%s)\n' "$NAME" "$CODE"
 printf '下一次迭代     : %s (%s)   ← release.sh，版本名不变\n' "$NAME" "$NEXT_CODE"
-printf '下一次普通发布 : %s (%s)   ← publish.sh，修改号 +1\n' "$NEXT_PATCH" "$NEXT_CODE"
-printf '下一次重大更新 : %s (%s)   ← publish.sh --minor，次版本 +1\n' "$NEXT_MINOR" "$NEXT_CODE"
-printf '下一次颠覆更新 : %s (%s)   ← publish.sh --major，主版本 +1\n' "$NEXT_MAJOR" "$NEXT_CODE"
+printf '下一次普通发布 : %s (%s)   ← publish.sh，修改号 +1，括号不变\n' "$NEXT_PATCH" "$CODE"
+printf '下一次重大更新 : %s (%s)   ← publish.sh --minor，次版本 +1，括号不变\n' "$NEXT_MINOR" "$CODE"
+printf '下一次颠覆更新 : %s (%s)   ← publish.sh --major，主版本 +1，括号不变\n' "$NEXT_MAJOR" "$CODE"
