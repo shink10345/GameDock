@@ -63,6 +63,15 @@ echo "   Changelog 首条: $CL"
 if [ "$BV" != "$CL" ]; then
   echo "   ✗ build.sh 与 Changelog 首条版本不一致"; hit
 fi
+# 版本号规范：0.<次版本>.<修改号>，修改号 0–99，超了要进位
+case "$BV" in
+  0.[0-9]*.[0-9]*) echo "   ✓ 版本名格式" ;;
+  *) echo "   ✗ 版本名应为 0.<次版本>.<修改号>（当前 $BV）"; hit ;;
+esac
+PATCH=${BV##*.}
+if [ "${PATCH:-999}" -gt 99 ]; then
+  echo "   ✗ 修改号 $PATCH 超过 99，应进位到次版本"; hit
+fi
 for f in docs/DEVELOPMENT.md docs/开始这里.md docs/CONTEXT.md docs/记忆.md; do
   [ -f "$ROOT/$f" ] || continue
   old=$(grep -oE '0\.4[0-9]\.[0-9]+' "$ROOT/$f" | sort -u | tr '\n' ' ')

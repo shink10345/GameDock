@@ -43,7 +43,16 @@ fi
 
 CUR_NAME=$(grep -oE '^VERSION_NAME=[0-9.]+' build.sh | cut -d= -f2)
 CUR_CODE=$(grep -oE '^VERSION_CODE=[0-9]+' build.sh | cut -d= -f2)
-EXPECT=$(echo "$CUR_NAME" | awk -F. '{print $1"."$2"."$3+1}')
+# 版本名格式：0.<次版本>.<修改号>，修改号 0–99；到 100 时进位到次版本（patch 归 0）。
+echo "$CUR_NAME" | grep -qE '^0\.[0-9]+\.[0-9]+$' \
+  || { echo "当前版本名 $CUR_NAME 不符合 0.<次版本>.<修改号>" >&2; exit 1; }
+CUR_PATCH=${CUR_NAME##*.}
+[ "$CUR_PATCH" -le 99 ] || { echo "当前修改号 $CUR_PATCH 超过 99，应先进位" >&2; exit 1; }
+EXPECT=$(echo "$CUR_NAME" | awk -F. '{
+  major=$1; minor=$2; patch=$3+1;
+  if (patch > 99) { minor+=1; patch=0 }
+  print major"."minor"."patch
+}')
 
 # 版本名只在发布时 +1，且只能 +1
 if [ "$VER" != "$EXPECT" ]; then
@@ -51,6 +60,13 @@ if [ "$VER" != "$EXPECT" ]; then
   exit 1
 fi
 
+# 同一个版本名不能发布两次
+if git -C "$ROOT" rev-parse -q --verify "refs/tags/v$VER" >/dev/null; then
+  echo "v$VER 已经打过标签，不能重复发布" >&2
+  exit 1
+fi
+
+# 要发布的版本必须有 Changelog 条目（迭代时已累积到当前版本名下）
 if [ "$DRY" = 1 ]; then
   echo "[dry] 将把版本名 $CUR_NAME -> $VER（versionCode 保持 $CUR_CODE）、构建并上传"
   echo "[dry] 待发布说明："
