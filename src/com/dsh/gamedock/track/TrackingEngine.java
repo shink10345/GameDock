@@ -53,6 +53,10 @@ public final class TrackingEngine {
     private long lastEndedAt;
     private long lastEndedStart;
     private long lastEventAt;
+    /** 收到 STOPPED 的时刻：稍等 1.5s，确认同包没有紧跟着 RESUME 再收尾。 */
+    private long pendingStopAt;
+    /** 上一次结束是「真的走了」（STOPPED / 划掉 / 杀进程），再启动应当开新段，不合并。 */
+    private boolean hardExit;
     /**
      * 当前处于 RESUMED 的包集合。
      *
@@ -133,6 +137,7 @@ public final class TrackingEngine {
                 onResume(pkg, ts);
                 break;
             case UsageEvents.Event.ACTIVITY_PAUSED:
+                // 只是失焦：小窗/悬浮层盖上来、弹窗都会 PAUSED，游戏还看得见，继续计时。
                 if (pkg != null) resumed.remove(pkg);
                 onPause(pkg, ts, false);
                 break;
@@ -168,6 +173,7 @@ public final class TrackingEngine {
         if (active != null && pkg.equals(active)) {
             // 同一应用内部换 Activity / 从浮窗回来：取消待关闭，继续同一段。
             pendingPauseAt = 0;
+            pendingStopAt = 0;
             return;
         }
         if (!games.contains(pkg)) {
@@ -178,7 +184,7 @@ public final class TrackingEngine {
         }
         if (!screenOn || locked) return;
 
-        boolean merge = pkg.equals(lastEndedPkg) && ts - lastEndedAt <= MERGE_GAP;
+        boolean merge = !hardExit && pkg.equals(lastEndedPkg) && ts - lastEndedAt <= MERGE_GAP;
         if (active == null) {
             if (merge) {
                 start(pkg, lastEndedStart, false);
@@ -192,23 +198,29 @@ public final class TrackingEngine {
     }
 
     /**
-     * @param stopped true 表示 ACTIVITY_STOPPED（已经离开前台）：直接收尾。
-     *                游戏被划掉/杀进程时不一定会补 RESUME，等宽限反而会一直计下去。
-     *                false 表示只是 PAUSED（失焦）：先进宽限期，期间回到游戏可取消。
+     * @param stopped true  = ACTIVITY_STOPPED（整包离开前台）：记下时刻，1.5s 后确认没有同包
+     *                      RESUME 再收尾，并标记「真实退出」——再启动要开新的一段，不能合并。
+     *                false = ACTIVITY_PAUSED（仅失焦）：不收尾。小窗/悬浮层盖在游戏上时
+     *                      系统也只发 PAUSED，若按它收尾，小窗一出现就停表；真正切走会有 STOPPED。
      */
     private void onPause(String pkg, long ts, boolean stopped) {
         if (active == null || pkg == null || !pkg.equals(active)) return;
+        if (stopped) {
+            // 先记下来，1.5s 后确认没有同包 RESUME 再收尾：
+            // 游戏内换 Activity 时 STOPPED / RESUMED 的先后顺序不固定，立即收尾会把一局拆成两段。
+            if (!resumed.contains(pkg)) pendingStopAt = ts;
+            return;
+        }
         if (!screenOn || locked) {
             closeAt(ts);
-        } else if (stopped) {
-            // 真的走了：立即收尾；若很快回来，10 分钟内会合并成同一段。
-            closeAt(ts);
-        } else {
-            pendingPauseAt = ts;
+            hardExit = true;
         }
+        // PAUSED 不排收尾：系统在「游戏上方盖了小窗」时也只发 PAUSED，
+        // 这里若按失焦处理，小窗一出现就停表。真正切走会有 STOPPED。
     }
 
     private void start(String pkg, long ts, boolean launch) {
+        hardExit = false;
         active = pkg;
         activeStart = ts;
         pendingPauseAt = 0;
@@ -258,9 +270,14 @@ public final class TrackingEngine {
     }
 
     public void sync(long now) {
-        if (active != null && !resumed.contains(active) && pendingPauseAt <= 0) {
-            // 兜底：漏了 PAUSED 事件（部分 ROM 小窗切换会丢），从这一刻起算宽限。
-            pendingPauseAt = now;
+        // 收尾只由 STOPPED / 息屏 / 锁屏驱动；PAUSED 可能是小窗盖上来，不能凭它收尾。
+        if (pendingStopAt > 0 && now - pendingStopAt > 1500L) {
+            String pkg = active;
+            if (pkg == null || !resumed.contains(pkg)) {
+                closeAt(pendingStopAt);
+                hardExit = true;
+            }
+            pendingStopAt = 0;
         }
         if (pendingPauseAt > 0 && now - pendingPauseAt > PAUSE_GRACE) {
             closeAt(pendingPauseAt);
