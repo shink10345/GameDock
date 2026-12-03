@@ -286,13 +286,19 @@ public final class Db extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            StringBuilder sql = new StringBuilder("UPDATE games SET installed=0 WHERE pkg NOT IN (");
+            // 只处理 Android 平台：PC / 主机记录本来就不在「已安装包」里，
+            // 不能因为一次扫描把 Steam 导入的整库标成“已卸载”。
+            StringBuilder sql = new StringBuilder(
+                    "UPDATE games SET installed=0 WHERE platform=? AND pkg NOT IN (");
             for (int i = 0; i < installedPkgs.size(); i++) {
                 if (i > 0) sql.append(',');
                 sql.append('?');
             }
             sql.append(')');
-            db.execSQL(sql.toString(), installedPkgs.toArray());
+            Object[] args = new Object[installedPkgs.size() + 1];
+            args[0] = Game.PLATFORM_ANDROID;
+            for (int i = 0; i < installedPkgs.size(); i++) args[i + 1] = installedPkgs.get(i);
+            db.execSQL(sql.toString(), args);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();

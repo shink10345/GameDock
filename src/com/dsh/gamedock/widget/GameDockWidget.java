@@ -57,6 +57,7 @@ public final class GameDockWidget extends AppWidgetProvider {
         List<Game> games = LibraryRepository.get(context).visibleGames(0);
         Game recent = null;
         for (Game g : games) {
+            if (g.isPc()) continue;   // PC 记录不能“点按继续”，别拿来当最近游戏
             if (g.lastPlayed > 0) {
                 recent = g;
                 break;

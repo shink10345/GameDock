@@ -62,7 +62,8 @@ public final class UpdateCenter {
         PackageManager pm = context.getPackageManager();
         int changes = 0;
         for (Game game : db.allGames()) {
-            if (!game.installed) continue;
+            // PC 记录没有安装包：逐款 getPackageInfo 只会抛异常，也会拖慢后台检查。
+            if (!game.installed || !com.dsh.gamedock.core.Game.PLATFORM_ANDROID.equals(game.platform)) continue;
             try {
                 PackageInfo info = pm.getPackageInfo(game.pkg, 0);
                 long code = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
@@ -150,6 +151,7 @@ public final class UpdateCenter {
     public static UpdateEvent simulate(Context context) {
         for (Game game : LibraryRepository.get(context).allGames()) {
             if (!game.installed || game.hidden || game.title.isEmpty()) continue;
+            if (!com.dsh.gamedock.core.Game.PLATFORM_ANDROID.equals(game.platform)) continue;
             UpdateEvent event = Db.get(context).recordSimulatedUpdate(
                     game.pkg, System.currentTimeMillis());
             if (event != null) {

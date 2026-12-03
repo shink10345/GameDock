@@ -28,6 +28,7 @@ public final class Shortcuts {
             List<ShortcutInfo> shortcuts = new ArrayList<>();
             for (int i = 0; i < games.size() && shortcuts.size() < max; i++) {
                 Game game = games.get(i);
+                if (game.isPc() || !game.launchable) continue;   // PC / 不可启动的记录不做桌面快捷方式
                 Intent intent = new Intent(context, DetailActivity.class)
                         .setAction("com.dsh.gamedock.SHORTCUT_" + game.pkg)
                         .putExtra(DetailActivity.EXTRA_PKG, game.pkg)
