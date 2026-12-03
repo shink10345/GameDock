@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- GameDock adaptive icon background: indigo tonal gradient. -->
+<!-- 图标底色：indigo 主题的柔和浅色，深色图形在上面清晰。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
@@ -10,28 +10,13 @@
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="8"
-                android:startY="0"
-                android:endX="100"
-                android:endY="108">
-                <item android:offset="0" android:color="#FF929BFF" />
-                <item android:offset="0.55" android:color="#FF4A54B8" />
-                <item android:offset="1" android:color="#FF242B69" />
+                android:startX="10"
+                android:startY="6"
+                android:endX="98"
+                android:endY="102">
+                <item android:offset="0" android:color="#EAECFF" />
+                <item android:offset="1" android:color="#D2D6F8" />
             </gradient>
         </aapt:attr>
     </path>
-    <path
-        android:fillColor="#18FFFFFF"
-        android:pathData="M88,4 m-42,0 a42,42 0 1,0 84,0 a42,42 0 1,0 -84,0" />
-    <path
-        android:fillColor="#10000000"
-        android:pathData="M10,102 m-32,0 a32,32 0 1,0 64,0 a32,32 0 1,0 -64,0" />
-    <path
-        android:fillColor="#12FFFFFF"
-        android:pathData="M54,54 m-37,0 a37,37 0 1,0 74,0 a37,37 0 1,0 -74,0" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#22FFFFFF"
-        android:strokeWidth="1.2"
-        android:pathData="M54,54 m-40,0 a40,40 0 1,0 80,0 a40,40 0 1,0 -80,0" />
 </vector>

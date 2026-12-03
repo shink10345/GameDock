@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 图标正形：手柄。游戏管理器的核心符号，扁平单色，符合系统应用的克制风格。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:scaleX="0.94" android:scaleY="0.94" android:pivotX="54" android:pivotY="54">
+    <path
+        android:fillColor="#C25A3A"
+        android:fillType="evenOdd"
+        android:pathData="M35,41 H73 A13,13 0 0 1 86,54 C86,65 82,81 75,81 C68,81 66,70 54,70 C42,70 40,81 33,81 C26,81 22,65 22,54 A13,13 0 0 1 35,41 Z M30.7,52.8 H39.3 A2.2,2.2 0 0 1 39.3,57.2 H30.7 A2.2,2.2 0 0 1 30.7,52.8 Z M32.8,48.3 V61.7 A2.2,2.2 0 0 0 37.2,61.7 V48.3 A2.2,2.2 0 0 0 32.8,48.3 Z M65,50.6 a3.4,3.4 0 1 0 0,6.8 a3.4,3.4 0 1 0 0,-6.8 Z M73,56.6 a3.4,3.4 0 1 0 0,6.8 a3.4,3.4 0 1 0 0,-6.8 Z" />
+    </group>
+</vector>
