@@ -201,7 +201,7 @@ public final class SysProcActivity extends Activity {
             }
             List<com.dsh.gamedock.core.ModuleProcs.Event> ev;
             try {
-                ev = com.dsh.gamedock.core.ModuleProcs.events(this, 12);
+                ev = com.dsh.gamedock.core.ModuleProcs.events(this, 8);
             } catch (Throwable t) {
                 ev = new ArrayList<>();
             }
@@ -243,7 +243,7 @@ public final class SysProcActivity extends Activity {
             return;
         }
         eventsBox.setVisibility(View.VISIBLE);
-        TextView head = Ui.text(this, "最近动态 · 最近 " + events.size() + " 条",
+        TextView head = Ui.text(this, "最近动态 · " + events.size() + " 条",
                 10.5f, theme.onSurfaceVariant, Typeface.NORMAL);
         head.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 2));
         eventsBox.addView(head);
