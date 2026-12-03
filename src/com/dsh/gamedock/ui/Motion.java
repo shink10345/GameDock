@@ -28,6 +28,11 @@ public final class Motion {
     public static final Interpolator SLIDE = new PathInterpolator(0.2f, 0f, 0f, 1f);
     /** 轻微过冲的弹性曲线，只用于图标弹跳，不要再用在滑块位移上。 */
     public static final Interpolator ELASTIC = new PathInterpolator(0.34f, 1.5f, 0.64f, 1f);
+    /**
+     * 面板随键盘抬起/落下的曲线：轻微过冲（约 12%），到位时不硬停。
+     * 过冲幅度比 ELASTIC 小得多——大面积视图用 1.5 的回弹会像弹窗失控。
+     */
+    public static final Interpolator SHEET = new PathInterpolator(0.22f, 1.12f, 0.36f, 1f);
 
     /** 当前动画速率（0.5 快速 ~ 2.0 舒缓）。 */
     public static float animSpeed() {

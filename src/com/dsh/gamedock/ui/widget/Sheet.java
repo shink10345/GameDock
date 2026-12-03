@@ -122,9 +122,25 @@ public final class Sheet extends Dialog {
                 nav = insets.getSystemWindowInsetBottom();
                 statusTop = insets.getSystemWindowInsetTop();
             }
+            if (ime <= 0) {
+                // 有的第三方输入法（例如悬浮式/自带候选栏的）不走标准 ime inset，
+                // 退回用「窗口可见区域被吃掉多少」估算。
+                ime = detectImeFallback();
+            }
             applyKeyboardOffset(nav, ime);
             return insets;
         });
+    }
+
+    /** 兜底估算键盘高度：窗口可见区域底部被顶掉的高度。 */
+    private int detectImeFallback() {
+        if (root == null || root.getRootView() == null) return 0;
+        android.graphics.Rect visible = new android.graphics.Rect();
+        root.getRootView().getWindowVisibleDisplayFrame(visible);
+        int windowH = root.getRootView().getHeight();
+        if (windowH <= 0) return 0;
+        int hidden = windowH - visible.bottom;
+        return hidden > Ui.dp(context, 100) ? hidden : 0;
     }
 
     private void applyKeyboardOffset(int nav, int ime) {
@@ -134,6 +150,9 @@ public final class Sheet extends Dialog {
         if (!(panel.getLayoutParams() instanceof FrameLayout.LayoutParams)) return;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) panel.getLayoutParams();
         if (lp.bottomMargin == ime && lastIme == ime) return;
+        // 候选栏展开/收起这类小变化直接生效，别每次都跑一遍过渡（否则会抖）。
+        boolean big = Math.abs(ime - lastIme) > Ui.dp(context, 40)
+                || (ime > 0) != (lastIme > 0);
         lastIme = ime;
 
         int rootH = root.getHeight() > 0 ? root.getHeight()
@@ -147,10 +166,11 @@ public final class Sheet extends Dialog {
             scrollMax = Math.max(Ui.dp(context, 120), avail - fixed);
         }
 
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.KITKAT) {
-            android.transition.TransitionManager.beginDelayedTransition(root,
-                    new android.transition.AutoTransition()
-                            .setDuration(Motion.duration(Motion.SHORT)));
+        if (big) {
+            android.transition.AutoTransition transition = new android.transition.AutoTransition();
+            transition.setDuration(Motion.duration(220));
+            transition.setInterpolator(Motion.SHEET);
+            android.transition.TransitionManager.beginDelayedTransition(root, transition);
         }
         scroll.setMaxHeightOverride(scrollMax);
         lp.bottomMargin = ime;
