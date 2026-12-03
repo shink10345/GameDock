@@ -24,6 +24,8 @@ public final class Changelog {
     /** 新版本在最前。 */
     public static List<Entry> all() {
         List<Entry> list = new ArrayList<>();
+        list.add(new Entry("0.45.21", "2026-12-03",
+                "键盘遮挡换方案：不再依赖窗口跟随键盘缩放，而是直接读取键盘占用的高度，把面板整体抬到键盘上方并限制面板高度，内容在面板内滚动。"));
         list.add(new Entry("0.45.20", "2026-12-03",
                 "修复弹出键盘时面板仍被压在键盘下面：窗口高度在 show() 里又被改回自适应，上抬没生效。",
                 "桌面小组件按深浅色切换配色，内容垂直居中、字号加大，不再是一块贴顶的深色板。"));
