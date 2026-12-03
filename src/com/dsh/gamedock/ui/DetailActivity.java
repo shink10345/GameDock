@@ -688,12 +688,24 @@ public final class DetailActivity extends Activity {
             content.addView(store, storeLp);
         }
 
-        TextView hide = Ui.text(this, "从游戏库隐藏", 13f, theme.error, Typeface.BOLD);
+        TextView hide = Ui.text(this, game.isPc() ? "删除这条记录" : "从游戏库隐藏",
+                13f, theme.error, Typeface.BOLD);
         hide.setGravity(Gravity.CENTER);
         hide.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 8));
         hide.setClickable(true);
         hide.setFocusable(true);
-        hide.setOnClickListener(v -> confirmHide(game));
+        hide.setOnClickListener(v -> {
+            if (!game.isPc()) {
+                confirmHide(game);
+                return;
+            }
+            new com.dsh.gamedock.ui.widget.M3Dialog(this, theme, "删除这条记录？",
+                    "只删除本机的这条 PC 聚合记录，不会影响 Steam 或其它设备。",
+                    "取消", "删除", theme.error, () -> {
+                LibraryRepository.get(this).deletePcGame(game.pkg);
+                finish();
+            }).show();
+        });
         content.addView(hide, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 

@@ -316,7 +316,7 @@ public final class GameCard extends FrameLayout {
      */
     private void applyCardBackground() {
         int color = theme.surfaceContainerHigh;
-        if (com.dsh.gamedock.data.Prefs.get().cardTint() == 0 && game != null) {
+        if (com.dsh.gamedock.data.Prefs.get().cardTint() == 0 && game != null && !game.isPc()) {
             int[] icon = com.dsh.gamedock.util.IconColors.of(getContext(), game.pkg,
                     game.versionCode, theme);
             if (icon != null && icon.length > 0) {
@@ -348,7 +348,8 @@ public final class GameCard extends FrameLayout {
                 + (game.channelName.isEmpty() ? "未知渠道" : game.channelName));
 
         // 图标没变就不重设：setImageBitmap 会新建 BitmapDrawable 并触发重绘。
-        Bitmap bitmap = AppIcons.load(getContext(), game.pkg, iconSize);
+        // PC 记录没有应用图标：直接走占位分支，别让 PackageManager 为每个 pkg 抛一次名找不到。
+        Bitmap bitmap = game.isPc() ? null : AppIcons.load(getContext(), game.pkg, iconSize);
         if (!iconBound || bitmap != boundIcon) {
             iconBound = true;
             boundIcon = bitmap;

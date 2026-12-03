@@ -109,6 +109,21 @@ public final class SteamSheet {
             host.reloadLibrary();
         });
 
+        M3Button clearManual = new M3Button(activity, theme,
+                "清除手动添加的 " + Db.get(activity).countManualPcGames() + " 条", 0, M3Button.TEXT);
+        LinearLayout.LayoutParams cmLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 44));
+        cmLp.gravity = Gravity.CENTER_HORIZONTAL;
+        cmLp.topMargin = Ui.dp(activity, 4);
+        content.addView(clearManual, cmLp);
+        clearManual.setOnClickListener(v -> {
+            int removed = Db.get(activity).deleteManualPcGames();
+            status.setText("已清除 " + removed + " 条手动添加的记录（Steam 导入的不受影响）");
+            status.setTextColor(theme.onSurfaceVariant);
+            host.reloadLibrary();
+            sheet.dismiss();
+        });
+
         M3Button clear = new M3Button(activity, theme, "清除 PC 数据", 0, M3Button.TEXT);
         LinearLayout.LayoutParams clearLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 44));

@@ -325,6 +325,22 @@ public final class LibraryRepository {
         return set;
     }
 
+    /** 删除单条 PC 记录。 */
+    public int deletePcGame(String pkg) {
+        return db.deletePcGame(pkg);
+    }
+
+    /** PC 板块汇总：{款数, 聚合总时长}；没有 PC 记录时返回 {0,0}。 */
+    public long[] pcSummary() {
+        long count = 0, total = 0;
+        for (Game g : db.allGames()) {
+            if (!g.isPc() || g.hidden) continue;
+            count++;
+            total += Math.max(0L, g.externalMs);
+        }
+        return new long[]{count, total};
+    }
+
     /** 首页“继续游玩”头版：最近 7 天游玩时长最高的游戏（最多 limit 款）。 */
     public List<GameStat> topPlayed(int limit) {
         return topPlayed(limit, null);
@@ -377,6 +393,13 @@ public final class LibraryRepository {
 
         StatRange.Frame frame = range.frame(now);
         Map<String, Game> games = db.gameMap();
+        long pcCount = 0, pcTotal = 0;
+        for (Game g : games.values()) {
+            if (g.isPc() && !g.hidden) {
+                pcCount++;
+                pcTotal += Math.max(0L, g.externalMs);
+            }
+        }
         Map<String, GameStat> perGame = new HashMap<>();
         long[] buckets = new long[frame.bucketCount()];
         long[] hours = new long[24];
@@ -445,6 +468,8 @@ public final class LibraryRepository {
             return a.game.title.compareToIgnoreCase(b.game.title);
         });
         stats.firstRecorded = db.firstRecorded();
+        stats.pcCount = pcCount;
+        stats.pcTotalMs = pcTotal;
         return stats;
     }
 

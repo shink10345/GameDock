@@ -23,6 +23,9 @@ public final class Stats {
     public long firstRecorded;
     public int activeDays;
     public long updatedAt;
+    /** PC 板块：聚合记录数与总时长（与周期无关，只作参考，不进趋势）。 */
+    public long pcCount;
+    public long pcTotalMs;
 
     public long averagePerActiveDay() {
         if (activeDays <= 0) return 0;

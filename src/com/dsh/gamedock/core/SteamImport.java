@@ -50,7 +50,7 @@ public final class SteamImport {
             conn.setRequestProperty("Accept", "application/json");
             int code = conn.getResponseCode();
             if (code != 200) {
-                throw new IllegalStateException("Steam 返回 HTTP " + code);
+                throw new IllegalStateException(httpMessage(code));
             }
             StringBuilder sb = new StringBuilder();
             try (BufferedReader reader = new BufferedReader(
@@ -61,6 +61,17 @@ public final class SteamImport {
             return parse(sb.toString());
         } finally {
             if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** 把常见的 HTTP 状态翻译成能照做的提示。 */
+    private static String httpMessage(int code) {
+        switch (code) {
+            case 400: return "SteamID64 格式不对";
+            case 401: return "API Key 无效";
+            case 403: return "API Key 没有权限（检查是否从 Steam 帮助页新申请）";
+            case 429: return "请求太频繁，过几分钟再试";
+            default: return "Steam 返回 HTTP " + code;
         }
     }
 
@@ -89,7 +100,10 @@ public final class SteamImport {
             g.channelId = "steam";
             g.channelName = "Steam";
             g.channelSource = "steam";
-            g.externalMs = Math.max(0L, item.optLong("playtime_forever", 0L)) * 60_000L;
+            long minutes = Math.max(0L, item.optLong("playtime_forever", 0L));
+            // 0 分钟的游戏不进库：Steam 库里常有几百款只领过没玩的，导入只会把列表灌满。
+            if (minutes <= 0) continue;
+            g.externalMs = minutes * 60_000L;
             long last = item.optLong("rtime_last_played", 0L) * 1000L;
             g.lastPlayed = last > 0 ? last : 0L;
             g.launchable = false;

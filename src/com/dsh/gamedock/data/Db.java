@@ -1122,6 +1122,28 @@ public final class Db extends SQLiteOpenHelper {
         return out;
     }
 
+    /** 清空「手动添加」的 PC 记录（不动 Steam 导入的数据）。 */
+    public synchronized int deleteManualPcGames() {
+        return getWritableDatabase().delete("games",
+                "platform=? AND pkg LIKE ?", new String[]{Game.PLATFORM_PC, "pc:manual:%"});
+    }
+
+    /** 手动添加的 PC 记录条数。 */
+    public synchronized int countManualPcGames() {
+        try (Cursor c = getWritableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM games WHERE platform=? AND pkg LIKE ?",
+                new String[]{Game.PLATFORM_PC, "pc:manual:%"})) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
+
+    /** 删除单条 PC 记录（导入/手动添加的某款游戏）。只认 PC 平台，避免误删手机游戏。 */
+    public synchronized int deletePcGame(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return 0;
+        return getWritableDatabase().delete("games", "pkg=? AND platform=?",
+                new String[]{pkg, Game.PLATFORM_PC});
+    }
+
     /** 清空某个平台的记录（PC 板块「清除 PC 数据」用）。 */
     public synchronized int deletePlatform(String platform) {
         return getWritableDatabase().delete("games", "platform=?",

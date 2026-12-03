@@ -763,7 +763,8 @@ public final class MainActivity extends Activity implements Host {
         if (games == null || games.isEmpty()) return;
         java.util.ArrayList<String> pkgs = new java.util.ArrayList<>(games.size());
         for (Game g : games) {
-            if (g != null && g.pkg != null) pkgs.add(g.pkg);
+            // PC 记录没有安装包图标，预取只会触发 PackageManager 异常。
+            if (g != null && g.pkg != null && !g.isPc()) pkgs.add(g.pkg);
         }
         if (pkgs.isEmpty()) return;
         int style = Prefs.get().cardStyle();

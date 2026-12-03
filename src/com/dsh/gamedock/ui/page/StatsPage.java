@@ -40,6 +40,8 @@ public final class StatsPage extends FrameLayout {
     private TextView launchText;
     private TextView averageText;
     private final TextView topText;
+    /** PC 聚合累计（与周期无关，只作参考）。 */
+    private final TextView pcText;
     private final TextView chartCaption;
     private final TextView bucketText;
     private final TextView listCount;
@@ -218,6 +220,13 @@ public final class StatsPage extends FrameLayout {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         topLp.topMargin = Ui.dp(context, 14);
         summary.addView(topText, topLp);
+
+        pcText = Ui.text(context, "", 11f, theme.onSurfaceVariant, Typeface.NORMAL);
+        pcText.setVisibility(View.GONE);
+        LinearLayout.LayoutParams pclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pclp.topMargin = Ui.dp(context, 8);
+        summary.addView(pcText, pclp);
 
         content.addView(summary, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -732,6 +741,13 @@ public final class StatsPage extends FrameLayout {
             topText.setVisibility(View.VISIBLE);
         } else {
             topText.setVisibility(View.GONE);
+        }
+        if (stats.pcCount > 0) {
+            pcText.setText("PC 累计 " + TimeText.compact(stats.pcTotalMs)
+                    + " · " + stats.pcCount + " 款（聚合值，不计入上方周期）");
+            pcText.setVisibility(View.VISIBLE);
+        } else {
+            pcText.setVisibility(View.GONE);
         }
 
         streakText.setText(stats.currentStreak + " 天");
