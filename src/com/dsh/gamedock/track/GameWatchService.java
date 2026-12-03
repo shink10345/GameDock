@@ -366,8 +366,12 @@ public final class GameWatchService extends Service {
     }
 
     /**
-     * 通知只在“正在游玩”时出现：没有活跃游戏就 detach 掉前台通知（服务继续在后台记录），
-     * 检测到游戏开始再挂回前台通知。Android 12+ 从后台重新提升前台可能被拒，失败就等下次轮询。
+     * 空闲时也保持前台服务。
+     *
+     * <p>原实现在没有活跃游戏 5 分钟后 {@code stopForeground(REMOVE)}，服务降级成后台服务，
+     * 随后被系统回收——用户从桌面/别的应用切回游戏时没人在采集事件，直到再次打开游迹
+     * 才恢复（表现为“必须走一遍软件才会开始计时”）。既然自动记录依赖持续轮询，
+     * 这里就不降级：通知文案改成“已就绪，启动游戏后自动计时”。</p>
      */
     /** 自家应用（小窗/分屏覆盖在游戏上）不应中断正在计时的游戏。 */
     private boolean isOwnPackage(String pkg) {
@@ -391,16 +395,17 @@ public final class GameWatchService extends Service {
             } else {
                 updateNotification(now, false);
             }
-        } else if (foregroundShown && recentlyPlaying) {
-            // 仍在容错窗口内：保留通知，只把文案换成"已暂停"。
-            updateNotification(now, true);
-        } else if (foregroundShown) {
+        } else if (!foregroundShown) {
+            // 空闲也要挂在通知栏：前台服务被降级后会被系统回收，回到游戏就没人计时了。
             try {
-                // REMOVE 才会真正移除通知（DETACH 只是解除前台状态、通知仍留在通知栏）。
-                stopForeground(STOP_FOREGROUND_REMOVE);
+                startAsForeground(buildNotification(now, false));
+                foregroundShown = true;
+                lastNotify = now;
             } catch (Throwable ignored) {
             }
-            foregroundShown = false;
+        } else {
+            // 已在前台：文案在“已暂停”（刚刚还在玩）与“已就绪”之间切换。
+            updateNotification(now, recentlyPlaying);
         }
     }
 

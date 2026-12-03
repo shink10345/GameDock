@@ -53,6 +53,14 @@ public final class TrackingEngine {
     private long lastEndedAt;
     private long lastEndedStart;
     private long lastEventAt;
+    /**
+     * 当前处于 RESUMED 的包集合。
+     *
+     * <p>Android 支持多 resume：分屏/小窗/画中画里游戏仍然是 RESUMED，只是上面又盖了别的东西。
+     * 用集合判断「游戏是否还活着」，而不是「最后谁 resume 了」——后者会把悬浮窗、系统弹窗
+     * 当成「游戏被切走」，导致小窗盖在游戏上就停表。</p>
+     */
+    private final java.util.LinkedHashSet<String> resumed = new java.util.LinkedHashSet<>();
 
     public TrackingEngine(Set<String> games, Listener listener) {
         this.games = games;
@@ -121,11 +129,18 @@ public final class TrackingEngine {
                 }
                 break;
             case UsageEvents.Event.ACTIVITY_RESUMED:
+                if (pkg != null) resumed.add(pkg);
                 onResume(pkg, ts);
                 break;
             case UsageEvents.Event.ACTIVITY_PAUSED:
+                // PAUSED 只代表失焦：小窗/悬浮层盖上来、弹个对话框都会 PAUSED，
+                // 但游戏仍在 RESUMED 集合里、画面上也还看得见，不能因此停表。
+                onPause(pkg, ts, false);
+                break;
             case UsageEvents.Event.ACTIVITY_STOPPED:
-                onPause(pkg, ts);
+                // STOPPED 才是「真的不在前台了」（被切走、进后台、划掉）。
+                if (pkg != null) resumed.remove(pkg);
+                onPause(pkg, ts, true);
                 break;
             case UsageEvents.Event.DEVICE_SHUTDOWN:
                 screenOn = false;
@@ -145,49 +160,48 @@ public final class TrackingEngine {
 
     private void onResume(String pkg, long ts) {
         if (pkg == null || pkg.isEmpty()) return;
+        foreground = pkg;
+
         if (ownerPackage != null && pkg.equals(ownerPackage)) {
             // 自家小窗/分屏盖在游戏上：取消待关闭，继续计时。
             pendingPauseAt = 0;
             return;
         }
         if (active != null && pkg.equals(active)) {
-            // 同一应用内部换 Activity：取消待关闭，继续同一段计时。
+            // 同一应用内部换 Activity / 从浮窗回来：取消待关闭，继续同一段。
             pendingPauseAt = 0;
             return;
         }
-        // 从后台/小窗切回同一个游戏：没有活动段就立刻重新开一段（10 分钟内会与上一段合并）。
-        if (active == null && pkg.equals(foreground) && games.contains(pkg) && screenOn && !locked) {
-            pendingPauseAt = 0;
-            lastEndedPkg = pkg;
-            lastEndedAt = lastEndedAt <= 0 ? ts : lastEndedAt;
-            start(pkg, ts, false);
+        if (!games.contains(pkg)) {
+            // 别的应用（含悬浮窗、系统面板、桌面）出现在游戏上方：
+            // 只要游戏自己还处于 RESUMED（多 resume），计时不该被打断。
+            // 真正切走时游戏会收到 PAUSED/STOPPED，由 onPause 走宽限收尾。
             return;
         }
-        String previous = foreground;
-        if (active != null) {
-            closeAt(pendingPauseAt > 0 ? Math.min(pendingPauseAt, ts) : ts);
-        }
-        pendingPauseAt = 0;
-        foreground = pkg;
         if (!screenOn || locked) return;
-        if (!games.contains(pkg)) return;
 
-        boolean launch = previous != null && !previous.equals(pkg);
         boolean merge = pkg.equals(lastEndedPkg) && ts - lastEndedAt <= MERGE_GAP;
-        if (merge) {
-            // 合并计时：游戏内启动器 / 加载界面导致的中断，沿用上一段起点，
-            // 不再新增一行，也不重复计启动次数。
-            start(pkg, lastEndedStart, false);
-            lastEndedPkg = null;
-        } else {
-            start(pkg, ts, launch);
+        if (active == null) {
+            if (merge) {
+                start(pkg, lastEndedStart, false);
+                lastEndedPkg = null;
+            } else {
+                start(pkg, ts, true);
+            }
+            return;
         }
+        // 已经有一段在计时，另一个游戏又 resume（分屏/小窗）：保持当前段，不来回切。
     }
 
-    private void onPause(String pkg, long ts) {
+    /**
+     * @param stopped true 表示 ACTIVITY_STOPPED（真的离开前台）；false 表示只是 PAUSED（失焦）。
+     *                小窗/悬浮窗/对话框盖在游戏上只会 PAUSED，此时应当继续计时。
+     */
+    private void onPause(String pkg, long ts, boolean stopped) {
         if (active == null || pkg == null || !pkg.equals(active)) return;
+        if (!stopped) return;
         if (screenOn && !locked) {
-            // 先等待可能的同包 RESUME（Activity 切换），超时后再收尾。
+            // 先等宽限期（Activity 切换 / 小窗拖拽这类短暂状态），超时再收尾。
             pendingPauseAt = ts;
         } else {
             closeAt(ts);
@@ -209,7 +223,11 @@ public final class TrackingEngine {
     public void prime(String pkg, boolean screen, boolean lockState, long now) {
         screenOn = screen;
         locked = lockState;
-        if (pkg != null) foreground = pkg;
+        if (pkg != null) {
+            foreground = pkg;
+            // 重启后没有历史 RESUMED 事件，这里补登记，否则 sync() 会把它当成「已离开」而收尾。
+            if (games.contains(pkg)) resumed.add(pkg);
+        }
         if (active == null && foreground != null && screenOn && !locked
                 && games.contains(foreground)) {
             start(foreground, now, false);
@@ -240,6 +258,10 @@ public final class TrackingEngine {
     }
 
     public void sync(long now) {
+        if (active != null && !resumed.contains(active) && pendingPauseAt <= 0) {
+            // 兜底：漏了 PAUSED 事件（部分 ROM 小窗切换会丢），从这一刻起算宽限。
+            pendingPauseAt = now;
+        }
         if (pendingPauseAt > 0 && now - pendingPauseAt > PAUSE_GRACE) {
             closeAt(pendingPauseAt);
         }
