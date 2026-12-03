@@ -64,6 +64,35 @@ public final class SteamSheet {
         steam.setOnClickListener(v -> showSteamLogin(activity, theme, host, status,
                 () -> owned.setText(ownedText(activity))));
 
+        // 多平台入口：先把位置和交互留出来，后续接 Epic / GOG / PC 助手不用改布局。
+        TextView moreTitle = Ui.text(activity, "更多平台（预留）", 12f,
+                theme.primary, Typeface.BOLD);
+        LinearLayout.LayoutParams mtlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mtlp.topMargin = Ui.dp(activity, 20);
+        mtlp.bottomMargin = Ui.dp(activity, 4);
+        content.addView(moreTitle, mtlp);
+
+        String[][] reserved = {
+                {"apps", "Epic Games", "登录 Epic 账号后导入游戏库"},
+                {"grid", "GOG / 其它 PC 商店", "本地库扫描或账号导入"},
+                {"download", "Steam 本地文件", "离线导入 localconfig.vdf"},
+                {"timer", "PC 助手（自动记录）", "Windows 端逐局记录，局域网同步"},
+        };
+        for (String[] item : reserved) {
+            com.dsh.gamedock.ui.widget.ListRow row =
+                    new com.dsh.gamedock.ui.widget.ListRow(activity, theme)
+                            .icon(Icons.of(item[0]), theme.onSurfaceVariant)
+                            .title(item[1])
+                            .subtitle(item[2])
+                            .status("预留", theme.onSurfaceVariant)
+                            .clickable(() -> host.snack("「" + item[1] + "」入口已预留，后续版本接入"));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.topMargin = Ui.dp(activity, 2);
+            content.addView(row, rlp);
+        }
+
         // 手动添加：没有 Steam 或个别游戏没入库时兜底。
         TextView manualTitle = Ui.text(activity, "手动添加", 12f, theme.primary, Typeface.BOLD);
         LinearLayout.LayoutParams mtLp = new LinearLayout.LayoutParams(
