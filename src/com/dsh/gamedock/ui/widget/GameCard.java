@@ -104,7 +104,10 @@ public final class GameCard extends FrameLayout {
         });
         Ui.pressScale(this);
 
-        if (compact) {
+        if (game != null && game.isPc()) {
+            iconSize = Ui.dp(context, compact ? 42 : 50);
+            buildPcCard(context);
+        } else if (compact) {
             iconSize = Ui.dp(context, 42);
             buildCompact(context);
         } else if (style == STYLE_WIDE) {
@@ -118,6 +121,63 @@ public final class GameCard extends FrameLayout {
                 Ui.dp(context, compact ? 12 : 12), Ui.dp(context, compact ? 8 : 11));
         setMinimumHeight(Ui.dp(context, compact ? 72 : (style == STYLE_WIDE ? 176 : 128)));
         bind(game, active);
+    }
+
+    /**
+     * PC 卡片：Steam 大图铺满卡片左侧（无图标框），向右渐隐进卡片底色；
+     * 文字列在右侧，不再出现小方块图标。
+     */
+    private void buildPcCard(Context context) {
+        boolean compact = style == STYLE_COMPACT;
+        boolean wide = style == STYLE_WIDE;
+        int cardPad = Ui.dp(context, compact ? 10 : 12);
+
+        LinearLayout row = Ui.row(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        artView = new ArtworkView(context, theme);
+        artView.setFadeColor(boundBgColor);
+        // 负外边距抵消卡片内边距，让大图真正贴住卡片左上/左下圆角。
+        LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(
+                0, Ui.dp(context, compact ? 64 : (wide ? 150 : 118)), compact ? 0.34f : 0.42f);
+        artLp.leftMargin = -cardPad;
+        artLp.topMargin = -Ui.dp(context, compact ? 8 : 12);
+        artLp.bottomMargin = -Ui.dp(context, compact ? 8 : 11);
+        row.addView(artView, artLp);
+
+        LinearLayout texts = Ui.column(context);
+        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, compact ? 0.66f : 0.58f);
+        textsLp.leftMargin = Ui.dp(context, 12);
+        textsLp.rightMargin = Ui.dp(context, 2);
+        row.addView(texts, textsLp);
+
+        LinearLayout chipRow = Ui.row(context);
+        View spacer = new View(context);
+        chipRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        chip = buildChip(context);
+        chipRow.addView(chip);
+        texts.addView(chipRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout titleRow = titleRow(context, true);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.topMargin = Ui.dp(context, compact ? 4 : 8);
+        texts.addView(titleRow, titleLp);
+
+        metaView = metaText(context, Gravity.START);
+        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        metaLp.topMargin = Ui.dp(context, 4);
+        texts.addView(metaView, metaLp);
+
+        infoView = infoText(context, Gravity.START);
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        infoLp.topMargin = Ui.dp(context, 2);
+        texts.addView(infoView, infoLp);
     }
 
     /** 标准 2 列：图标 + 渠道徽标一行，下面是名称与状态。 */
@@ -236,13 +296,6 @@ public final class GameCard extends FrameLayout {
                 style == STYLE_COMPACT ? 12 : (style == STYLE_WIDE ? 18 : 14)));
         box.setClipToOutline(true);
 
-        if (game != null && game.isPc()) {
-            artView = new ArtworkView(context, theme);
-            box.addView(artView, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            return box;
-        }
-
         iconView = new ImageView(context);
         iconView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         box.addView(iconView, new FrameLayout.LayoutParams(iconSize, iconSize));
@@ -254,9 +307,8 @@ public final class GameCard extends FrameLayout {
         return box;
     }
 
-    /** 图标位宽度：PC 的大图是横图，给一倍高度做宽度；普通图标仍是正方形。 */
     private int iconWidth() {
-        return game != null && game.isPc() ? iconSize * 2 : iconSize;
+        return iconSize;
     }
 
     /** stretch=true 时标题占满剩余宽度；false 时按内容宽度，便于整组居中。 */
@@ -360,14 +412,17 @@ public final class GameCard extends FrameLayout {
         private String appId;
         private String pkg;
         private boolean requested;
+        private int fadeColor = 0;
 
         ArtworkView(Context context, Theme theme) {
             super(context);
             this.theme = theme;
-            int target = theme.surfaceContainerLowest;
-            fade.setShader(new LinearGradient(0, 0, 1, 0,
-                    new int[]{target & 0x00FFFFFF, target},
-                    new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+        }
+
+        void setFadeColor(int color) {
+            if (color == fadeColor) return;
+            fadeColor = color;
+            invalidate();
         }
 
         void setSource(Game game) {
@@ -396,12 +451,14 @@ public final class GameCard extends FrameLayout {
                         invalidate();
                     });
                 }
-                // 图还没到：画一个淡淡的 PC 图形占位。
-                paint.setColor(Theme.alpha(theme.onSurfaceVariant, 0.18f));
-                float size = h * 0.46f;
-                android.graphics.RectF box = new RectF((w - size) / 2f, (h - size) / 2f,
-                        (w + size) / 2f, (h + size) / 2f);
-                canvas.drawRoundRect(box, size * 0.26f, size * 0.26f, paint);
+                // 图还没到：左半边铺一层很淡的底色，右缘同样渐隐，别露出“图标框”。
+                paint.setColor(Theme.alpha(theme.onSurfaceVariant, 0.12f));
+                canvas.drawRect(0, 0, w, h, paint);
+                int target = fadeColor != 0 ? fadeColor : theme.surfaceContainerHigh;
+                fade.setShader(new LinearGradient(w * 0.30f, 0, w, 0,
+                        new int[]{target & 0x00FFFFFF, target},
+                        new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+                canvas.drawRect(0, 0, w, h, fade);
                 return;
             }
             float bw = bitmap.getWidth();
@@ -415,10 +472,10 @@ public final class GameCard extends FrameLayout {
             canvas.drawBitmap(bitmap,
                     new Rect((int) sx, (int) sy, (int) (sx + sw), (int) (sy + sh)),
                     new RectF(0, 0, w, h), paint);
-            // 右侧约 55% 开始渐隐，到最右边完全融进图标盒底色。
-            fade.setShader(new LinearGradient(w * 0.45f, 0, w, 0,
-                    new int[]{theme.surfaceContainerLowest & 0x00FFFFFF,
-                            theme.surfaceContainerLowest},
+            // 左侧约一半保留画面，右缘完全融进卡片底色，形成左实右虚的过渡。
+            int target = fadeColor != 0 ? fadeColor : theme.surfaceContainerHigh;
+            fade.setShader(new LinearGradient(w * 0.30f, 0, w, 0,
+                    new int[]{target & 0x00FFFFFF, target},
                     new float[]{0f, 1f}, Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, w, h, fade);
         }
@@ -445,9 +502,10 @@ public final class GameCard extends FrameLayout {
         // 图标没变就不重设：setImageBitmap 会新建 BitmapDrawable 并触发重绘。
         // PC 记录没有应用图标：直接走占位分支，别让 PackageManager 为每个 pkg 抛一次名找不到。
         if (game.isPc()) {
-            if (artView != null) artView.setSource(game);
-            if (iconView != null) iconView.setVisibility(View.GONE);
-            if (letterView != null) letterView.setVisibility(View.GONE);
+            if (artView != null) {
+                artView.setFadeColor(boundBgColor);
+                artView.setSource(game);
+            }
         }
         Bitmap bitmap = game.isPc() ? null : AppIcons.load(getContext(), game.pkg, iconSize);
         if (!iconBound || bitmap != boundIcon) {

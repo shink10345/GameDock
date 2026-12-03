@@ -170,7 +170,8 @@
 - 备份 schema 6 带平台字段，旧备份缺字段按 Android 处理；PC 数据面板支持清除手动记录与全部 PC 数据。
 - 图片：`util/SteamCovers` 按 AppID 取两种规格——卡片用宽幅 `header.jpg`，详情用竖版
   `library_600x900.jpg`（Steam 官方 CDN）；内存 6MB LRU + 私有目录 30MB 上限，解码按显示尺寸缩小；
-  卡片由 `GameCard.ArtworkView` 在首次绘制时按需请求（屏幕外不取图），右侧渐隐进图标盒底色；
+  卡片由 `GameCard.ArtworkView` 在首次绘制时按需请求（屏幕外不取图），
+  大图铺满卡片左侧（负边距贴住圆角，无图标框），右侧渐隐进卡片底色；
   404 记 7 天空标记；删除记录/清除 PC 数据时清缓存。
 
 ### 系统进程（LSPosed 模块 / root 备用）
