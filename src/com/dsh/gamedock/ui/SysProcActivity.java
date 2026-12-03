@@ -36,7 +36,6 @@ import java.util.Locale;
 public final class SysProcActivity extends Activity {
 
     private static final int MAX_ROWS = 80;
-    private static final int CHUNK = 10;
 
     private Theme theme;
     private LinearLayout content;
@@ -46,7 +45,6 @@ public final class SysProcActivity extends Activity {
     private ListRow refreshRow;
 
     private final int[] filter = {0};
-    private final int[] renderGen = {0};
     private ProcBridge.Snapshot snap;
     private boolean loading;
     private String lastSig = "";
@@ -214,59 +212,59 @@ public final class SysProcActivity extends Activity {
         }, "sysproc").start();
     }
 
-    /** 列表分帧填充：一次插入 80 行会让主线程掉帧。 */
+    /**
+     * 重建列表：先在离屏容器里把行都建好，再一次性换上去。
+     *
+     * <p>之前是 {@code removeAllViews()} 之后逐帧填：切换筛选时列表会先变空、内容高度坍缩，
+     * 滚动位置跳一下，看起来就是"闪一下"。离屏构建不会触发测量/布局，换上去时只有一次
+     * onMeasure，既没有空白中间态，也不会掉帧。</p>
+     */
     private void render() {
-        listBox.removeAllViews();
         final ProcBridge.Snapshot s = snap;
         if (s == null) return;
+
+        LinearLayout box = Ui.column(this);
         if (!s.available()) {
             TextView empty = Ui.text(this, hint(s.error), 11.5f,
                     theme.onSurfaceVariant, Typeface.NORMAL);
             empty.setLineSpacing(Ui.dp(this, 2), 1f);
             empty.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10));
-            listBox.addView(empty);
-            return;
-        }
-        List<ProcInfo> rows = new ArrayList<>();
-        for (ProcInfo p : s.list) {
-            boolean sys = p.system();
-            if (filter[0] == 0 && !sys) continue;
-            if (filter[0] == 1 && sys) continue;
-            rows.add(p);
-        }
-        if (rows.isEmpty()) {
-            TextView none = Ui.text(this, "这个筛选下没有进程", 11.5f,
-                    theme.onSurfaceVariant, Typeface.NORMAL);
-            none.setPadding(Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12));
-            listBox.addView(none);
-            return;
-        }
-        final int gen = ++renderGen[0];
-        final int total = Math.min(rows.size(), MAX_ROWS);
-        final int[] next = {0};
-        listBox.post(new Runnable() {
-            @Override
-            public void run() {
-                if (gen != renderGen[0]) return;
-                int budget = CHUNK;
-                while (budget-- > 0 && next[0] < total) {
-                    ProcInfo p = rows.get(next[0]++);
-                    listBox.addView(row(s, p), new LinearLayout.LayoutParams(
+            box.addView(empty);
+        } else {
+            List<ProcInfo> rows = new ArrayList<>();
+            for (ProcInfo p : s.list) {
+                boolean sys = p.system();
+                if (filter[0] == 0 && !sys) continue;
+                if (filter[0] == 1 && sys) continue;
+                rows.add(p);
+            }
+            if (rows.isEmpty()) {
+                TextView none = Ui.text(this, "这个筛选下没有进程", 11.5f,
+                        theme.onSurfaceVariant, Typeface.NORMAL);
+                none.setPadding(Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12));
+                box.addView(none);
+            } else {
+                int shown = Math.min(rows.size(), MAX_ROWS);
+                for (int i = 0; i < shown; i++) {
+                    box.addView(row(s, rows.get(i)), new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT));
                 }
-                if (next[0] < total) {
-                    listBox.post(this);
-                } else if (rows.size() > MAX_ROWS) {
-                    TextView more = Ui.text(SysProcActivity.this,
+                if (rows.size() > MAX_ROWS) {
+                    TextView more = Ui.text(this,
                             "还有 " + (rows.size() - MAX_ROWS) + " 个进程未显示；切换筛选或刷新查看。",
                             10f, theme.onSurfaceVariant, Typeface.NORMAL);
-                    more.setPadding(Ui.dp(SysProcActivity.this, 6), Ui.dp(SysProcActivity.this, 8),
-                            Ui.dp(SysProcActivity.this, 6), Ui.dp(SysProcActivity.this, 8));
-                    listBox.addView(more);
+                    more.setPadding(Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8));
+                    box.addView(more);
                 }
             }
-        });
+        }
+
+        listBox.removeAllViews();
+        if (box.getChildCount() > 0) {
+            listBox.addView(box, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
     }
 
     private ListRow row(ProcBridge.Snapshot s, ProcInfo p) {
