@@ -25,7 +25,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="8dp"
-            android:text="游戏坞"
+            android:text="游迹"
             android:textColor="#E6E1E5"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -59,7 +59,7 @@
         android:layout_marginTop="2dp"
         android:maxLines="1"
         android:ellipsize="end"
-        android:text="打开游戏坞继续"
+        android:text="打开游迹继续"
         android:textColor="#CAC4D0"
         android:textSize="10sp" />
 </LinearLayout>

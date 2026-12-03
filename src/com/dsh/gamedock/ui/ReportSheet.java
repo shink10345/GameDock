@@ -142,8 +142,12 @@ public final class ReportSheet {
 
         TextView total = Ui.text(activity, TimeText.duration(stats.totalMs), 34f,
                 theme.onSurface, Typeface.BOLD);
+        // 与统计页一致：时长过百小时后缩字号，不顶到卡片边缘。
+        total.setSingleLine(true);
+        total.setAutoSizeTextTypeUniformWithConfiguration(20, 34, 1,
+                android.util.TypedValue.COMPLEX_UNIT_SP);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.topMargin = Ui.dp(activity, 2);
         body.addView(total, tlp);
 
@@ -270,8 +274,11 @@ public final class ReportSheet {
 
         TextView duration = Ui.text(activity, TimeText.compact(stat.totalMs), 11f,
                 theme.onSurfaceVariant, Typeface.BOLD);
+        // 固定宽度：否则每行右侧时长宽度不同，进度条轨道等宽不统一，比例无法横向比较。
+        duration.setGravity(Gravity.END);
+        duration.setSingleLine(true);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                Ui.dp(activity, 96), ViewGroup.LayoutParams.WRAP_CONTENT);
         dlp.leftMargin = Ui.dp(activity, 10);
         row.addView(duration, dlp);
         return row;
@@ -279,7 +286,7 @@ public final class ReportSheet {
 
     private static String trendText(Stats stats) {
         if (stats.previousTotalMs <= 0) {
-            return stats.totalMs > 0 ? "本期开始记录" : "本期还没有记录";
+            return stats.totalMs > 0 ? "首次统计，暂无上期对比" : "本期还没有记录";
         }
         long delta = stats.totalMs - stats.previousTotalMs;
         int pct = Math.round(delta * 100f / stats.previousTotalMs);

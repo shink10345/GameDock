@@ -66,6 +66,14 @@ public final class ListRow extends LinearLayout {
         return this;
     }
 
+    /** 占位：与左侧图标等宽的透明空白，让「选中行有勾、未选中行没图标」的文字仍然左对齐。 */
+    public ListRow iconSlot() {
+        if (iconView != null) return this;
+        int size = Ui.dp(context, ICON_DP);
+        addLeading(new View(context), new LinearLayout.LayoutParams(size, size));
+        return this;
+    }
+
     /** 38dp 圆角色块 + 应用图标，取不到图标时用标题首字母。 */
     public ListRow appIcon(Bitmap bitmap, String fallbackText) {
         int size = Ui.dp(context, 38);

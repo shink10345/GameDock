@@ -150,7 +150,8 @@ public final class ChangelogSheet {
         texts.addView(Ui.text(activity, "v" + series, 14f,
                 theme.onSurface, Typeface.BOLD));
 
-        String range = newest.equals(oldest) ? newest : newest + " – " + oldest;
+        // 区间按从旧到新写，和「17 个版本」的阅读顺序一致，不会看成倒序。
+        String range = newest.equals(oldest) ? newest : oldest + " – " + newest;
         String subtitle = range + " · " + bucket.size() + " 个版本";
         TextView sub = Ui.text(activity, subtitle, 11f, theme.onSurfaceVariant,
                 Typeface.NORMAL);

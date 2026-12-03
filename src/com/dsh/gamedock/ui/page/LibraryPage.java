@@ -694,7 +694,7 @@ public final class LibraryPage extends FrameLayout {
             sheet.addAction(i == current ? Icons.of("check") : 0, labels[i], subs[i], () -> {
                 Prefs.get().setSortMode(mode);
                 host.reloadLibrary();
-            });
+            }, true);
         }
         sheet.show();
     }
@@ -741,7 +741,7 @@ public final class LibraryPage extends FrameLayout {
         for (int i = 0; i < labels.length; i++) {
             final int style = i;
             sheet.addAction(i == cardStyle ? Icons.of("check") : 0, labels[i], subs[i],
-                    () -> applyCardStyle(style));
+                    () -> applyCardStyle(style), true);
         }
         sheet.show();
     }
@@ -786,7 +786,7 @@ public final class LibraryPage extends FrameLayout {
                     filterMode = 0;
                     rebuildFilterChips();
                     render(true);
-                });
+                }, true);
             }
             sheet.addAction(Icons.of("close"), "清除标签筛选", null, () -> {
                 tagFilter = "";

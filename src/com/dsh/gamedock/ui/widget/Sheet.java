@@ -127,8 +127,19 @@ public final class Sheet extends Dialog {
 
     /** 面板动作行：与设置页状态行共用 {@link ListRow}，尺寸与配色一致。 */
     public void addAction(int iconRes, String label, String subtitle, Runnable action) {
-        ListRow row = new ListRow(context, theme)
-                .icon(iconRes)
+        addAction(iconRes, label, subtitle, action, false);
+    }
+
+    /**
+     * @param alignIcon true 时即使本行没有图标也留出图标位，用于「只有选中项带勾」的选择列表，
+     *                  否则未选中项的文字会比选中项左移一截。
+     */
+    public void addAction(int iconRes, String label, String subtitle, Runnable action,
+                          boolean alignIcon) {
+        ListRow base = new ListRow(context, theme);
+        if (iconRes != 0) base.icon(iconRes);
+        else if (alignIcon) base.iconSlot();
+        ListRow row = base
                 .title(label)
                 .subtitle(subtitle)
                 .clickable(() -> {

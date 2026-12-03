@@ -740,7 +740,9 @@ public final class SettingsPage extends FrameLayout {
     private void buildCardPage(Context context) {
         LinearLayout section = section(null);
         LinearLayout block = Ui.column(context);
-        block.setPadding(0, Ui.dp(context, 12.0f), 0, Ui.dp(context, 12.0f));
+        // 与「动画」页一致：14dp 内缩，分段控件不贴着卡片边缘。
+        block.setPadding(Ui.dp(context, 14.0f), Ui.dp(context, 12.0f),
+                Ui.dp(context, 14.0f), Ui.dp(context, 12.0f));
         TextView heroLabel = Ui.text(context, "继续游玩卡片背景", 15.0f, this.theme.onSurface, 1);
         block.addView(heroLabel);
         SegmentedControl hero = new SegmentedControl(context, this.theme,
@@ -756,7 +758,8 @@ public final class SettingsPage extends FrameLayout {
         addDivider(section);
 
         LinearLayout block2 = Ui.column(context);
-        block2.setPadding(0, Ui.dp(context, 12.0f), 0, Ui.dp(context, 12.0f));
+        block2.setPadding(Ui.dp(context, 14.0f), Ui.dp(context, 12.0f),
+                Ui.dp(context, 14.0f), Ui.dp(context, 12.0f));
         TextView gridLabel = Ui.text(context, "全部游戏卡片背景", 15.0f, this.theme.onSurface, 1);
         block2.addView(gridLabel);
         SegmentedControl grid = new SegmentedControl(context, this.theme,
