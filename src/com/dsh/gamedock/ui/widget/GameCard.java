@@ -61,6 +61,7 @@ public final class GameCard extends FrameLayout {
     private int boundBgColor;
     private boolean bgApplied;
     private Bitmap boundIcon;
+    private boolean iconBound;
     private String boundChannel = "";
 
     public GameCard(Context context, Theme theme, Game game, boolean active,
@@ -348,10 +349,19 @@ public final class GameCard extends FrameLayout {
 
         // 图标没变就不重设：setImageBitmap 会新建 BitmapDrawable 并触发重绘。
         Bitmap bitmap = AppIcons.load(getContext(), game.pkg, iconSize);
-        if (bitmap != boundIcon) {
+        if (!iconBound || bitmap != boundIcon) {
+            iconBound = true;
             boundIcon = bitmap;
             if (bitmap != null) {
                 iconView.setImageBitmap(bitmap);
+                iconView.setVisibility(View.VISIBLE);
+                letterView.setVisibility(View.GONE);
+            } else if (game.isPc()) {
+                // PC 记录没有应用图标：用统一的 PC 图形，避免只剩一个问号。
+                iconView.setImageResource(com.dsh.gamedock.ui.Icons.of("apps"));
+                iconView.setColorFilter(theme.onSurfaceVariant);
+                iconView.setPadding(Ui.dp(getContext(), 12), Ui.dp(getContext(), 12),
+                        Ui.dp(getContext(), 12), Ui.dp(getContext(), 12));
                 iconView.setVisibility(View.VISIBLE);
                 letterView.setVisibility(View.GONE);
             } else {
@@ -449,7 +459,11 @@ public final class GameCard extends FrameLayout {
         long now = System.currentTimeMillis();
         String meta;
         int metaColor = theme.onSurfaceVariant;
-        if (active) {
+        if (game.isPc()) {
+            // PC 记录只有聚合时长，不参与「正在游玩 / 无法启动」这套手机语义。
+            meta = game.sourceDevice.isEmpty() ? "PC 记录" : game.sourceDevice + " 记录";
+            metaColor = theme.onSurfaceVariant;
+        } else if (active) {
             meta = "正在游玩";
             metaColor = theme.success;
         } else if (com.dsh.gamedock.data.Prefs.get().isNoTrack(game.pkg)) {

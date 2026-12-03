@@ -581,7 +581,8 @@ public final class DetailActivity extends Activity {
         chartHead.addView(Ui.text(this, "最近 7 天", 14f, theme.onSurface, Typeface.BOLD),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         long weekTotal = sum(detail.week);
-        chartHead.addView(Ui.text(this, weekTotal <= 0 ? "暂无游玩记录"
+        chartHead.addView(Ui.text(this, game.isPc() ? "聚合数据没有每日曲线"
+                        : weekTotal <= 0 ? "暂无游玩记录"
                         : "合计 " + TimeText.compact(weekTotal), 11f,
                 theme.onSurfaceVariant, Typeface.NORMAL));
         chartCard.addView(chartHead, new LinearLayout.LayoutParams(
@@ -604,7 +605,8 @@ public final class DetailActivity extends Activity {
         content.addView(sessions, slp);
         sessions.addView(Ui.text(this, "最近游玩", 14f, theme.onSurface, Typeface.BOLD));
         if (detail.recent.isEmpty()) {
-            TextView none = Ui.text(this, "还没有游玩记录", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
+            TextView none = Ui.text(this, game.isPc() ? "聚合数据没有逐局记录" : "还没有游玩记录",
+                    12f, theme.onSurfaceVariant, Typeface.NORMAL);
             LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             nlp.topMargin = Ui.dp(this, 10);
@@ -652,14 +654,23 @@ public final class DetailActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ilp.topMargin = Ui.dp(this, 12);
         content.addView(info, ilp);
-        info.addView(infoRow("包名", game.pkg));
-        info.addView(infoRow("渠道", (game.channelName.isEmpty() ? "未知渠道" : game.channelName)
-                + (game.channelSource.isEmpty() ? "" : " · " + game.channelSource)));
-        info.addView(infoRow("版本", game.versionName.isEmpty() ? "—" : game.versionName));
-        info.addView(infoRow("安装时间", game.installTime > 0 ? TimeText.fullDate(game.installTime) : "—"));
-        info.addView(infoRow("安装大小", TimeText.bytes(game.sizeBytes)));
-        if (detail.storageBytes >= 0) {
-            info.addView(infoRow("储存容量", TimeText.bytes(detail.storageBytes)));
+        if (game.isPc()) {
+            // PC 记录没有安装包：不显示包名/安装时间这些手机字段。
+            info.addView(infoRow("来源", game.sourceDevice.isEmpty() ? "Steam" : game.sourceDevice));
+            if (!game.externalId.isEmpty()) {
+                info.addView(infoRow("AppID", game.externalId));
+            }
+            info.addView(infoRow("统计口径", "聚合时长，只计入累计"));
+        } else {
+            info.addView(infoRow("包名", game.pkg));
+            info.addView(infoRow("渠道", (game.channelName.isEmpty() ? "未知渠道" : game.channelName)
+                    + (game.channelSource.isEmpty() ? "" : " · " + game.channelSource)));
+            info.addView(infoRow("版本", game.versionName.isEmpty() ? "—" : game.versionName));
+            info.addView(infoRow("安装时间", game.installTime > 0 ? TimeText.fullDate(game.installTime) : "—"));
+            info.addView(infoRow("安装大小", TimeText.bytes(game.sizeBytes)));
+            if (detail.storageBytes >= 0) {
+                info.addView(infoRow("储存容量", TimeText.bytes(detail.storageBytes)));
+            }
         }
         if (!game.tags.isEmpty()) info.addView(infoRow("标签", game.tags));
         if (!game.note.isEmpty()) info.addView(infoRow("备注", game.note));

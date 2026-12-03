@@ -21,10 +21,11 @@ import com.dsh.gamedock.ui.widget.Sheet;
 import java.util.List;
 
 /**
- * 「PC 数据」面板：Steam 库导入 + 手动添加一条 PC 记录 + 清除。
+ * 「PC 数据」面板：Steam 导入入口 + 手动添加 + 清除。
  *
- * <p>Steam 只有聚合总时长，导入后只进「累计」，不进每日趋势。凭据（SteamID64 / API Key）
- * 只存本机偏好，清除数据不会删凭据，但可以手动清空输入框。</p>
+ * <p>Steam 只有聚合总时长，导入后只进「累计」，不进每日趋势。
+ * 凭据（SteamID64 / API Key）放在单独的面板里，主面板不出现密码框——
+ * 平时增删 PC 记录不需要碰凭据。</p>
  */
 public final class SteamSheet {
 
@@ -36,70 +37,31 @@ public final class SteamSheet {
         LinearLayout content = sheet.content();
 
         TextView note = Ui.text(activity,
-                "Steam 导入会读取已购游戏与总时长（聚合值），只计入「累计」，不参与每日趋势。"
-                        + "API Key 只保存在本机。",
+                "PC 记录只保存「累计时长」。Steam 导入读的是已购游戏与总时长（聚合值），"
+                        + "不参与每日趋势；手动添加适合没有 Steam 或个别没入库的游戏。",
                 11.5f, theme.onSurfaceVariant, Typeface.NORMAL);
         note.setLineSpacing(Ui.dp(activity, 2), 1f);
         content.addView(note);
-
-        EditText steamId = field(activity, theme, "SteamID64", Prefs.get().steamId(),
-                InputType.TYPE_CLASS_NUMBER);
-        content.addView(steamId, lp(activity, 56));
-
-        EditText key = field(activity, theme, "Web API Key", Prefs.get().steamKey(),
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        content.addView(key, lp(activity, 56));
 
         TextView status = Ui.text(activity, "", 11.5f, theme.onSurfaceVariant, Typeface.NORMAL);
         status.setLineSpacing(Ui.dp(activity, 2), 1f);
         LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        statusLp.topMargin = Ui.dp(activity, 6);
+        statusLp.topMargin = Ui.dp(activity, 8);
         content.addView(status, statusLp);
 
-        M3Button importBtn = new M3Button(activity, theme, "从 Steam 导入", 0, M3Button.FILLED);
-        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+        M3Button steam = new M3Button(activity, theme, "从 Steam 导入…", 0, M3Button.TONAL);
+        LinearLayout.LayoutParams steamLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 48));
-        btnLp.topMargin = Ui.dp(activity, 10);
-        content.addView(importBtn, btnLp);
-
-        importBtn.setOnClickListener(v -> {
-            String id = steamId.getText().toString().trim();
-            String apiKey = key.getText().toString().trim();
-            Prefs.get().setSteamId(id);
-            Prefs.get().setSteamKey(apiKey);
-            importBtn.setEnabled(false);
-            status.setTextColor(theme.onSurfaceVariant);
-            status.setText("正在从 Steam 读取…");
-            new Thread(() -> {
-                String message;
-                int count = 0;
-                try {
-                    List<Game> games = SteamImport.fetch(id, apiKey);
-                    Db db = Db.get(activity);
-                    for (Game g : games) db.upsertExternalGame(g);
-                    count = games.size();
-                    message = count == 0 ? "Steam 库里没有游戏（检查资料是否公开）"
-                            : "已导入 " + count + " 款 Steam 游戏";
-                } catch (Throwable t) {
-                    message = "导入失败：" + (t.getMessage() == null ? "网络不可用" : t.getMessage());
-                }
-                final String text = message;
-                final int imported = count;
-                activity.runOnUiThread(() -> {
-                    importBtn.setEnabled(true);
-                    status.setText(text);
-                    status.setTextColor(imported > 0 ? theme.success : theme.error);
-                    if (imported > 0) host.reloadLibrary();
-                });
-            }, "steam-import").start();
-        });
+        steamLp.topMargin = Ui.dp(activity, 10);
+        content.addView(steam, steamLp);
+        steam.setOnClickListener(v -> showSteamLogin(activity, theme, host, status));
 
         // 手动添加：没有 Steam 或个别游戏没入库时兜底。
         TextView manualTitle = Ui.text(activity, "手动添加", 12f, theme.primary, Typeface.BOLD);
         LinearLayout.LayoutParams mtLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mtLp.topMargin = Ui.dp(activity, 18);
+        mtLp.topMargin = Ui.dp(activity, 20);
         mtLp.bottomMargin = Ui.dp(activity, 6);
         content.addView(manualTitle, mtLp);
 
@@ -109,7 +71,7 @@ public final class SteamSheet {
                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         content.addView(hours, lp(activity, 56));
 
-        M3Button addBtn = new M3Button(activity, theme, "添加这条记录", 0, M3Button.TONAL);
+        M3Button addBtn = new M3Button(activity, theme, "添加这条记录", 0, M3Button.FILLED);
         LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 48));
         addLp.topMargin = Ui.dp(activity, 10);
@@ -160,6 +122,76 @@ public final class SteamSheet {
             host.reloadLibrary();
         });
 
+        sheet.show();
+    }
+
+    /** 凭据面板：只有这里出现密码框；导入成功后关闭并回填状态。 */
+    private static void showSteamLogin(Activity activity, Theme theme, Host host, TextView status) {
+        Sheet sheet = new Sheet(activity, theme, "从 Steam 导入");
+        LinearLayout content = sheet.content();
+
+        TextView note = Ui.text(activity,
+                "在 Steam 网页（帮助 → Web API Key）申请只读 Key。凭据只存本机、不写日志、不导出。"
+                        + "个人资料里的「游戏详情」需要设为公开，否则读不到游戏列表。",
+                11.5f, theme.onSurfaceVariant, Typeface.NORMAL);
+        note.setLineSpacing(Ui.dp(activity, 2), 1f);
+        content.addView(note);
+
+        EditText steamId = field(activity, theme, "SteamID64", Prefs.get().steamId(),
+                InputType.TYPE_CLASS_NUMBER);
+        content.addView(steamId, lp(activity, 56));
+        EditText key = field(activity, theme, "Web API Key", Prefs.get().steamKey(),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        content.addView(key, lp(activity, 56));
+
+        TextView result = Ui.text(activity, "", 11.5f, theme.onSurfaceVariant, Typeface.NORMAL);
+        result.setLineSpacing(Ui.dp(activity, 2), 1f);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = Ui.dp(activity, 8);
+        content.addView(result, rlp);
+
+        M3Button importBtn = new M3Button(activity, theme, "开始导入", 0, M3Button.FILLED);
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 48));
+        btnLp.topMargin = Ui.dp(activity, 10);
+        content.addView(importBtn, btnLp);
+        importBtn.setOnClickListener(v -> {
+            String id = steamId.getText().toString().trim();
+            String apiKey = key.getText().toString().trim();
+            Prefs.get().setSteamId(id);
+            Prefs.get().setSteamKey(apiKey);
+            importBtn.setEnabled(false);
+            result.setTextColor(theme.onSurfaceVariant);
+            result.setText("正在从 Steam 读取…");
+            new Thread(() -> {
+                String message;
+                int count = 0;
+                try {
+                    List<Game> games = SteamImport.fetch(id, apiKey);
+                    Db db = Db.get(activity);
+                    for (Game g : games) db.upsertExternalGame(g);
+                    count = games.size();
+                    message = count == 0 ? "Steam 库里没有游戏（检查资料是否公开）"
+                            : "已导入 " + count + " 款 Steam 游戏";
+                } catch (Throwable t) {
+                    message = "导入失败：" + (t.getMessage() == null ? "网络不可用" : t.getMessage());
+                }
+                final String text = message;
+                final int imported = count;
+                activity.runOnUiThread(() -> {
+                    importBtn.setEnabled(true);
+                    result.setText(text);
+                    result.setTextColor(imported > 0 ? theme.success : theme.error);
+                    if (imported > 0) {
+                        status.setText(text);
+                        status.setTextColor(theme.success);
+                        host.reloadLibrary();
+                        sheet.dismiss();
+                    }
+                });
+            }, "steam-import").start();
+        });
         sheet.show();
     }
 

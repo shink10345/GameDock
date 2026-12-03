@@ -457,6 +457,8 @@ public final class LibraryRepository {
         GameDetail d = new GameDetail();
         d.game = game;
         d.totalMs = db.totalPlayed(pkg, now);
+        // PC 等外部来源只有聚合时长：并入详情页「总时长」，但不进趋势/最近游玩。
+        d.totalMs += Math.max(0L, game.externalMs);
         d.launches = db.launchCount(pkg);
         d.sessions = db.sessionCount(pkg);
         d.recent.addAll(db.recentSessions(pkg, 8));

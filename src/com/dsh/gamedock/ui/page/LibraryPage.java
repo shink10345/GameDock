@@ -1012,8 +1012,19 @@ public final class LibraryPage extends FrameLayout {
             subtitle.setText("正在扫描已安装应用…");
             return;
         }
-        String base = games.isEmpty() ? "自动识别手机游戏与渠道"
-                : "手机 · " + games.size() + " 款游戏";
+        int pc = 0;
+        for (Game g : games) {
+            if (g.isPc()) pc++;
+        }
+        int phone = games.size() - pc;
+        String base;
+        if (games.isEmpty()) {
+            base = "自动识别手机游戏与渠道";
+        } else if (pc == 0) {
+            base = "手机 · " + phone + " 款游戏";
+        } else {
+            base = "手机 " + phone + " · PC " + pc;
+        }
         if (Features.UPDATES && storeUpdateCount > 0) {
             base += " · " + storeUpdateCount + " 可更新";
         }
