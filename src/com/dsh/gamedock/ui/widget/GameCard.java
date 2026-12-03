@@ -133,22 +133,36 @@ public final class GameCard extends FrameLayout {
     }
 
     /**
-     * PC 列表行（参考「封面 + 大时长 + 进度条」的信息排布，用本应用自己的
-     * M3 颜色/圆角/字号重排，不照搬）：左侧圆角封面缩略图，右侧标题、时长、
-     * 上次游玩与「占总时长比例」细条。
+     * PC 列表行：封面（带来源角标）+ 标题 + 大号时长 + 上次游玩 + 占比细条。
+     * 信息层级：标题 > 时长 > 辅助信息，单位与次级文字降一号，避免整行一样重。
      */
     private void buildPcCard(Context context) {
         LinearLayout row = Ui.row(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(context, 12), Ui.dp(context, 10),
+                Ui.dp(context, 14), Ui.dp(context, 10));
         addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
+        FrameLayout thumb = new FrameLayout(context);
+        thumb.setBackground(Ui.rounded(context, theme.surfaceContainerLowest,
+                com.dsh.gamedock.ui.M3E.SHAPE_M));
+        thumb.setClipToOutline(true);
         artView = new ArtworkView(context, theme);
         artView.setScrim(false);
         artView.setBackground(Ui.rounded(context, theme.surfaceContainerLowest,
                 com.dsh.gamedock.ui.M3E.SHAPE_M));
         artView.setClipToOutline(true);
-        row.addView(artView, new LinearLayout.LayoutParams(
-                Ui.dp(context, 104), Ui.dp(context, 60)));
+        thumb.addView(artView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        chip = buildChip(context);
+        FrameLayout.LayoutParams chipLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.START | Gravity.BOTTOM);
+        chipLp.leftMargin = Ui.dp(context, 5);
+        chipLp.bottomMargin = Ui.dp(context, 5);
+        thumb.addView(chip, chipLp);
+        row.addView(thumb, new LinearLayout.LayoutParams(
+                Ui.dp(context, 108), Ui.dp(context, 62)));
 
         LinearLayout texts = Ui.column(context);
         LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(
@@ -157,11 +171,6 @@ public final class GameCard extends FrameLayout {
         row.addView(texts, textsLp);
 
         LinearLayout titleRow = titleRow(context, true);
-        chip = buildChip(context);
-        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        chipLp.leftMargin = Ui.dp(context, 6);
-        titleRow.addView(chip, chipLp);
         texts.addView(titleRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -169,10 +178,10 @@ public final class GameCard extends FrameLayout {
         hoursRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams hoursRowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hoursRowLp.topMargin = Ui.dp(context, 4);
+        hoursRowLp.topMargin = Ui.dp(context, 7);
         texts.addView(hoursRow, hoursRowLp);
 
-        hoursView = Ui.text(context, "", 18f, theme.onSurface, Typeface.BOLD);
+        hoursView = Ui.text(context, "", 13f, theme.onSurface, Typeface.BOLD);
         hoursRow.addView(hoursView);
         View spacer = new View(context);
         hoursRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
@@ -670,12 +679,24 @@ public final class GameCard extends FrameLayout {
         if (hoursView == null) return;
         long ms = Math.max(0L, game.externalMs);
         double hours = ms / 3_600_000.0;
-        if (ms >= 3_600_000L) {
-            hoursView.setText(String.format(java.util.Locale.US, "%.1f", hours) + " 小时");
-        } else if (ms > 0) {
-            hoursView.setText(Math.max(1, Math.round(ms / 60_000.0)) + " 分钟");
-        } else {
+        String number = ms >= 3_600_000L
+                ? String.format(java.util.Locale.US, "%.1f", hours)
+                : (ms > 0 ? String.valueOf(Math.max(1, Math.round(ms / 60_000.0))) : null);
+        if (number == null) {
             hoursView.setText("—");
+        } else {
+            String unit = ms >= 3_600_000L ? " 小时" : " 分钟";
+            android.text.SpannableString value = new android.text.SpannableString(number + unit);
+            int bigPx = (int) android.util.TypedValue.applyDimension(
+                    android.util.TypedValue.COMPLEX_UNIT_SP, 20,
+                    getResources().getDisplayMetrics());
+            value.setSpan(new android.text.style.AbsoluteSizeSpan(bigPx), 0, number.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            value.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, number.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            value.setSpan(new android.text.style.ForegroundColorSpan(theme.onSurfaceVariant),
+                    number.length(), value.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            hoursView.setText(value);
         }
         lastView.setText(game.lastPlayed > 0
                 ? "上次 " + TimeText.relative(game.lastPlayed, now) : "");

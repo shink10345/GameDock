@@ -946,7 +946,7 @@ public final class LibraryPage extends FrameLayout {
     }
 
     private GridLayout.LayoutParams cardParams() {
-        int margin = Ui.dp(getContext(), 5);
+        int margin = Ui.dp(getContext(), board == 1 ? 6 : 5);
         int width = getResources().getDisplayMetrics().widthPixels
                 - Ui.dp(getContext(), 32) - margin * 2 * columns();
         width /= columns();
@@ -954,7 +954,7 @@ public final class LibraryPage extends FrameLayout {
         lp.width = width;
         lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED);
-        lp.setMargins(margin, 0, margin, Ui.dp(getContext(), 10));
+        lp.setMargins(margin, 0, margin, Ui.dp(getContext(), board == 1 ? 8 : 10));
         return lp;
     }
 
