@@ -100,11 +100,16 @@ public final class HourBars extends View {
         // 底部留出 22dp 给刻度：基线之上留白，刻度文字不再压在虚线/柱子上。
         float labelH = dp2 * 11f;
         float bottom = h - labelH;
+        // 柱高必须按「基线以上可用高度」算：底部给刻度留了 labelH，顶部再留 dp4。
+        // 原来用整个 h 当比例尺，最高柱的顶会跑到视图外面被裁掉。
+        float plotTop = dp4;
+        float plotH = Math.max(1f, bottom - plotTop);
         for (int i = 0; i < 24; i++) {
-            float bh = (float) data[i] / max * (h - dp4);
+            float bh = (float) data[i] / max * plotH;
             bh = Math.max(bh, dp2);
+            float top = Math.max(plotTop, bottom - bh);
             float left = i * (bar + gap);
-            rect.set(left, bottom - bh, left + bar, bottom);
+            rect.set(left, top, left + bar, bottom);
             // 颜色对比：低频用容器色、高频渐到主色，最高柱用主色实心；
             // 全部取自当前主题 token，浅色/深色与莫奈取色都会自适应。
             float t = (float) data[i] / max;
