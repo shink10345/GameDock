@@ -166,7 +166,10 @@ public final class Sheet extends Dialog {
         super.show();
         Window window = getWindow();
         if (window != null) {
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            // 必须保持 MATCH_PARENT：写成 WRAP_CONTENT 会让窗口不随键盘缩小，
+            // 面板下半截（输入框/按钮）会被压在键盘下面。
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             window.getDecorView().requestApplyInsets();
         }
         setHostBlur(true);

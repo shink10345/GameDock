@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.widget.RemoteViews;
 
 import com.dsh.gamedock.R;
@@ -36,6 +37,19 @@ public final class GameDockWidget extends AppWidgetProvider {
 
     private static void render(Context context, AppWidgetManager manager, int id) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.game_widget);
+
+        // RemoteViews 用不了主题属性，按深浅色各给一套背景/文字色，免得深色卡片贴在浅色桌面上。
+        boolean dark = (context.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        views.setInt(R.id.widget_root, "setBackgroundResource",
+                dark ? R.drawable.widget_bg : R.drawable.widget_bg_light);
+        views.setImageViewResource(R.id.widget_icon,
+                dark ? R.drawable.ic_widget_gamepad_dark : R.drawable.ic_widget_gamepad_light);
+        views.setTextColor(R.id.widget_title, dark ? 0xFFCAC4D0 : 0xFF5A4A50);
+        views.setTextColor(R.id.widget_today, dark ? 0xFFE8B8B8 : 0xFF8A5A5A);
+        views.setTextColor(R.id.widget_game, dark ? 0xFFF6EEFF : 0xFF1C1B1F);
+        views.setTextColor(R.id.widget_hint, dark ? 0xFFCAC4D0 : 0xFF5A4A50);
+
         long today = Db.get(context).todayTotalMs();
         views.setTextViewText(R.id.widget_today,
                 today <= 0 ? "今日 —" : "今日 " + TimeText.compact(today));
