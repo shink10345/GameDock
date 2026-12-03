@@ -34,10 +34,16 @@ public final class SysProcSheet {
         Sheet sheet = new Sheet(activity, theme, "系统进程");
         LinearLayout content = sheet.content();
 
-        TextView note = Ui.text(activity,
-                "数据来自 LSPosed 模块 UsagePlus（真实使用时长）内置的进程桥：在系统框架里读取"
-                        + " /proc 与 AMS，不需要 root。模块未生效时，如果开了「root 增强」，"
-                        + "会走 ps 备用通道。",
+        boolean rootPath = false;
+        try {
+            rootPath = com.dsh.gamedock.data.Prefs.get().rootEnhance();
+        } catch (Throwable ignored) {
+        }
+        // 「root 增强」是隐藏功能，未开启时不能在这里点名，否则等于把它写在明面上。
+        String noteText = "数据来自 LSPosed 模块 UsagePlus（真实使用时长）内置的进程桥："
+                + "在系统框架里读取 /proc 与 AMS，不需要 root。"
+                + (rootPath ? "模块未生效时，会走 root 备用通道。" : "");
+        TextView note = Ui.text(activity, noteText,
                 11f, theme.onSurfaceVariant, Typeface.NORMAL);
         note.setLineSpacing(Ui.dp(activity, 2), 1f);
         note.setPadding(0, 0, 0, Ui.dp(activity, 10));

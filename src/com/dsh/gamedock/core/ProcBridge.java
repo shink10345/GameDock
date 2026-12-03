@@ -39,7 +39,9 @@ public final class ProcBridge {
     public static final int SOURCE_MODULE = 1;
     public static final int SOURCE_ROOT = 2;
 
+    /** 进程桥已并入 UsagePlus（1.3.0 起），标记与协议沿用旧值以便兼容。 */
     public static final String MODULE_PKG = "com.dsh.usageplus";
+    public static final int MODULE_MIN_VERSION_CODE = 4;
     public static final String MODULE_MARKER = "dsh:sysproc";
     /** 与模块 AmsHook.PROTOCOL 对应。 */
     public static final int MODULE_PROTOCOL = 1;
@@ -153,6 +155,24 @@ public final class ProcBridge {
         return PROC_GONE;
     }
 
+    /**
+     * 模块没给出标记时，补一句能落地的话：是没装、版本太老，还是装了没启用。
+     * 合并进 UsagePlus 之后，「未连接」有两种完全不同的原因，不能只报一种。
+     */
+    public static String moduleHint(Context context, String base) {
+        try {
+            android.content.pm.PackageInfo info = context.getPackageManager()
+                    .getPackageInfo(MODULE_PKG, 0);
+            if (info.getLongVersionCode() < MODULE_MIN_VERSION_CODE) {
+                return base + "：UsagePlus 版本过低（需 1.3.0+），当前 "
+                        + info.versionName;
+            }
+            return base + "：请在 LSPosed 里启用 UsagePlus 并勾选「系统框架」，重启系统框架后生效";
+        } catch (Throwable ignored) {
+            return base + "：未安装 UsagePlus（真实使用时长）";
+        }
+    }
+
     // ------------------------------------------------------------------
     // 通道 1：LSPosed 模块（公开 API，模块在系统侧提权）
     // ------------------------------------------------------------------
@@ -165,7 +185,7 @@ public final class ProcBridge {
         }
         List<RunningAppProcessInfo> raws = am.getRunningAppProcesses();
         if (raws == null || raws.isEmpty()) {
-            s.error = "模块未启用（系统只返回本进程）";
+            s.error = moduleHint(context, "模块未启用（系统只返回本进程）");
             return;
         }
         boolean online = false;
@@ -178,11 +198,11 @@ public final class ProcBridge {
             }
         }
         if (!online) {
-            s.error = "模块未启用（系统只返回本进程）";
+            s.error = moduleHint(context, "模块未启用（系统只返回本进程）");
             return;
         }
         if (protocol != MODULE_PROTOCOL) {
-            s.error = "模块协议不匹配（" + protocol + "），请升级模块";
+            s.error = "模块协议不匹配（" + protocol + "），请升级 UsagePlus";
             return;
         }
 
