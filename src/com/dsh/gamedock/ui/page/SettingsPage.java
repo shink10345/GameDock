@@ -491,8 +491,29 @@ public final class SettingsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addDivider(card);
         LinearLayout ignoreBlock = Ui.column(context);
-        ignoreBlock.setPadding(0, Ui.dp(context, 14.0f), 0, Ui.dp(context, 14.0f));
-        ignoreBlock.addView(Ui.text(context, "忽略过短记录", 15.0f, this.theme.onSurface, Typeface.BOLD));
+        // 与上面的「通知暂停时长」保持同样的左右内缩，分段控件才不会贴着卡片边缘。
+        ignoreBlock.setPadding(Ui.dp(context, 10), Ui.dp(context, 14),
+                Ui.dp(context, 10), Ui.dp(context, 14));
+
+        // 标题行：左边标题，右边当前生效阈值（选 10/20/30 秒时也有得看）。
+        LinearLayout ignoreHead = Ui.row(context);
+        ignoreHead.setGravity(Gravity.CENTER_VERTICAL);
+        ignoreHead.addView(Ui.text(context, "忽略过短记录", 15.0f,
+                        this.theme.onSurface, Typeface.BOLD),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView ignoreValue = Ui.text(context, ignoreLabel(Prefs.get().ignorePreset()),
+                13.0f, this.theme.primary, Typeface.BOLD);
+        ignoreHead.addView(ignoreValue, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        ignoreBlock.addView(ignoreHead);
+
+        TextView ignoreHint = Ui.text(context, "短于此时长的误触不计入记录",
+                12.0f, this.theme.onSurfaceVariant, Typeface.NORMAL);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintLp.topMargin = Ui.dp(context, 3.0f);
+        ignoreBlock.addView(ignoreHint, hintLp);
+
         SegmentedControl ignoreControl = new SegmentedControl(context, theme,
                 new String[]{"10 秒", "20 秒", "30 秒", "自定义"},
                 Prefs.get().ignorePreset(), index -> {
@@ -500,36 +521,62 @@ public final class SettingsPage extends FrameLayout {
                     host.reloadLibrary();
                 });
         LinearLayout.LayoutParams ignoreLp = new LinearLayout.LayoutParams(-1, Ui.dp(context, 44.0f));
-        ignoreLp.topMargin = Ui.dp(context, 8.0f);
+        ignoreLp.topMargin = Ui.dp(context, 10.0f);
         ignoreBlock.addView(ignoreControl, ignoreLp);
 
-        // 自定义秒数：仅当选择「自定义」时显示，1–120 秒
+        // 自定义秒数：仅当选择「自定义」时显示。滑杆两端标出范围，当前值只在上方标题行显示，
+        // 避免拖动时右侧数字宽度变化把滑杆挤来挤去。
         final LinearLayout customRow = Ui.row(context);
+        customRow.setGravity(Gravity.CENTER_VERTICAL);
         final ValueBar customBar = new ValueBar(context,
                 this.theme, 1f, 120f, 1f, Prefs.get().ignoreCustomSeconds());
-        final TextView customValue = Ui.text(context,
-                Prefs.get().ignoreCustomSeconds() + " 秒", 12.0f, this.theme.primary, 1);
         customBar.setOnValue(value -> {
             int v = Math.round(value);
             Prefs.get().setIgnoreCustomSeconds(v);
-            customValue.setText(v + " 秒");
+            ignoreValue.setText(v + " 秒");
         });
-        customRow.addView(customBar, new LinearLayout.LayoutParams(
-                0, Ui.dp(context, 34.0f), 1f));
-        LinearLayout.LayoutParams cvLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cvLp.leftMargin = Ui.dp(context, 10.0f);
-        customRow.addView(customValue, cvLp);
+        customRow.addView(Ui.text(context, "1 秒", 11.0f,
+                this.theme.onSurfaceVariant, Typeface.NORMAL));
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                0, Ui.dp(context, 34.0f), 1f);
+        barLp.leftMargin = Ui.dp(context, 10.0f);
+        barLp.rightMargin = Ui.dp(context, 10.0f);
+        customRow.addView(customBar, barLp);
+        customRow.addView(Ui.text(context, "120 秒", 11.0f,
+                this.theme.onSurfaceVariant, Typeface.NORMAL));
         LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        crLp.topMargin = Ui.dp(context, 8.0f);
+        crLp.topMargin = Ui.dp(context, 6.0f);
         customRow.setVisibility(Prefs.get().ignorePreset() == 3 ? View.VISIBLE : View.GONE);
         ignoreBlock.addView(customRow, crLp);
-        ignoreControl.setOnSelect(index -> customRow.setVisibility(
-                index == 3 ? View.VISIBLE : View.GONE));
+        ignoreControl.setOnSelect(index -> {
+            boolean show = index == 3;
+            ignoreValue.setText(ignoreLabel(index));
+            if (show) {
+                // 淡入 + 轻微上浮，避免卡片突然长高一块。
+                customRow.setAlpha(0f);
+                customRow.setTranslationY(Ui.dp(context, 6));
+                customRow.setVisibility(View.VISIBLE);
+                customRow.animate().alpha(1f).translationY(0f)
+                        .setDuration(Motion.duration(Motion.SHORT)).start();
+            } else {
+                customRow.animate().cancel();
+                customRow.setVisibility(View.GONE);
+            }
+        });
         card.addView(ignoreBlock, new LinearLayout.LayoutParams(-1, -2));
 
 }
+
+    /** 「忽略过短记录」标题右侧显示的当前阈值。 */
+    private static String ignoreLabel(int preset) {
+        switch (preset) {
+            case 0: return "10 秒";
+            case 1: return "20 秒";
+            case 3: return Prefs.get().ignoreCustomSeconds() + " 秒";
+            default: return "30 秒";
+        }
+    }
 
     /** 通知栏“暂停”的时长：15 / 30 / 60 / 120 分钟。 */
     private SegmentedControl pauseControl(Context context) {
