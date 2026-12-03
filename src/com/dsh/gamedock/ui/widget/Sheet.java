@@ -29,6 +29,7 @@ public final class Sheet extends Dialog {
     private final TextView titleView;
     private final MaxScrollView scroll;
     private final LinearLayout panel;
+    private FrameLayout root;
     private boolean closing;
 
     public Sheet(Context context, Theme theme, String title) {
@@ -36,7 +37,7 @@ public final class Sheet extends Dialog {
         this.context = context;
         this.theme = theme;
 
-        FrameLayout root = new FrameLayout(context);
+        root = new FrameLayout(context);
         root.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -98,20 +99,68 @@ public final class Sheet extends Dialog {
         applyInsets();
     }
 
+    /**
+     * 键盘处理：Dialog 窗口在部分 ROM 上不会随 IME 缩小（adjustResize 无效），
+     * 所以关掉系统自动 fit，自己读 IME inset 把面板抬上去并限制高度。
+     */
     private void applyInsets() {
         Window window = getWindow();
         if (window == null) return;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false);
+        }
         window.getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
-            int bottom;
+            int nav;
+            int ime = 0;
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                bottom = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom;
+                nav = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom;
+                ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
             } else {
-                bottom = insets.getSystemWindowInsetBottom();
+                nav = insets.getSystemWindowInsetBottom();
             }
-            panel.setPadding(panel.getPaddingLeft(), 0, panel.getPaddingRight(),
-                    Ui.dp(context, 12) + bottom);
+            applyKeyboardOffset(nav, ime);
             return insets;
         });
+    }
+
+    private void applyKeyboardOffset(int nav, int ime) {
+        int bottomPad = Ui.dp(context, 12) + (ime > 0 ? 0 : nav);
+        panel.setPadding(panel.getPaddingLeft(), 0, panel.getPaddingRight(), bottomPad);
+
+        FrameLayout.LayoutParams lp = null;
+        if (panel.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            lp = (FrameLayout.LayoutParams) panel.getLayoutParams();
+        }
+        if (lp == null) return;
+
+        if (ime > 0) {
+            // 抬到键盘上方，并把这个高度作为面板的上限，内容在面板内滚动。
+            int rootH = root.getHeight() > 0 ? root.getHeight()
+                    : getContext().getResources().getDisplayMetrics().heightPixels;
+            int avail = Math.max(Ui.dp(context, 160), rootH - ime);
+            if (lp.bottomMargin != ime || lp.height != avail) {
+                lp.bottomMargin = ime;
+                lp.height = avail;
+                panel.setLayoutParams(lp);
+                LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) scroll.getLayoutParams();
+                slp.height = 0;
+                slp.weight = 1f;
+                scroll.setLayoutParams(slp);
+            }
+            final View focused = root.findFocus();
+            if (focused != null) {
+                scroll.post(() -> focused.requestRectangleOnScreen(
+                        new android.graphics.Rect(0, 0, focused.getWidth(), focused.getHeight()), false));
+            }
+        } else if (lp.bottomMargin != 0 || lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+            lp.bottomMargin = 0;
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            panel.setLayoutParams(lp);
+            LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) scroll.getLayoutParams();
+            slp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            slp.weight = 0f;
+            scroll.setLayoutParams(slp);
+        }
     }
 
     public Sheet setTitle(String title) {
