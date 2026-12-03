@@ -2,6 +2,12 @@ package com.dsh.gamedock.ui.widget;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
@@ -64,6 +70,9 @@ public final class GameCard extends FrameLayout {
     private boolean iconBound;
     private String boundChannel = "";
 
+    /** PC 卡片：图标位换成 Steam 宽幅大图，向右渐隐进图标盒底色。 */
+    private ArtworkView artView;
+
     public GameCard(Context context, Theme theme, Game game, boolean active,
                     OnGame onClick, OnGame onLongClick) {
         this(context, theme, game, active, onClick, onLongClick, STYLE_STANDARD);
@@ -74,6 +83,7 @@ public final class GameCard extends FrameLayout {
         super(context);
         this.theme = theme;
         this.style = style;
+        this.game = game;
         this.onClick = onClick;
         this.onLongClick = onLongClick;
 
@@ -118,7 +128,7 @@ public final class GameCard extends FrameLayout {
 
         LinearLayout top = Ui.row(context);
         top.setGravity(Gravity.TOP);
-        top.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
+        top.addView(iconBox(context), new LinearLayout.LayoutParams(iconWidth(), iconSize));
         View spacer = new View(context);
         top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         chip = buildChip(context);
@@ -154,7 +164,7 @@ public final class GameCard extends FrameLayout {
         column.setGravity(Gravity.CENTER_HORIZONTAL);
         addView(column, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        column.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
+        column.addView(iconBox(context), new LinearLayout.LayoutParams(iconWidth(), iconSize));
 
         LinearLayout titleRow = titleRow(context, false);
         titleRow.setGravity(Gravity.CENTER);
@@ -191,7 +201,7 @@ public final class GameCard extends FrameLayout {
         row.setGravity(Gravity.CENTER_VERTICAL);
         addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        row.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
+        row.addView(iconBox(context), new LinearLayout.LayoutParams(iconWidth(), iconSize));
 
         LinearLayout texts = Ui.column(context);
         LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(
@@ -226,6 +236,13 @@ public final class GameCard extends FrameLayout {
                 style == STYLE_COMPACT ? 12 : (style == STYLE_WIDE ? 18 : 14)));
         box.setClipToOutline(true);
 
+        if (game != null && game.isPc()) {
+            artView = new ArtworkView(context, theme);
+            box.addView(artView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            return box;
+        }
+
         iconView = new ImageView(context);
         iconView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         box.addView(iconView, new FrameLayout.LayoutParams(iconSize, iconSize));
@@ -235,6 +252,11 @@ public final class GameCard extends FrameLayout {
         letterView.setGravity(Gravity.CENTER);
         box.addView(letterView, new FrameLayout.LayoutParams(iconSize, iconSize));
         return box;
+    }
+
+    /** 图标位宽度：PC 的大图是横图，给一倍高度做宽度；普通图标仍是正方形。 */
+    private int iconWidth() {
+        return game != null && game.isPc() ? iconSize * 2 : iconSize;
     }
 
     /** stretch=true 时标题占满剩余宽度；false 时按内容宽度，便于整组居中。 */
@@ -329,6 +351,79 @@ public final class GameCard extends FrameLayout {
         setBackground(Ui.rounded(getContext(), color, com.dsh.gamedock.ui.M3E.SHAPE_M));
     }
 
+    /** PC 图标位的宽幅大图：横向铺满、居中裁切，右侧渐隐到图标盒底色。 */
+    private static final class ArtworkView extends View {
+        private final Theme theme;
+        private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+        private final Paint fade = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private Bitmap bitmap;
+        private String appId;
+        private String pkg;
+        private boolean requested;
+
+        ArtworkView(Context context, Theme theme) {
+            super(context);
+            this.theme = theme;
+            int target = theme.surfaceContainerLowest;
+            fade.setShader(new LinearGradient(0, 0, 1, 0,
+                    new int[]{target & 0x00FFFFFF, target},
+                    new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+        }
+
+        void setSource(Game game) {
+            String id = com.dsh.gamedock.util.SteamCovers.appId(game);
+            if (id == null ? appId == null : id.equals(appId)) return;
+            appId = id;
+            pkg = game.pkg;
+            bitmap = null;
+            requested = false;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            if (bitmap == null) {
+                if (!requested && appId != null) {
+                    requested = true;
+                    String expected = pkg;
+                    com.dsh.gamedock.util.SteamCovers.loadHeader(getContext(), appId, 200, b -> {
+                        if (b == null || expected == null || !expected.equals(pkg)) return;
+                        bitmap = b;
+                        invalidate();
+                    });
+                }
+                // 图还没到：画一个淡淡的 PC 图形占位。
+                paint.setColor(Theme.alpha(theme.onSurfaceVariant, 0.18f));
+                float size = h * 0.46f;
+                android.graphics.RectF box = new RectF((w - size) / 2f, (h - size) / 2f,
+                        (w + size) / 2f, (h + size) / 2f);
+                canvas.drawRoundRect(box, size * 0.26f, size * 0.26f, paint);
+                return;
+            }
+            float bw = bitmap.getWidth();
+            float bh = bitmap.getHeight();
+            float scale = Math.max(w / bw, h / bh);
+            float sw = w / scale;
+            float sh = h / scale;
+            float sx = (bw - sw) / 2f;
+            float sy = (bh - sh) / 2f;
+            paint.setAlpha(255);
+            canvas.drawBitmap(bitmap,
+                    new Rect((int) sx, (int) sy, (int) (sx + sw), (int) (sy + sh)),
+                    new RectF(0, 0, w, h), paint);
+            // 右侧约 55% 开始渐隐，到最右边完全融进图标盒底色。
+            fade.setShader(new LinearGradient(w * 0.45f, 0, w, 0,
+                    new int[]{theme.surfaceContainerLowest & 0x00FFFFFF,
+                            theme.surfaceContainerLowest},
+                    new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, fade);
+        }
+    }
+
     public Game game() {
         return game;
     }
@@ -349,6 +444,11 @@ public final class GameCard extends FrameLayout {
 
         // 图标没变就不重设：setImageBitmap 会新建 BitmapDrawable 并触发重绘。
         // PC 记录没有应用图标：直接走占位分支，别让 PackageManager 为每个 pkg 抛一次名找不到。
+        if (game.isPc()) {
+            if (artView != null) artView.setSource(game);
+            if (iconView != null) iconView.setVisibility(View.GONE);
+            if (letterView != null) letterView.setVisibility(View.GONE);
+        }
         Bitmap bitmap = game.isPc() ? null : AppIcons.load(getContext(), game.pkg, iconSize);
         if (!iconBound || bitmap != boundIcon) {
             iconBound = true;
@@ -358,13 +458,7 @@ public final class GameCard extends FrameLayout {
                 iconView.setVisibility(View.VISIBLE);
                 letterView.setVisibility(View.GONE);
             } else if (game.isPc()) {
-                // PC 记录没有应用图标：用统一的 PC 图形，避免只剩一个问号。
-                iconView.setImageResource(com.dsh.gamedock.ui.Icons.of("apps"));
-                iconView.setColorFilter(theme.onSurfaceVariant);
-                iconView.setPadding(Ui.dp(getContext(), 12), Ui.dp(getContext(), 12),
-                        Ui.dp(getContext(), 12), Ui.dp(getContext(), 12));
-                iconView.setVisibility(View.VISIBLE);
-                letterView.setVisibility(View.GONE);
+                // PC 图标位由 ArtworkView 负责，这里不再放占位图。
             } else {
                 iconView.setImageDrawable(null);
                 iconView.setVisibility(View.GONE);
@@ -373,22 +467,6 @@ public final class GameCard extends FrameLayout {
             }
         }
 
-        // Steam 封面：先显示 PC 占位，取到后替换；回调里按 pkg 复核，避免卡片复用串图。
-        if (game.isPc()) {
-            String appId = com.dsh.gamedock.util.SteamCovers.appId(game);
-            if (appId != null) {
-                final String expected = game.pkg;
-                com.dsh.gamedock.util.SteamCovers.load(getContext(), appId, iconSize, bmp -> {
-                    if (bmp == null || game == null || !expected.equals(game.pkg)) return;
-                    iconView.clearColorFilter();
-                    iconView.setPadding(0, 0, 0, 0);
-                    iconView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    iconView.setImageBitmap(bmp);
-                    iconView.setVisibility(View.VISIBLE);
-                    letterView.setVisibility(View.GONE);
-                });
-            }
-        }
 
         // 渠道徽标只在渠道变化时重建 Spannable 与背景。
         String channel = game.channelName.isEmpty() ? "未知渠道" : game.channelName;

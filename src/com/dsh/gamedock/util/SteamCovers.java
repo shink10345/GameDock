@@ -21,11 +21,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Steam 封面：按 AppID 从 Steam 官方 CDN 取竖版封面（library_600x900），本地缓存。
+ * Steam 图片：按 AppID 从 Steam 官方 CDN 取图并缓存。
  *
- * <p>只在 PC 板块显示 Steam 记录时联网；拿不到就回落到统一 PC 图标。
- * 封面文件存在应用私有目录，删除 PC 记录或「清除 PC 数据」时一并清掉；
- * 找不到封面的 AppID 记一个 7 天有效期的空标记，避免每次滚动都重试。</p>
+ * <p>两种规格：卡片用的宽幅大图 {@code header.jpg}（2.14:1），详情用的竖版封面
+ * {@code library_600x900.jpg}。内存 6MB LRU + 私有目录 30MB 上限，404 记 7 天空标记；
+ * 删除 PC 记录或「清除 PC 数据」时清缓存。取不到就由调用方回落 PC 图标。</p>
  */
 public final class SteamCovers {
 
@@ -34,7 +34,7 @@ public final class SteamCovers {
     }
 
     private static final String DIR = "steam_covers";
-    private static final String URL = "https://cdn.cloudflare.steamstatic.com/steam/apps/%s/library_600x900.jpg";
+    private static final String CDN = "https://cdn.cloudflare.steamstatic.com/steam/apps/%s/";
     private static final long MAX_CACHE_BYTES = 30L * 1024 * 1024;
     private static final long MISSING_TTL_MS = 7L * 24 * 3600 * 1000;
     private static final int MAX_DOWNLOAD_BYTES = 3 * 1024 * 1024;
@@ -64,34 +64,45 @@ public final class SteamCovers {
         return game.externalId.matches("\\d{1,12}") ? game.externalId : null;
     }
 
-    /** 取封面：内存 → 磁盘 → 网络；回调在主线程，失败回调 null。 */
+    /** 卡片用宽幅大图（header.jpg）。 */
+    public static void loadHeader(Context context, String appId, int sizePx, Callback callback) {
+        load(context, appId, "header.jpg", "h", sizePx, callback);
+    }
+
+    /** 详情用竖版封面（library_600x900.jpg）。 */
     public static void load(Context context, String appId, int sizePx, Callback callback) {
+        load(context, appId, "library_600x900.jpg", "p", sizePx, callback);
+    }
+
+    private static void load(Context context, String appId, String asset, String prefix,
+                             int sizePx, Callback callback) {
         if (appId == null || appId.isEmpty() || callback == null) return;
         Context app = context.getApplicationContext();
-        String key = appId + "@" + sizePx;
+        String key = prefix + appId + "@" + sizePx;
         Bitmap cached = MEMORY.get(key);
         if (cached != null) {
             callback.onCover(cached);
             return;
         }
-        if (!IN_FLIGHT.add(appId)) return;
+        String jobKey = prefix + appId;
+        if (!IN_FLIGHT.add(jobKey)) return;
         POOL.execute(() -> {
             Bitmap bitmap = null;
             try {
-                File file = new File(dir(app), appId + ".jpg");
+                File file = new File(dir(app), prefix + appId + ".jpg");
                 if (file.exists() && file.length() > 0) {
                     bitmap = decode(file, sizePx);
                 } else {
-                    File missing = new File(dir(app), appId + ".none");
+                    File missing = new File(dir(app), prefix + appId + ".none");
                     boolean recentlyMissing = missing.exists()
                             && System.currentTimeMillis() - missing.lastModified() < MISSING_TTL_MS;
                     if (!recentlyMissing) {
-                        bitmap = download(app, appId, file, sizePx);
+                        bitmap = download(app, asset, appId, file, sizePx, prefix);
                     }
                 }
             } catch (Throwable ignored) {
             } finally {
-                IN_FLIGHT.remove(appId);
+                IN_FLIGHT.remove(jobKey);
             }
             Bitmap result = bitmap;
             MAIN.post(() -> {
@@ -101,15 +112,17 @@ public final class SteamCovers {
         });
     }
 
-    /** 删除一条记录时清掉它的封面与空标记。 */
+    /** 删除一条记录时清掉它的两种图片与空标记。 */
     public static void evict(Context context, String appId) {
         if (appId == null || appId.isEmpty()) return;
         Context app = context.getApplicationContext();
         for (String key : MEMORY.snapshot().keySet()) {
-            if (key.startsWith(appId + "@")) MEMORY.remove(key);
+            if (key.contains(appId + "@")) MEMORY.remove(key);
         }
-        new File(dir(app), appId + ".jpg").delete();
-        new File(dir(app), appId + ".none").delete();
+        for (String prefix : new String[]{"h", "p"}) {
+            new File(dir(app), prefix + appId + ".jpg").delete();
+            new File(dir(app), prefix + appId + ".none").delete();
+        }
     }
 
     /** 解析 "pc:steam:<id>"；手动记录什么都不做。 */
@@ -145,20 +158,33 @@ public final class SteamCovers {
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inSampleSize = sample;
         options.inPreferredConfig = Bitmap.Config.RGB_565;
-        return BitmapFactory.decodeFile(file.getPath(), options);
+        Bitmap bitmap = BitmapFactory.decodeFile(file.getPath(), options);
+        if (bitmap == null) return null;
+        int shortestNow = Math.min(bitmap.getWidth(), bitmap.getHeight());
+        // 卡片/详情实际显示尺寸远小于原图，解码后按短边缩一档，省内存也少一次绘制缩放。
+        if (sizePx > 0 && shortestNow > sizePx) {
+            float scale = sizePx / (float) shortestNow;
+            int w = Math.max(1, Math.round(bitmap.getWidth() * scale));
+            int h = Math.max(1, Math.round(bitmap.getHeight() * scale));
+            Bitmap scaled = Bitmap.createScaledBitmap(bitmap, w, h, true);
+            if (scaled != bitmap) bitmap.recycle();
+            bitmap = scaled;
+        }
+        return bitmap;
     }
 
-    private static Bitmap download(Context context, String appId, File target, int sizePx) {
+    private static Bitmap download(Context context, String asset, String appId, File target,
+                                   int sizePx, String prefix) {
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL(String.format(URL, appId)).openConnection();
+            conn = (HttpURLConnection) new URL(String.format(CDN, appId) + asset).openConnection();
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(9000);
             conn.setInstanceFollowRedirects(true);
             conn.setRequestProperty("User-Agent", "GameDock/1.0");
             int code = conn.getResponseCode();
             if (code != 200) {
-                if (code == 404) markMissing(context, appId);
+                if (code == 404) markMissing(context, appId, prefix);
                 return null;
             }
             long length = conn.getContentLengthLong();
@@ -191,9 +217,9 @@ public final class SteamCovers {
         }
     }
 
-    private static void markMissing(Context context, String appId) {
+    private static void markMissing(Context context, String appId, String prefix) {
         try {
-            File marker = new File(dir(context), appId + ".none");
+            File marker = new File(dir(context), prefix + appId + ".none");
             if (!marker.exists()) marker.createNewFile();
         } catch (Throwable ignored) {
         }
