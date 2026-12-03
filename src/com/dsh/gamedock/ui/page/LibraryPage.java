@@ -80,7 +80,6 @@ public final class LibraryPage extends FrameLayout {
     private ScrollView scroll;
     private LinearLayout content;
     private ImageView scanIcon;
-    private com.dsh.gamedock.ui.widget.ShapeLoader scanLoader;
 
     private final Map<String, GameCard> cards = new HashMap<>();
     private final Map<String, Long> totals = new HashMap<>();
@@ -128,7 +127,10 @@ public final class LibraryPage extends FrameLayout {
         View batchButton = Ui.iconButton(context, theme, Icons.of("apps"), 22,
                 theme.onSurfaceVariant, v -> BatchSheet.show((Activity) getContext(), theme, host));
         View scanButton = Ui.iconButton(context, theme, Icons.of("refresh"), 22,
-                theme.primary, v -> host.requestScan());
+                theme.primary, v -> {
+                    spinRefreshIcon();
+                    host.requestScan();
+                });
         scanIcon = (ImageView) ((ViewGroup) scanButton).getChildAt(0);
         titleRow.addView(searchButton);
         titleRow.addView(sortButton);
@@ -338,30 +340,26 @@ public final class LibraryPage extends FrameLayout {
     public void setScanning(boolean value) {
         scanning = value;
         updateSubtitle();
-        if (scanIcon == null) return;
-        if (value) {
-            scanIcon.setVisibility(INVISIBLE);
-            if (scanLoader == null && scanButtonParent() != null) {
-                scanLoader = new com.dsh.gamedock.ui.widget.ShapeLoader(getContext(), theme, 18);
-                ((ViewGroup) scanButtonParent()).addView(scanLoader,
-                        new FrameLayout.LayoutParams(Ui.dp(getContext(), 18),
-                                Ui.dp(getContext(), 18), Gravity.CENTER));
-            }
-            if (scanLoader != null) {
-                scanLoader.setVisibility(VISIBLE);
-                scanLoader.start();
-            }
-        } else {
-            if (scanLoader != null) {
-                scanLoader.stop();
-                scanLoader.setVisibility(GONE);
-            }
-            scanIcon.setVisibility(VISIBLE);
-        }
+        // 扫描中让刷新图标自己转：点击就转一整圈，扫描没结束就接着转。
+        // 结束时不再硬停，让当前这一圈转完再归零，避免转过一半被掰回去。
+        if (value) spinRefreshIcon();
     }
 
-    private View scanButtonParent() {
-        return scanIcon == null ? null : (View) scanIcon.getParent();
+    /** 刷新图标转一圈；仍在扫描就再转一圈，停止时自然停在 0°。 */
+    private void spinRefreshIcon() {
+        if (scanIcon == null) return;
+        scanIcon.animate().cancel();
+        scanIcon.setRotation(0f);
+        scanIcon.animate()
+                .rotation(360f)
+                .setDuration(Motion.duration(650))
+                .setInterpolator(Motion.STANDARD)
+                .withEndAction(() -> {
+                    if (scanIcon == null) return;
+                    scanIcon.setRotation(0f);
+                    if (scanning) spinRefreshIcon();
+                })
+                .start();
     }
 
     public boolean isSearchOpen() {
