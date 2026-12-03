@@ -143,6 +143,8 @@ bash tools/check.sh || true
 
 echo
 echo "已发布 $VER ($CUR_CODE)"
+echo "注意：脚本不推送源码与标签，记得手动推（否则远端 tag 会停在发布前的提交）："
+echo "  GIT_ASKPASS=... git push origin main && GIT_ASKPASS=... git push -f origin v$VER"
 echo "  APK : $COPY"
 echo "  SHA : $A"
 echo "  下一次迭代：bash tools/release.sh --note \"...\"   # 只加括号数字"
