@@ -9,3 +9,6 @@ DSH-GameDock
 # 测试导出/临时
 备份文件/
 *.log
+
+# 签名私钥，禁止入库
+gamedock.keystore
