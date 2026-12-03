@@ -1,0 +1,310 @@
+package com.dsh.gamedock.core;
+
+import android.app.ActivityManager;
+import android.app.ActivityManager.RunningAppProcessInfo;
+import android.content.Context;
+import android.os.Debug;
+
+import com.dsh.gamedock.data.Prefs;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 系统级运行进程桥。
+ *
+ * <p>两条通道，优先用第一条：</p>
+ * <ol>
+ *   <li><b>LSPosed 模块</b>（{@code com.dsh.sysproc.hook}，作用域「系统框架」）：模块在
+ *       ActivityManagerService 里把游戏坞的调用临时提升到系统身份，所以这里仍然只调用
+ *       公开的 {@link ActivityManager#getRunningAppProcesses()} 与
+ *       {@link ActivityManager#getProcessMemoryInfo(int[])}，不需要隐藏 API，也不需要
+ *       root。模块会在列表里放一个 {@code dsh:sysproc} 标记，用来确认在线。</li>
+ *   <li><b>root 备用</b>（隐藏功能「root 增强」开启时）：用 {@code su -c ps} 直读内核
+ *       进程表。没有模块、或者模块还没在 LSPosed 里启用时仍能看进程。</li>
+ * </ol>
+ *
+ * <p>本类所有方法都可能阻塞（binder / su），必须在后台线程调用。</p>
+ */
+public final class ProcBridge {
+
+    public static final int SOURCE_NONE = 0;
+    public static final int SOURCE_MODULE = 1;
+    public static final int SOURCE_ROOT = 2;
+
+    public static final String MODULE_PKG = "com.dsh.sysproc.hook";
+    public static final String MODULE_MARKER = "dsh:sysproc";
+    /** 与模块 AmsHook.PROTOCOL 对应。 */
+    public static final int MODULE_PROTOCOL = 1;
+
+    private ProcBridge() {
+    }
+
+    /** 一次快照。list 已按「系统在前、内存大的在前」排序。 */
+    public static final class Snapshot {
+        public int source = SOURCE_NONE;
+        public long at;
+        public long costMs;
+        public String error = "";
+        public final List<ProcInfo> list = new ArrayList<>();
+        public int systemCount;
+        public int appCount;
+
+        public boolean available() {
+            return source != SOURCE_NONE;
+        }
+
+        public String sourceLabel() {
+            switch (source) {
+                case SOURCE_MODULE: return "LSPosed · 系统框架";
+                case SOURCE_ROOT: return "root 备用通道";
+                default: return "未连接";
+            }
+        }
+    }
+
+    public static Snapshot load(Context context) {
+        long t0 = System.currentTimeMillis();
+        Snapshot s = new Snapshot();
+        try {
+            loadModule(context, s);
+        } catch (Throwable t) {
+            s.error = "模块通道失败：" + shortError(t);
+        }
+        boolean rootEnhance = false;
+        try {
+            rootEnhance = Prefs.get().rootEnhance();
+        } catch (Throwable ignored) {
+            // Prefs 还没初始化时只走模块通道。
+        }
+        if (!s.available() && rootEnhance) {
+            try {
+                loadRoot(context, s);
+            } catch (Throwable t) {
+                if (s.error.isEmpty()) s.error = "root 通道失败：" + shortError(t);
+            }
+        }
+        s.at = System.currentTimeMillis();
+        s.costMs = s.at - t0;
+        if (s.available()) {
+            sort(s.list);
+            s.systemCount = 0;
+            s.appCount = 0;
+            for (ProcInfo p : s.list) {
+                if (p.system()) s.systemCount++; else s.appCount++;
+            }
+            s.error = "";
+        }
+        return s;
+    }
+
+    // ------------------------------------------------------------------
+    // 通道 1：LSPosed 模块（公开 API，模块在系统侧提权）
+    // ------------------------------------------------------------------
+
+    private static void loadModule(Context context, Snapshot s) {
+        ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+        if (am == null) {
+            s.error = "系统没有 ActivityManager";
+            return;
+        }
+        List<RunningAppProcessInfo> raws = am.getRunningAppProcesses();
+        if (raws == null || raws.isEmpty()) {
+            s.error = "模块未启用（系统只返回本进程）";
+            return;
+        }
+        boolean online = false;
+        int protocol = -1;
+        for (RunningAppProcessInfo p : raws) {
+            if (p != null && MODULE_MARKER.equals(p.processName) && p.pid == 0) {
+                online = true;
+                protocol = p.lru;
+                break;
+            }
+        }
+        if (!online) {
+            s.error = "模块未启用（系统只返回本进程）";
+            return;
+        }
+        if (protocol != MODULE_PROTOCOL) {
+            s.error = "模块协议不匹配（" + protocol + "），请升级模块";
+            return;
+        }
+
+        Map<Integer, Integer> mem = new HashMap<>();
+        List<Integer> pids = new ArrayList<>();
+        for (RunningAppProcessInfo p : raws) {
+            if (p == null || p.pid <= 0 || MODULE_MARKER.equals(p.processName)) continue;
+            ProcInfo info = new ProcInfo();
+            info.pid = p.pid;
+            info.uid = p.uid;
+            info.name = clean(p.processName);
+            info.pkg = firstPackage(p.pkgList);
+            info.importance = p.importance;
+            s.list.add(info);
+            pids.add(p.pid);
+        }
+        if (s.list.isEmpty()) {
+            s.error = "模块返回空进程列表";
+            return;
+        }
+        // 每批 200 个 pid，避免 binder 事务过大。
+        for (int i = 0; i < pids.size(); i += 200) {
+            int end = Math.min(pids.size(), i + 200);
+            int[] batch = new int[end - i];
+            for (int k = i; k < end; k++) batch[k - i] = pids.get(k);
+            try {
+                Debug.MemoryInfo[] infos = am.getProcessMemoryInfo(batch);
+                if (infos == null) continue;
+                for (int k = 0; k < batch.length && k < infos.length; k++) {
+                    if (infos[k] == null) continue;
+                    int kb = infos[k].getTotalPss();
+                    if (kb > 0) mem.put(batch[k], kb);
+                }
+            } catch (Throwable ignored) {
+                // 个别 pid 已退出时系统可能整体报错，下一批继续。
+            }
+        }
+        for (ProcInfo p : s.list) {
+            Integer kb = mem.get(p.pid);
+            if (kb != null) p.memKb = kb;
+        }
+        s.source = SOURCE_MODULE;
+    }
+
+    // ------------------------------------------------------------------
+    // 通道 2：root 备用（ps 直读）
+    // ------------------------------------------------------------------
+
+    private static final Pattern PS_ROW = Pattern.compile(
+            "^\\s*(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\S+)\\s+(\\d+)\\s+(.+)$");
+
+    private static void loadRoot(Context context, Snapshot s) {
+        if (!RootBridge.cached() && !RootBridge.probe()) {
+            s.error = "未授权 root";
+            return;
+        }
+        String out = execPs();
+        if (out == null || out.trim().isEmpty()) {
+            s.error = "root 通道没有输出";
+            return;
+        }
+        Map<Integer, String[]> pkgCache = new HashMap<>();
+        String[] lines = out.split("\n");
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            if (i == 0 || line.trim().isEmpty()) continue;
+            Matcher m = PS_ROW.matcher(line);
+            if (!m.matches()) continue;
+            ProcInfo p = new ProcInfo();
+            try {
+                p.pid = Integer.parseInt(m.group(1));
+                p.ppid = Integer.parseInt(m.group(2));
+                p.uid = Integer.parseInt(m.group(3));
+                p.state = m.group(4);
+                p.memKb = Integer.parseInt(m.group(5));
+            } catch (Throwable t) {
+                continue;
+            }
+            String args = m.group(6).trim();
+            if (args.isEmpty() || args.charAt(0) == '[') continue; // 内核线程
+            if (args.startsWith("ps -A") || args.contains("PID,PPID,UID")) continue;
+            p.name = clean(args);
+            String[] pkgs = packagesForUid(context, p.uid, pkgCache);
+            p.pkg = pickPackage(p.name, pkgs);
+            s.list.add(p);
+        }
+        if (s.list.isEmpty()) {
+            s.error = "root 通道解析为空";
+            return;
+        }
+        s.source = SOURCE_ROOT;
+    }
+
+    private static String execPs() {
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{
+                    "su", "-c", "ps -A -o PID,PPID,UID,STAT,RSS,ARGS -w"});
+            StringBuilder sb = new StringBuilder(64 * 1024);
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    sb.append(line).append('\n');
+                    if (sb.length() > 1024 * 1024) break;
+                }
+            }
+            p.waitFor();
+            return sb.toString();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static String[] packagesForUid(Context context, int uid, Map<Integer, String[]> cache) {
+        if (uid < 0) return null;
+        if (cache.containsKey(uid)) return cache.get(uid);
+        String[] pkgs = null;
+        try {
+            pkgs = context.getPackageManager().getPackagesForUid(uid);
+        } catch (Throwable ignored) {
+        }
+        cache.put(uid, pkgs);
+        return pkgs;
+    }
+
+    /**
+     * uid 常对应多个包（uid 1000 下挂了几十个系统包），不能盲取第一个；
+     * 先按进程名匹配包名，匹配不到且只有一个包时才用它。
+     */
+    private static String pickPackage(String procName, String[] pkgs) {
+        if (pkgs == null || pkgs.length == 0 || procName == null) return "";
+        String base = procName;
+        int slash = base.lastIndexOf('/');
+        if (slash >= 0) base = base.substring(slash + 1);
+        int colon = base.indexOf(':');
+        if (colon > 0) base = base.substring(0, colon);
+        for (String p : pkgs) {
+            if (p != null && p.equals(base)) return p;
+        }
+        for (String p : pkgs) {
+            if (p != null && base.startsWith(p + ":")) return p;
+        }
+        return pkgs.length == 1 && pkgs[0] != null ? pkgs[0] : "";
+    }
+
+    // ------------------------------------------------------------------
+
+    private static void sort(List<ProcInfo> list) {
+        Collections.sort(list, (a, b) -> {
+            if (a.system() != b.system()) return a.system() ? -1 : 1;
+            if (a.memKb != b.memKb) return b.memKb - a.memKb;
+            return a.pid - b.pid;
+        });
+    }
+
+    private static String firstPackage(String[] pkgs) {
+        return pkgs != null && pkgs.length > 0 && pkgs[0] != null ? pkgs[0] : "";
+    }
+
+    private static String clean(String s) {
+        if (s == null) return "";
+        s = s.trim();
+        return s.length() > 120 ? s.substring(0, 120) + "…" : s;
+    }
+
+    private static String shortError(Throwable t) {
+        String m = t.getClass().getSimpleName();
+        if (t.getMessage() != null && !t.getMessage().isEmpty()) {
+            String msg = t.getMessage();
+            m += ": " + (msg.length() > 90 ? msg.substring(0, 90) : msg);
+        }
+        return m;
+    }
+}

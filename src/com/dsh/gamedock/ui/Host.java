@@ -36,6 +36,9 @@ public interface Host {
 
     void openDiagnostics();
 
+    /** 打开「系统进程」面板（LSPosed 模块 / root 备用通道）。 */
+    void openSysProc();
+
     void syncHistory();
 
     void checkUpdates();

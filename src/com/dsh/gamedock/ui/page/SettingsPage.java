@@ -1057,6 +1057,9 @@ public final class SettingsPage extends FrameLayout {
         addDivider(card);
         statusRow(card, Icons.of("bug"), "识别诊断", null, "", true, host::openDiagnostics);
         addDivider(card);
+        statusRow(card, Icons.of("grid"), "系统进程",
+                "LSPosed 模块读取系统级运行进程", "", true, host::openSysProc);
+        addDivider(card);
         statusRow(card, Icons.of("hide"), "已隐藏的游戏", null, "", true, host::openHiddenGames);
         addDivider(card);
         RowRef clear = statusRow(card, Icons.of("delete"), "清除统计数据", null,
