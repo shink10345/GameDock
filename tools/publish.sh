@@ -6,6 +6,7 @@
 #   bash tools/publish.sh 1.0.0   --reviewed --major  # 颠覆性更新：主版本 +1，其余归 0
 #
 # 版本级别由用户拍板，默认（不带开关）按修改号 +1。
+# 加 --preview 时 GitHub Release 会标成 Pre-release（用户明确要求预览版时才用）。
 #
 # 前提（缺一不可，见 docs/记忆.md §2.5）：
 #   1. 代码二次审查：tools/check.sh 全绿 + 人工通读本次 diff
@@ -20,12 +21,14 @@ VER=""
 REVIEWED=0
 DRY=0
 BUMP="patch"
+PREVIEW=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --reviewed) REVIEWED=1; shift ;;
     --dry-run) DRY=1; shift ;;
     --minor) BUMP="minor"; shift ;;
     --major) BUMP="major"; shift ;;
+    --preview) PREVIEW=1; shift ;;
     -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     -*) echo "未知选项: $1" >&2; exit 2 ;;
     *) VER="$1"; shift ;;
@@ -79,7 +82,11 @@ fi
 
 # 要发布的版本必须有 Changelog 条目（迭代时已累积到当前版本名下）
 if [ "$DRY" = 1 ]; then
-  echo "[dry] 将把版本名 $CUR_NAME -> $VER（级别 $BUMP，versionCode 保持 $CUR_CODE）、构建并上传"
+  if [ "$PREVIEW" = 1 ]; then
+    echo "[dry] 将把版本名 $CUR_NAME -> $VER（级别 $BUMP，预览版，versionCode 保持 $CUR_CODE）、构建并上传"
+  else
+    echo "[dry] 将把版本名 $CUR_NAME -> $VER（级别 $BUMP，versionCode 保持 $CUR_CODE）、构建并上传"
+  fi
   echo "[dry] 待发布说明："
   sed -n 's/^- /  · /p' docs/待发布说明.md 2>/dev/null || echo "  （空）"
   exit 0
@@ -134,10 +141,13 @@ git add -A
 git commit -q -m "release: $VER ($CUR_CODE)"
 git tag -f "v$VER" >/dev/null
 
-python3 /sdcard/Download/DSH/releases/upload_releases.py \
-  --repo shink10345/GameDock \
-  --token "$(cat "$ROOT/DSH-GameDock")" \
-  --start "$VER"
+UPLOAD_ARGS=(--repo shink10345/GameDock
+  --token "$(cat "$ROOT/DSH-GameDock")"
+  --start "$VER")
+if [ "$PREVIEW" = 1 ]; then
+  UPLOAD_ARGS+=(--prerelease)
+fi
+python3 /sdcard/Download/DSH/releases/upload_releases.py "${UPLOAD_ARGS[@]}"
 
 bash tools/check.sh || true
 
