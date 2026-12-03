@@ -1036,6 +1036,7 @@ public final class LibraryPage extends FrameLayout {
                             "只删除本机的这条 PC 聚合记录，不会影响 Steam 或其它设备。",
                             "取消", "删除", theme.error, () -> {
                         host.repo().deletePcGame(game.pkg);
+                        com.dsh.gamedock.util.SteamCovers.evictByPkg(getContext(), game.pkg);
                         host.snack("已删除 PC 记录");
                         host.reloadLibrary();
                     }).show());

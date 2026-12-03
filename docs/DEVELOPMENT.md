@@ -168,6 +168,8 @@
 - 数据链路：`markMissing` 只处理 Android 平台，重新扫描不会把 PC 记录标为已卸载；
   更新检查、桌面快捷方式、小组件「最近游戏」全部跳过 PC。
 - 备份 schema 6 带平台字段，旧备份缺字段按 Android 处理；PC 数据面板支持清除手动记录与全部 PC 数据。
+- 封面：`util/SteamCovers` 按 AppID 取 `library_600x900.jpg`（Steam 官方 CDN），
+  内存 6MB LRU + 私有目录 30MB 上限缓存；404 记 7 天空标记；卡片/详情共用，离线回落 PC 图标。
 
 ### 系统进程（LSPosed 模块 / root 备用）
 

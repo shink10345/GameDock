@@ -373,6 +373,23 @@ public final class GameCard extends FrameLayout {
             }
         }
 
+        // Steam 封面：先显示 PC 占位，取到后替换；回调里按 pkg 复核，避免卡片复用串图。
+        if (game.isPc()) {
+            String appId = com.dsh.gamedock.util.SteamCovers.appId(game);
+            if (appId != null) {
+                final String expected = game.pkg;
+                com.dsh.gamedock.util.SteamCovers.load(getContext(), appId, iconSize, bmp -> {
+                    if (bmp == null || game == null || !expected.equals(game.pkg)) return;
+                    iconView.clearColorFilter();
+                    iconView.setPadding(0, 0, 0, 0);
+                    iconView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    iconView.setImageBitmap(bmp);
+                    iconView.setVisibility(View.VISIBLE);
+                    letterView.setVisibility(View.GONE);
+                });
+            }
+        }
+
         // 渠道徽标只在渠道变化时重建 Spannable 与背景。
         String channel = game.channelName.isEmpty() ? "未知渠道" : game.channelName;
         if (!channel.equals(boundChannel)) {

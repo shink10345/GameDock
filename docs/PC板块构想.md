@@ -61,6 +61,11 @@ A 和 C 不冲突：A 负责「全库一次导入」，C 负责「以后每天�
   cookie 取 SteamID64；**读库仍需 Web API Key**，登录只免去手动查 ID。
 - 不接触密码；拿到 ID 后清空 WebView cookie。账号密码直连客户端协议不做（2FA/凭据风险）。
 
+### P1.6 · Steam 封面（0.46.x）
+
+- 按 AppID 从 Steam 官方 CDN 取竖版封面，本地缓存（内存 6MB + 磁盘 30MB），
+  取不到回落统一 PC 图标；删除记录时清缓存。
+
 ### P2 · PC 助手（0.47.0 或视范围定 1.0.0）
 
 - Windows 托盘程序（独立仓库/独立目录 `DSH/gametrace-pc`，Go 或 C# 均可，不放进手机 APK）；

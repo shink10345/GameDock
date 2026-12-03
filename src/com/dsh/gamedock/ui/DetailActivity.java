@@ -323,6 +323,17 @@ public final class DetailActivity extends Activity {
             int pad = Ui.dp(this, 22);
             pc.setPadding(pad, pad, pad, pad);
             iconBox.addView(pc, new FrameLayout.LayoutParams(iconSize, iconSize));
+            String appId = com.dsh.gamedock.util.SteamCovers.appId(game);
+            if (appId != null) {
+                com.dsh.gamedock.util.SteamCovers.load(this, appId, iconSize, bmp -> {
+                    if (bmp == null || isFinishing()) return;
+                    android.widget.ImageView cover = new android.widget.ImageView(this);
+                    cover.setImageBitmap(bmp);
+                    cover.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                    iconBox.removeAllViews();
+                    iconBox.addView(cover, new FrameLayout.LayoutParams(iconSize, iconSize));
+                });
+            }
         } else {
             TextView letter = Ui.text(this, game.title.isEmpty() ? "?" : game.title.substring(0, 1),
                     32f, theme.onSurfaceVariant, Typeface.BOLD);
@@ -712,6 +723,7 @@ public final class DetailActivity extends Activity {
                     "只删除本机的这条 PC 聚合记录，不会影响 Steam 或其它设备。",
                     "取消", "删除", theme.error, () -> {
                 LibraryRepository.get(this).deletePcGame(game.pkg);
+                com.dsh.gamedock.util.SteamCovers.evictByPkg(this, game.pkg);
                 finish();
             }).show();
         });

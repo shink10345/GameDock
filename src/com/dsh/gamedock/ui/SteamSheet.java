@@ -168,6 +168,7 @@ public final class SteamSheet {
         content.addView(clear, clearLp);
         clear.setOnClickListener(v -> {
             int removed = Db.get(activity).deletePlatform(Game.PLATFORM_PC);
+            com.dsh.gamedock.util.SteamCovers.clear(activity);
             status.setText("已清除 " + removed + " 条 PC 记录");
             status.setTextColor(theme.onSurfaceVariant);
             host.reloadLibrary();
