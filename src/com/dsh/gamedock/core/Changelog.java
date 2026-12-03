@@ -24,6 +24,8 @@ public final class Changelog {
     /** 新版本在最前。 */
     public static List<Entry> all() {
         List<Entry> list = new ArrayList<>();
+        list.add(new Entry("0.45.22", "2026-12-03",
+                "键盘弹出后，面板不再顶到状态栏，也不再被强行拉满：高度按内容收缩，超出才在面板内滚动，并加了短过渡。"));
         list.add(new Entry("0.45.21", "2026-12-03",
                 "键盘遮挡换方案：不再依赖窗口跟随键盘缩放，而是直接读取键盘占用的高度，把面板整体抬到键盘上方并限制面板高度，内容在面板内滚动。"));
         list.add(new Entry("0.45.20", "2026-12-03",
