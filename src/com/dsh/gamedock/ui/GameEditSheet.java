@@ -118,6 +118,9 @@ public final class GameEditSheet {
         input.setSingleLine(!multiline);
         input.setInputType(InputType.TYPE_CLASS_TEXT
                 | (multiline ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0));
+        // 多行框给两行起步高度，否则空内容时和单行框一样高，用户看不出能换行。
+        input.setMinLines(multiline ? 2 : 1);
+        input.setGravity(multiline ? (Gravity.TOP | Gravity.START) : Gravity.CENTER_VERTICAL);
         input.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 11),
                 Ui.dp(activity, 14), Ui.dp(activity, 11));
         return input;

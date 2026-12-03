@@ -20,11 +20,14 @@ import com.dsh.gamedock.ui.theme.Theme;
 import com.dsh.gamedock.ui.widget.ListRow;
 import com.dsh.gamedock.ui.widget.Sheet;
 import com.dsh.gamedock.util.AppIcons;
+import com.dsh.gamedock.util.Pinyin;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -54,7 +57,7 @@ public final class AddGamesSheet {
 
         EditText input = new EditText(activity);
         input.setBackground(null);
-        input.setHint("搜索应用名称或包名");
+        input.setHint("搜索应用、包名或拼音");
         input.setHintTextColor(theme.onSurfaceVariant);
         input.setTextColor(theme.onSurface);
         input.setTextSize(14f);
@@ -75,7 +78,9 @@ public final class AddGamesSheet {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ExecutorService io = Executors.newSingleThreadExecutor();
+        @SuppressWarnings("unchecked")
         final List<GameScanner.AppEntry>[] holder = new List[]{new ArrayList<>()};
+        final Map<String, String[]>[] pinyinHolder = new Map[]{new HashMap<String, String[]>()};
         io.execute(() -> {
             List<GameScanner.AppEntry> apps = new GameScanner(activity).listLaunchableApps();
             Set<String> existing = new HashSet<>();
@@ -85,10 +90,16 @@ public final class AddGamesSheet {
                 if (!existing.contains(entry.pkg)) filtered.add(entry);
             }
             holder[0] = filtered;
+            // 拼音转写走 ICU，别放在按键回调里跑：先把索引算好。
+            final Map<String, String[]> pinyin = new HashMap<>();
+            for (GameScanner.AppEntry entry : filtered) {
+                pinyin.put(entry.pkg, Pinyin.index(entry.label));
+            }
+            pinyinHolder[0] = pinyin;
             activity.runOnUiThread(() -> {
                 hint.setText(filtered.isEmpty() ? "所有可启动应用都已收录" : "");
                 hint.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
-                render(activity, theme, host, sheet, list, filtered, "");
+                render(activity, theme, host, sheet, list, filtered, "", pinyin);
             });
             io.shutdown();
         });
@@ -101,7 +112,7 @@ public final class AddGamesSheet {
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
                 render(activity, theme, host, sheet, list, holder[0],
-                        s == null ? "" : s.toString().trim());
+                        s == null ? "" : s.toString().trim(), pinyinHolder[0]);
             }
 
             @Override
@@ -113,13 +124,14 @@ public final class AddGamesSheet {
     }
 
     private static void render(Activity activity, Theme theme, Host host, Sheet sheet,
-                               LinearLayout list, List<GameScanner.AppEntry> apps, String query) {
+                               LinearLayout list, List<GameScanner.AppEntry> apps, String query,
+                               Map<String, String[]> pinyin) {
         list.removeAllViews();
         String q = query.toLowerCase(Locale.ROOT);
         int shown = 0;
         for (GameScanner.AppEntry entry : apps) {
-            if (!q.isEmpty() && !entry.label.toLowerCase(Locale.ROOT).contains(q)
-                    && !entry.pkg.toLowerCase(Locale.ROOT).contains(q)) {
+            // 与游戏库搜索一致：支持拼音首字母/全拼，不只按字面匹配。
+            if (!q.isEmpty() && !matchesQuery(entry, q, pinyin)) {
                 continue;
             }
             if (shown >= 60) break;
@@ -140,6 +152,16 @@ public final class AddGamesSheet {
             more.setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 10));
             list.addView(more);
         }
+    }
+
+    /** 名称/包名/拼音命中。拼音索引已预计算，这里只做字符串包含。 */
+    private static boolean matchesQuery(GameScanner.AppEntry entry, String q,
+                                        Map<String, String[]> pinyin) {
+        if (entry.label.toLowerCase(Locale.ROOT).contains(q)) return true;
+        if (entry.pkg.toLowerCase(Locale.ROOT).contains(q)) return true;
+        String[] index = pinyin == null ? null : pinyin.get(entry.pkg);
+        if (index == null) return false;
+        return index[0].contains(q) || index[1].contains(q);
     }
 
     private static View row(Activity activity, Theme theme, Host host, Sheet sheet,
