@@ -164,7 +164,7 @@ gamedock/
   - MINOR：一批用户可见的功能/交互改版（如 0.10 的头版、滑动、扩散）。
   - PATCH：同一批功能内的修复、微调、补充（0.10.1–0.10.8）。
 - versionCode：每次发布 `+1`，只增不减，与版本名同步递增，不跳号（当前 41）。
-- 发布清单：`build.sh` 的 `VERSION_CODE`/`VERSION_NAME`、`core/Changelog.java` 追加一条、`docs/DEVELOPMENT.md` 版本与 SHA-256、本文件版本/安装时间、APK 副本 `游戏坞-GameDock-<ver>.apk`，最后校验 hash 一致。
+- 发布清单：现在由脚本完成，不手改——`tools/release.sh`（迭代，括号+1）与 `tools/publish.sh <版本> --reviewed`（发布，版本名+1）。脚本会同步 `DEVELOPMENT.md` 版本与 SHA-256、本文件版本/安装时间、APK 副本 `游迹-GameTrace-<ver>.apk`，并校验 hash 一致。
 - 更新历史 UI：按 MINOR 分组（`v0.10 系列`…），当前组默认展开，历史组默认收起，点击组标题切换。
 
 ## 6.1.1 自动备份与报告（0.11.0）
