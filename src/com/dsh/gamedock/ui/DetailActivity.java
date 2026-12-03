@@ -91,9 +91,15 @@ public final class DetailActivity extends Activity {
                 }
             }
             backdropView = glass;
-            // 磨砂底挂在外层容器上：手势缩放时它保持不动，缩小的页面四周始终是磨砂，
-            // 不会露出背后清晰的游戏库。入场时从 0.55 淡到 1，避免"一下糊上去"。
-            glass.setAlpha(0.55f);
+            // 磨砂底挂在外层容器上：手势缩放时它保持不动，缩小的页面四周始终是磨砂。
+            // 关键：窗口底色也换成这张快照，否则第一帧会先露出背后清晰的游戏库再糊上去，
+            // 看起来就是"闪一下"。磨砂层本身不再做 0.55→1 的淡入（那会透出清晰背景形成重影）。
+            glass.setAlpha(1f);
+            try {
+                getWindow().setBackgroundDrawable(
+                        new android.graphics.drawable.BitmapDrawable(getResources(), backdrop));
+            } catch (Throwable ignored) {
+            }
             glass.setScaleX(1.04f);
             glass.setScaleY(1.04f);
             windowRoot.addView(glass, new android.widget.FrameLayout.LayoutParams(
@@ -524,7 +530,8 @@ public final class DetailActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         statsRowLp.topMargin = Ui.dp(this, 12);
         statsCard.addView(stats, statsRowLp);
-        stats.addView(statCol("启动次数", detail.launches + " 次"), weight());
+        // 与总时长、平均单次保持一致：没有数据就显示「—」，不要一项 0 次、两项 —。
+        stats.addView(statCol("启动次数", detail.launches <= 0 ? "—" : detail.launches + " 次"), weight());
         stats.addView(verticalDivider(), dividerLp());
         stats.addView(statCol("平均单次",
                 detail.averageMs() <= 0 ? "—" : TimeText.precise(detail.averageMs())), weight());

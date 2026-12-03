@@ -97,7 +97,9 @@ public final class MainActivity extends Activity implements Host {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         // 更新后从后台恢复：旧进程已死，直接重建任务，避免"点图标进不去"。
-        restartAfterUpdate(savedInstanceState);
+        // 更新后重启：已经 finish() 并起了新实例，当前这次 onCreate 必须立刻收手，
+        // 否则会在正在销毁的 Activity 上继续建场景/装回调（从后台点图标偶发崩溃的源头之一）。
+        if (restartAfterUpdate(savedInstanceState)) return;
         installBackHandler();
         theme = Theme.get(this);
         getWindow().setBackgroundDrawable(
@@ -295,8 +297,8 @@ public final class MainActivity extends Activity implements Host {
         }
         checkStartupUpdate();
         internalNavigation = false;
-        libraryPage.setUsageGranted(UsageAccess.has(this));
-        if (current == 2) settingsPage.refreshState();
+        if (libraryPage != null) libraryPage.setUsageGranted(UsageAccess.has(this));
+        if (current == 2 && settingsPage != null) settingsPage.refreshState();
         if (UsageAccess.has(this) && Prefs.get().autoTrack()) {
             GameWatchService.start(this);
         }
@@ -778,19 +780,22 @@ public final class MainActivity extends Activity implements Host {
     private boolean isResumed;
 
     /** 版本号变化且带着旧状态恢复时，清掉任务栈重开一次。 */
-    private void restartAfterUpdate(Bundle savedInstanceState) {
+    /** @return true 表示已经安排重启，调用方应立即 return。 */
+    private boolean restartAfterUpdate(Bundle savedInstanceState) {
         try {
             long current = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
             long last = com.dsh.gamedock.data.Prefs.get().lastVersionCode();
             com.dsh.gamedock.data.Prefs.get().setLastVersionCode(current);
-            if (savedInstanceState == null) return;
-            if (last < 0 || last == current) return;
+            if (savedInstanceState == null) return false;
+            if (last < 0 || last == current) return false;
             android.content.Intent intent = new android.content.Intent(this, MainActivity.class)
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
                             | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
             finish();
             startActivity(intent);
+            return true;
         } catch (Throwable ignored) {
+            return false;
         }
     }
 
