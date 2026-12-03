@@ -34,6 +34,11 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.GameDock" />
 
+        <activity
+            android:name=".ui.SysProcActivity"
+            android:exported="false"
+            android:theme="@style/Theme.GameDock" />
+
         <activity-alias
             android:name=".ui.LauncherPurple"
             android:targetActivity=".ui.MainActivity"

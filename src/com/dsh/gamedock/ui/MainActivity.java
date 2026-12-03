@@ -1329,7 +1329,7 @@ public final class MainActivity extends Activity implements Host {
 
     @Override
     public void openSysProc() {
-        SysProcSheet.show(this, theme);
+        SysProcActivity.open(this);
     }
 
     @Override

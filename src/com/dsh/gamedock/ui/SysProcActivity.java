@@ -1,0 +1,329 @@
+package com.dsh.gamedock.ui;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import com.dsh.gamedock.core.ProcBridge;
+import com.dsh.gamedock.core.ProcInfo;
+import com.dsh.gamedock.core.TimeText;
+import com.dsh.gamedock.data.Prefs;
+import com.dsh.gamedock.ui.theme.Theme;
+import com.dsh.gamedock.ui.widget.ListRow;
+import com.dsh.gamedock.ui.widget.M3Dialog;
+import com.dsh.gamedock.ui.widget.SegmentedControl;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 系统进程：独立页面展示 LSPosed 模块（或 root 备用通道）读到的全部运行进程。
+ *
+ * <p>以前是底部 Sheet，数据回来后内容一次性变高，整页会往上顶一下（"闪一下"）。换成独立页面后，
+ * 标题栏固定，列表在下方按帧填充，加载过程不会触发整页位移。</p>
+ */
+public final class SysProcActivity extends Activity {
+
+    private static final int MAX_ROWS = 80;
+    private static final int CHUNK = 10;
+
+    private Theme theme;
+    private LinearLayout content;
+    private LinearLayout listBox;
+    private TextView summary;
+    private TextView source;
+    private ListRow refreshRow;
+
+    private final int[] filter = {0};
+    private final int[] renderGen = {0};
+    private ProcBridge.Snapshot snap;
+    private boolean loading;
+    private String lastSig = "";
+    private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.CHINA);
+
+    public static void open(Context context) {
+        Intent intent = new Intent(context, SysProcActivity.class);
+        if (!(context instanceof Activity)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        context.startActivity(intent);
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        theme = Theme.get(this);
+        buildScene();
+        // 页面已经完整可见，这里再读数据；读的过程不会改变标题栏布局。
+        content.post(this::reload);
+    }
+
+    private void buildScene() {
+        FrameLayout windowRoot = new FrameLayout(this);
+        windowRoot.setBackgroundColor(theme.surface);
+
+        LinearLayout root = Ui.column(this);
+        windowRoot.addView(root, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(windowRoot);
+        Ui.edgeToEdge(this, theme);
+
+        FrameLayout topBar = new FrameLayout(this);
+        topBar.setBackgroundColor(theme.surface);
+        root.addView(topBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56)));
+
+        android.view.View back = Ui.iconButton(this, theme, Icons.of("back"), 22, theme.onSurface,
+                v -> finish());
+        FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(
+                Ui.dp(this, 44), Ui.dp(this, 44), Gravity.START | Gravity.CENTER_VERTICAL);
+        backLp.leftMargin = Ui.dp(this, 8);
+        back.setContentDescription("返回");
+        topBar.addView(back, backLp);
+
+        TextView title = Ui.text(this, "系统进程", 18f, theme.onSurface, Typeface.BOLD);
+        FrameLayout.LayoutParams titleLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.START | Gravity.CENTER_VERTICAL);
+        titleLp.leftMargin = Ui.dp(this, 60);
+        titleLp.rightMargin = Ui.dp(this, 60);
+        topBar.addView(title, titleLp);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setClipToPadding(false);
+        scroll.setVerticalScrollBarEnabled(false);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        content = Ui.column(this);
+        content.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), Ui.dp(this, 28));
+        scroll.addView(content, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Ui.listenInsets(root, (top, bottom) -> {
+            topBar.setPadding(0, top, 0, 0);
+            topBar.getLayoutParams().height = Ui.dp(this, 56) + top;
+            content.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20),
+                    bottom + Ui.dp(this, 28));
+        });
+
+        boolean rootPath = false;
+        try {
+            rootPath = Prefs.get().rootEnhance();
+        } catch (Throwable ignored) {
+        }
+        TextView note = Ui.text(this,
+                "数据来自 LSPosed 模块 UsagePlus（真实使用时长）内置的进程桥：在系统框架里"
+                        + "读取 /proc 与 AMS，不需要 root。"
+                        + (rootPath ? "模块未生效时，会走 root 备用通道。" : ""),
+                11f, theme.onSurfaceVariant, Typeface.NORMAL);
+        note.setLineSpacing(Ui.dp(this, 2), 1f);
+        note.setPadding(0, 0, 0, Ui.dp(this, 10));
+        content.addView(note);
+
+        LinearLayout card = Ui.column(this);
+        card.setBackground(Ui.card(this, theme));
+        card.setPadding(Ui.dp(this, 14), Ui.dp(this, 12),
+                Ui.dp(this, 14), Ui.dp(this, 12));
+        // 固定高度：数据回来后不会把下面的内容顶下去，页面不会"跳"。
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 72));
+        content.addView(card, cardLp);
+
+        summary = Ui.text(this, "读取中…", 13f, theme.onSurface, Typeface.BOLD);
+        card.addView(summary, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        source = Ui.text(this, "", 10.5f, theme.onSurfaceVariant, Typeface.NORMAL);
+        source.setLineSpacing(Ui.dp(this, 2), 1f);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(this, 4);
+        card.addView(source, slp);
+
+        SegmentedControl seg = new SegmentedControl(this, theme,
+                new String[]{"系统", "应用", "全部"}, 0, index -> {
+                    filter[0] = index;
+                    render();
+                });
+        LinearLayout.LayoutParams seglp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 44));
+        seglp.topMargin = Ui.dp(this, 10);
+        content.addView(seg, seglp);
+
+        refreshRow = new ListRow(this, theme)
+                .icon(Icons.of("refresh"), theme.primary)
+                .title("刷新")
+                .subtitle("进程表是一次快照；点按重新读取")
+                .status("点按", theme.primary);
+        refreshRow.clickable(this::reload);
+        content.addView(refreshRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        listBox = Ui.column(this);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        llp.topMargin = Ui.dp(this, 4);
+        content.addView(listBox, llp);
+    }
+
+    private void reload() {
+        if (loading) return;
+        loading = true;
+        new Thread(() -> {
+            ProcBridge.Snapshot s = null;
+            try {
+                s = ProcBridge.load(this);
+            } catch (Throwable ignored) {
+            }
+            final ProcBridge.Snapshot result = s;
+            runOnUiThread(() -> {
+                loading = false;
+                if (isFinishing() || isDestroyed() || result == null) return;
+                snap = result;
+                if (result.available()) {
+                    summary.setText("共 " + result.list.size() + " 个进程 · 系统 "
+                            + result.systemCount + " · 应用 " + result.appCount);
+                    summary.setTextColor(theme.onSurface);
+                    source.setText("来源 " + result.sourceLabel() + " · 用时 "
+                            + result.costMs + "ms · " + clock.format(new Date(result.at)));
+                    source.setTextColor(theme.success);
+                } else {
+                    summary.setText("系统进程模块未连接");
+                    summary.setTextColor(theme.error);
+                    source.setText(hint(result.error));
+                    source.setTextColor(theme.onSurfaceVariant);
+                }
+                String sig = signature(result);
+                if (!sig.equals(lastSig)) {
+                    lastSig = sig;
+                    render();
+                }
+            });
+        }, "sysproc").start();
+    }
+
+    /** 列表分帧填充：一次插入 80 行会让主线程掉帧。 */
+    private void render() {
+        listBox.removeAllViews();
+        final ProcBridge.Snapshot s = snap;
+        if (s == null) return;
+        if (!s.available()) {
+            TextView empty = Ui.text(this, hint(s.error), 11.5f,
+                    theme.onSurfaceVariant, Typeface.NORMAL);
+            empty.setLineSpacing(Ui.dp(this, 2), 1f);
+            empty.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10));
+            listBox.addView(empty);
+            return;
+        }
+        List<ProcInfo> rows = new ArrayList<>();
+        for (ProcInfo p : s.list) {
+            boolean sys = p.system();
+            if (filter[0] == 0 && !sys) continue;
+            if (filter[0] == 1 && sys) continue;
+            rows.add(p);
+        }
+        if (rows.isEmpty()) {
+            TextView none = Ui.text(this, "这个筛选下没有进程", 11.5f,
+                    theme.onSurfaceVariant, Typeface.NORMAL);
+            none.setPadding(Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12));
+            listBox.addView(none);
+            return;
+        }
+        final int gen = ++renderGen[0];
+        final int total = Math.min(rows.size(), MAX_ROWS);
+        final int[] next = {0};
+        listBox.post(new Runnable() {
+            @Override
+            public void run() {
+                if (gen != renderGen[0]) return;
+                int budget = CHUNK;
+                while (budget-- > 0 && next[0] < total) {
+                    ProcInfo p = rows.get(next[0]++);
+                    listBox.addView(row(s, p), new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT));
+                }
+                if (next[0] < total) {
+                    listBox.post(this);
+                } else if (rows.size() > MAX_ROWS) {
+                    TextView more = Ui.text(SysProcActivity.this,
+                            "还有 " + (rows.size() - MAX_ROWS) + " 个进程未显示；切换筛选或刷新查看。",
+                            10f, theme.onSurfaceVariant, Typeface.NORMAL);
+                    more.setPadding(Ui.dp(SysProcActivity.this, 6), Ui.dp(SysProcActivity.this, 8),
+                            Ui.dp(SysProcActivity.this, 6), Ui.dp(SysProcActivity.this, 8));
+                    listBox.addView(more);
+                }
+            }
+        });
+    }
+
+    private ListRow row(ProcBridge.Snapshot s, ProcInfo p) {
+        String subtitle = "pid " + p.pid + " · uid " + p.uid
+                + (p.pkg.isEmpty() ? "" : " · " + p.pkg)
+                + (p.threads > 0 ? " · " + p.threads + " 线程" : "");
+        ListRow row = new ListRow(this, theme)
+                .icon(p.system() ? Icons.of("grid") : Icons.of("apps"),
+                        p.system() ? theme.primary : theme.onSurfaceVariant)
+                .title(p.name)
+                .subtitle(subtitle);
+        if (p.memKb > 0) {
+            row.status(TimeText.bytes(p.memKb * 1024L),
+                    p.system() ? theme.primary : theme.onSurfaceVariant);
+        } else {
+            row.status(p.stateLabel(), theme.onSurfaceVariant);
+        }
+        row.clickable(() -> {
+            StringBuilder sb = new StringBuilder();
+            sb.append("进程名：").append(p.name).append('\n');
+            if (!p.pkg.isEmpty()) sb.append("包名：").append(p.pkg).append('\n');
+            sb.append("PID：").append(p.pid).append("   UID：").append(p.uid).append('\n');
+            if (p.ppid > 0) sb.append("父进程 PID：").append(p.ppid).append('\n');
+            if (p.threads > 0) sb.append("线程数：").append(p.threads).append('\n');
+            if (p.memKb > 0) {
+                sb.append("内存：").append(TimeText.bytes(p.memKb * 1024L))
+                        .append(s.source == ProcBridge.SOURCE_MODULE ? "（PSS）" : "（RSS）")
+                        .append('\n');
+            }
+            String state = p.stateLabel();
+            if (!state.isEmpty()) sb.append("状态：").append(state).append('\n');
+            sb.append("来源：").append(s.sourceLabel());
+            new M3Dialog(this, theme, "进程详情", sb.toString(), null, "好", null).show();
+        });
+        return row;
+    }
+
+    private static String signature(ProcBridge.Snapshot s) {
+        StringBuilder sb = new StringBuilder();
+        if (s == null) return "";
+        if (!s.available()) return "off:" + s.error;
+        for (ProcInfo p : s.list) sb.append(p.pid).append(',');
+        return sb.toString();
+    }
+
+    private String hint(String error) {
+        StringBuilder sb = new StringBuilder();
+        if (error != null && !error.isEmpty()) sb.append(error).append('\n');
+        sb.append("启用方式：LSPosed → 模块 →「真实使用时长」（UsagePlus）→ 作用域勾选「系统框架」，"
+                + "重启系统框架生效。");
+        boolean rootPath = false;
+        try {
+            rootPath = Prefs.get().rootEnhance();
+        } catch (Throwable ignored) {
+        }
+        // 隐藏功能已开启时才提备用通道；未开启时不写出来，免得把开启方式写在明面上。
+        if (rootPath) sb.append("\n模块暂不可用时，会先用 root 备用通道读取。");
+        return sb.toString();
+    }
+}
