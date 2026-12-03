@@ -6,8 +6,10 @@
 
 | Hook | 作用 |
 |---|---|
-| `Prefs.rootEnhance()` → 恒为 true | 免去应用内 `su` 探测，返回手势直接走增强路径 |
 | `Activity.onResume` 日志 | 观察记录窗口，便于排查「记录中断」 |
+
+> 早期版本会强制 `Prefs.rootEnhance()` 返回 true，绕过了隐藏功能的开启门槛；该 Hook 已移除。
+> 模块现在只保留诊断用途，作为后续系统级 Hook 的接入点。
 
 ## 构建
 

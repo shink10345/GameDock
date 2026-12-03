@@ -28,19 +28,9 @@ public final class Entry implements IXposedHookLoadPackage {
         if (!PKG.equals(lpparam.packageName)) return;
         XposedBridge.log("[GameDockHook] attached to " + PKG);
 
-        // 1) 强制 Prefs.rootEnhance() 返回 true：模块已确认设备有框架，无需应用内 su 探测。
-        try {
-            Class<?> prefs = XposedHelpers.findClass(PKG + ".data.Prefs", lpparam.classLoader);
-            XposedHelpers.findAndHookMethod(prefs, "rootEnhance", new XC_MethodHook() {
-                @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    param.setResult(Boolean.TRUE);
-                }
-            });
-            XposedBridge.log("[GameDockHook] Prefs.rootEnhance -> true");
-        } catch (Throwable t) {
-            XposedBridge.log("[GameDockHook] rootEnhance hook failed: " + t);
-        }
+        // 1) 这里原来强制 Prefs.rootEnhance() 返回 true，等于绕过「关于页连点五次」的隐藏门槛。
+        //    Root 增强现在是正式可用的隐藏功能，模块不该再替用户打开它，已移除该 Hook。
+        //    需要时请在应用里按正常方式开启。
 
         // 2) 生命周期日志（观察记录服务的活跃窗口）
         try {
