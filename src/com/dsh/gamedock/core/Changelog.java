@@ -24,6 +24,8 @@ public final class Changelog {
     /** 新版本在最前。 */
     public static List<Entry> all() {
         List<Entry> list = new ArrayList<>();
+        list.add(new Entry("0.45.26", "2026-12-03",
+                "打开详情页不再闪：入场全程不透明，不再做页面缩放、磨砂层缩放和表面层淡入，点击时也不再同步抓全屏快照。"));
         list.add(new Entry("0.45.25", "2026-12-03",
                 "详情页的「启动次数」在没有记录时也显示「—」，和总时长、平均单次保持一致。",
                 "修复打开详情页时背景会先露出清晰游戏库、再糊上去的闪烁：窗口底色从第一帧就是那张快照。",
