@@ -63,7 +63,7 @@ echo "   Changelog 首条: $CL"
 if [ "$BV" != "$CL" ]; then
   echo "   ✗ build.sh 与 Changelog 首条版本不一致"; hit
 fi
-for f in README.md docs/开始这里.md docs/CONTEXT.md docs/记忆.md; do
+for f in docs/DEVELOPMENT.md docs/开始这里.md docs/CONTEXT.md docs/记忆.md; do
   [ -f "$ROOT/$f" ] || continue
   old=$(grep -oE '0\.4[0-9]\.[0-9]+' "$ROOT/$f" | sort -u | tr '\n' ' ')
   case "$old" in

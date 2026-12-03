@@ -25,11 +25,11 @@ def main():
 
     # (文件, 行锚点正则, 新整行或 None=只校验不改, 说明)
     rules = [
-        ("README.md", r"^面向多平台的游戏管理器，\*\*手机板块 [\d.]+\*\*.*$",
+        ("docs/DEVELOPMENT.md", r"^面向多平台的游戏管理器，\*\*手机板块 [\d.]+\*\*.*$",
          f"面向多平台的游戏管理器，**手机板块 {ver}**。本地优先、无第三方依赖，仅更新检查时", "README 概要行"),
-        ("README.md", r"^- 版本：`[\d.]+ \(\d+\)`$",
+        ("docs/DEVELOPMENT.md", r"^- 版本：`[\d.]+ \(\d+\)`$",
          f"- 版本：`{ver} ({code})`", "README 版本行"),
-        ("README.md", r"^- SHA-256：`[0-9a-f]{64}`$",
+        ("docs/DEVELOPMENT.md", r"^- SHA-256：`[0-9a-f]{64}`$",
          f"- SHA-256：`{sha}`", "README SHA 行"),
 
         ("docs/开始这里.md", r"^\| 版本 \|.*$",

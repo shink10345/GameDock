@@ -2,7 +2,7 @@
 
 > 更新：2026-12-01 18:05 左右（Asia/Shanghai），对应 0.19.2 (61)
 > 入口：**先读 `docs/开始这里.md`**（状态 / 上手 / 硬性规则 / 风险），本文件补充架构与决策细节，
-> 再按需读 `docs/对接文档.md`（交接契约）、`docs/MAINTENANCE.md`（扩展点）、`README.md`（功能与验收）。
+> 再按需读 `docs/对接文档.md`（交接契约）、`docs/MAINTENANCE.md`（扩展点）、`docs/DEVELOPMENT.md`（功能与验收）。
 
 ## 1. 当前状态
 
@@ -88,8 +88,10 @@ curl -s -H @/root/.dsh/.bridge_headers \
 gamedock/
 ├── AndroidManifest.xml
 ├── build.sh
-├── README.md
+├── README.md               ← GitHub 发布页（由 docs/GITHUB_README.md 维护）
 ├── docs/
+│   ├── DEVELOPMENT.md      ← 开发/功能/验收文档（原根 README）
+│   ├── GITHUB_README.md
 │   ├── ARCHITECTURE.md
 │   ├── MAINTENANCE.md
 │   ├── OFFICIAL_REFERENCES.md
@@ -162,7 +164,7 @@ gamedock/
   - MINOR：一批用户可见的功能/交互改版（如 0.10 的头版、滑动、扩散）。
   - PATCH：同一批功能内的修复、微调、补充（0.10.1–0.10.8）。
 - versionCode：每次发布 `+1`，只增不减，与版本名同步递增，不跳号（当前 41）。
-- 发布清单：`build.sh` 的 `VERSION_CODE`/`VERSION_NAME`、`core/Changelog.java` 追加一条、`README.md` 版本与 SHA-256、本文件版本/安装时间、APK 副本 `游戏坞-GameDock-<ver>.apk`，最后校验 hash 一致。
+- 发布清单：`build.sh` 的 `VERSION_CODE`/`VERSION_NAME`、`core/Changelog.java` 追加一条、`docs/DEVELOPMENT.md` 版本与 SHA-256、本文件版本/安装时间、APK 副本 `游戏坞-GameDock-<ver>.apk`，最后校验 hash 一致。
 - 更新历史 UI：按 MINOR 分组（`v0.10 系列`…），当前组默认展开，历史组默认收起，点击组标题切换。
 
 ## 6.1.1 自动备份与报告（0.11.0）
@@ -523,7 +525,7 @@ gamedock/
 
 ```text
 项目根：/sdcard/Download/DSH/gamedock
-先读 docs/开始这里.md，再按需读 docs/CONTEXT.md、docs/对接文档.md、docs/MAINTENANCE.md、README.md。
+先读 docs/开始这里.md，再按需读 docs/CONTEXT.md、docs/对接文档.md、docs/MAINTENANCE.md、docs/DEVELOPMENT.md。
 当前版本 0.19.2 (61)，APK dist/GameDock.apk，SHA-256 92ccab38…798f。
 硬性规则：无 Gradle/AndroidX；动画时长只用 Motion.duration；组件优先复用；
 不要 Activity.recreate 做主题切换（sceneHost + 新场景 + CircularReveal）；
@@ -538,7 +540,7 @@ gamedock/
 - 发版时：
   1. `build.sh` 版本 +1；
   2. `core/Changelog.java` 追加 Entry；
-  3. `README.md` 版本、hash；
+  3. `docs/DEVELOPMENT.md` 版本、hash；
   4. `docs/CONTEXT.md` 同步当前状态；
   5. 构建、安装、验证。
 - 本文件是交接文档，不应作为 APK 功能版本记录。
