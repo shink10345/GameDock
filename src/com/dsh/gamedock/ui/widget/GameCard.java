@@ -461,8 +461,12 @@ public final class GameCard extends FrameLayout {
         String meta;
         int metaColor = theme.onSurfaceVariant;
         if (game.isPc()) {
-            // PC 记录只有聚合时长，不参与「正在游玩 / 无法启动」这套手机语义。
-            meta = game.sourceDevice.isEmpty() ? "PC 记录" : game.sourceDevice + " 记录";
+            // PC 记录只有聚合时长：副标题给「上次游玩」，来源已经由渠道徽标说明。
+            if (game.lastPlayed > 0) {
+                meta = "上次 " + TimeText.relative(game.lastPlayed, now);
+            } else {
+                meta = game.sourceDevice.isEmpty() ? "PC 记录" : game.sourceDevice + " 记录";
+            }
             metaColor = theme.onSurfaceVariant;
         } else if (active) {
             meta = "正在游玩";

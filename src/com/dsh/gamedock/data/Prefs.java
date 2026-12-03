@@ -127,6 +127,15 @@ public final class Prefs {
         sp.edit().putString("steam_key", value == null ? "" : value).apply();
     }
 
+    /** 最近一次 Steam 导入完成的时间（0=从未导入）。 */
+    public long steamLastImport() {
+        return sp.getLong("steam_last_import", 0L);
+    }
+
+    public void setSteamLastImport(long at) {
+        sp.edit().putLong("steam_last_import", at).apply();
+    }
+
     /** 数据页里的「系统进程」入口：默认隐藏，点「数据」标题后显示。 */
     public boolean sysProcEntry() {
         return sp.getBoolean("sys_proc_entry", false);

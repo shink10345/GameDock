@@ -43,11 +43,7 @@ public final class SteamSheet {
         note.setLineSpacing(Ui.dp(activity, 2), 1f);
         content.addView(note);
 
-        long[] have = com.dsh.gamedock.data.LibraryRepository.get(activity).pcSummary();
-        TextView owned = Ui.text(activity,
-                "当前 PC 记录：" + have[0] + " 款 · "
-                        + com.dsh.gamedock.core.TimeText.compact(have[1]),
-                12f, theme.onSurface, Typeface.BOLD);
+        TextView owned = Ui.text(activity, ownedText(activity), 12f, theme.onSurface, Typeface.BOLD);
         LinearLayout.LayoutParams ownedLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ownedLp.topMargin = Ui.dp(activity, 8);
@@ -65,7 +61,8 @@ public final class SteamSheet {
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 48));
         steamLp.topMargin = Ui.dp(activity, 10);
         content.addView(steam, steamLp);
-        steam.setOnClickListener(v -> showSteamLogin(activity, theme, host, status));
+        steam.setOnClickListener(v -> showSteamLogin(activity, theme, host, status,
+                () -> owned.setText(ownedText(activity))));
 
         // 手动添加：没有 Steam 或个别游戏没入库时兜底。
         TextView manualTitle = Ui.text(activity, "手动添加", 12f, theme.primary, Typeface.BOLD);
@@ -150,8 +147,22 @@ public final class SteamSheet {
         sheet.show();
     }
 
+    /** 面板顶部的汇总文案：款数、总时长、上次导入。 */
+    private static String ownedText(Activity activity) {
+        long[] have = com.dsh.gamedock.data.LibraryRepository.get(activity).pcSummary();
+        long lastImport = Prefs.get().steamLastImport();
+        String text = "当前 PC 记录：" + have[0] + " 款 · "
+                + com.dsh.gamedock.core.TimeText.compact(have[1]);
+        if (lastImport > 0) {
+            text += "\n上次导入：" + com.dsh.gamedock.core.TimeText.relative(
+                    lastImport, System.currentTimeMillis()) + "（Steam）";
+        }
+        return text;
+    }
+
     /** 凭据面板：只有这里出现密码框；导入成功后关闭并回填状态。 */
-    private static void showSteamLogin(Activity activity, Theme theme, Host host, TextView status) {
+    private static void showSteamLogin(Activity activity, Theme theme, Host host, TextView status,
+                                       Runnable onImported) {
         Sheet sheet = new Sheet(activity, theme, "从 Steam 导入");
         LinearLayout content = sheet.content();
 
@@ -209,9 +220,11 @@ public final class SteamSheet {
                     result.setText(text);
                     result.setTextColor(imported > 0 ? theme.success : theme.error);
                     if (imported > 0) {
+                        Prefs.get().setSteamLastImport(System.currentTimeMillis());
                         status.setText(text);
                         status.setTextColor(theme.success);
                         host.reloadLibrary();
+                        onImported.run();
                         sheet.dismiss();
                     }
                 });
