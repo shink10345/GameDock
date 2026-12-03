@@ -120,64 +120,63 @@ public final class GameCard extends FrameLayout {
         setPadding(Ui.dp(context, compact ? 10 : 12), Ui.dp(context, compact ? 8 : 12),
                 Ui.dp(context, compact ? 12 : 12), Ui.dp(context, compact ? 8 : 11));
         setMinimumHeight(Ui.dp(context, compact ? 72 : (style == STYLE_WIDE ? 176 : 128)));
+        if (game != null && game.isPc()) {
+            // 大图铺满整张卡片，内边距交给内容列，卡片本身不再留边。
+            setPadding(0, 0, 0, 0);
+        }
         bind(game, active);
     }
 
     /**
-     * PC 卡片：Steam 大图铺满卡片左侧（无图标框），向右渐隐进卡片底色；
-     * 文字列在右侧，不再出现小方块图标。
+     * PC 卡片：Steam 大图铺满整张卡片，圆角随卡片裁切；底部加暗色渐变保证文字可读。
      */
     private void buildPcCard(Context context) {
         boolean compact = style == STYLE_COMPACT;
         boolean wide = style == STYLE_WIDE;
-        int cardPad = Ui.dp(context, compact ? 10 : 12);
-
-        LinearLayout row = Ui.row(context);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        int height = Ui.dp(context, compact ? 92 : (wide ? 180 : 150));
+        int radius = compact ? com.dsh.gamedock.ui.M3E.SHAPE_M : com.dsh.gamedock.ui.M3E.SHAPE_L;
 
         artView = new ArtworkView(context, theme);
         artView.setFadeColor(boundBgColor);
-        // 负外边距抵消卡片内边距，让大图真正贴住卡片左上/左下圆角。
-        LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(
-                0, Ui.dp(context, compact ? 64 : (wide ? 150 : 118)), compact ? 0.34f : 0.42f);
-        artLp.leftMargin = -cardPad;
-        artLp.topMargin = -Ui.dp(context, compact ? 8 : 12);
-        artLp.bottomMargin = -Ui.dp(context, compact ? 8 : 11);
-        row.addView(artView, artLp);
+        artView.setBackground(Ui.rounded(context, 0x00000000, radius));
+        artView.setClipToOutline(true);
+        addView(artView, new LayoutParams(LayoutParams.MATCH_PARENT, height));
 
-        LinearLayout texts = Ui.column(context);
-        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, compact ? 0.66f : 0.58f);
-        textsLp.leftMargin = Ui.dp(context, 12);
-        textsLp.rightMargin = Ui.dp(context, 2);
-        row.addView(texts, textsLp);
+        LinearLayout content = Ui.column(context);
+        content.setPadding(Ui.dp(context, 12), Ui.dp(context, compact ? 8 : 10),
+                Ui.dp(context, 12), Ui.dp(context, compact ? 8 : 12));
+        addView(content, new LayoutParams(LayoutParams.MATCH_PARENT, height));
 
         LinearLayout chipRow = Ui.row(context);
         View spacer = new View(context);
         chipRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         chip = buildChip(context);
         chipRow.addView(chip);
-        texts.addView(chipRow, new LinearLayout.LayoutParams(
+        content.addView(chipRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        View filler = new View(context);
+        content.addView(filler, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
         LinearLayout titleRow = titleRow(context, true);
-        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        titleLp.topMargin = Ui.dp(context, compact ? 4 : 8);
-        texts.addView(titleRow, titleLp);
+        titleView.setShadowLayer(Ui.dp(context, 2), 0, Ui.dp(context, 1), 0xCC000000);
+        content.addView(titleRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         metaView = metaText(context, Gravity.START);
+        metaView.setShadowLayer(Ui.dp(context, 2), 0, Ui.dp(context, 1), 0xCC000000);
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         metaLp.topMargin = Ui.dp(context, 4);
-        texts.addView(metaView, metaLp);
+        content.addView(metaView, metaLp);
 
         infoView = infoText(context, Gravity.START);
+        infoView.setShadowLayer(Ui.dp(context, 2), 0, Ui.dp(context, 1), 0xCC000000);
         LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         infoLp.topMargin = Ui.dp(context, 2);
-        texts.addView(infoView, infoLp);
+        content.addView(infoView, infoLp);
     }
 
     /** 标准 2 列：图标 + 渠道徽标一行，下面是名称与状态。 */
@@ -451,13 +450,13 @@ public final class GameCard extends FrameLayout {
                         invalidate();
                     });
                 }
-                // 图还没到：左半边铺一层很淡的底色，右缘同样渐隐，别露出“图标框”。
+                // 图还没到：整卡铺一层淡色，底部同样压暗。
                 paint.setColor(Theme.alpha(theme.onSurfaceVariant, 0.12f));
                 canvas.drawRect(0, 0, w, h, paint);
                 int target = fadeColor != 0 ? fadeColor : theme.surfaceContainerHigh;
-                fade.setShader(new LinearGradient(w * 0.30f, 0, w, 0,
-                        new int[]{target & 0x00FFFFFF, target},
-                        new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+                fade.setShader(new LinearGradient(0, 0, 0, h,
+                        new int[]{target & 0x00FFFFFF, Theme.alpha(target, 0.88f), target},
+                        new float[]{0.08f, 0.52f, 0.78f}, Shader.TileMode.CLAMP));
                 canvas.drawRect(0, 0, w, h, fade);
                 return;
             }
@@ -472,11 +471,16 @@ public final class GameCard extends FrameLayout {
             canvas.drawBitmap(bitmap,
                     new Rect((int) sx, (int) sy, (int) (sx + sw), (int) (sy + sh)),
                     new RectF(0, 0, w, h), paint);
-            // 左侧约一半保留画面，右缘完全融进卡片底色，形成左实右虚的过渡。
+            // 整卡先压一层暗色，再从上往下加深：标题与时长压在图上也能读清。
+            paint.setAlpha(255);
+            paint.setColor(0x33000000);
+            canvas.drawRect(0, 0, w, h, paint);
             int target = fadeColor != 0 ? fadeColor : theme.surfaceContainerHigh;
-            fade.setShader(new LinearGradient(w * 0.30f, 0, w, 0,
-                    new int[]{target & 0x00FFFFFF, target},
-                    new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+            fade.setShader(new LinearGradient(0, 0, 0, h,
+                    new int[]{target & 0x00FFFFFF,
+                            Theme.alpha(target, 0.88f),
+                            target},
+                    new float[]{0.08f, 0.52f, 0.78f}, Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, w, h, fade);
         }
     }
