@@ -96,6 +96,7 @@ public final class SysProcSheet {
         final ProcBridge.Snapshot[] snap = {null};
         final boolean[] loading = {false};
         final String[] lastSig = {""};
+        final int[] renderGen = {0};
         final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.CHINA);
 
         final Runnable render = () -> {
@@ -118,29 +119,45 @@ public final class SysProcSheet {
                 if (filter[0] == 1 && sys) continue;
                 rows.add(p);
             }
-            int shown = 0;
-            for (ProcInfo p : rows) {
-                if (shown >= MAX_ROWS) break;
-                listBox.addView(row(activity, theme, s, p), new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                shown++;
-            }
-            if (rows.size() > MAX_ROWS) {
-                TextView more = Ui.text(activity,
-                        "还有 " + (rows.size() - MAX_ROWS) + " 个进程未显示；切换筛选或刷新查看。",
-                        10f, theme.onSurfaceVariant, Typeface.NORMAL);
-                more.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 8),
-                        Ui.dp(activity, 6), Ui.dp(activity, 8));
-                listBox.addView(more);
-            } else if (rows.isEmpty()) {
+            if (rows.isEmpty()) {
                 TextView none = Ui.text(activity, "这个筛选下没有进程", 11.5f,
                         theme.onSurfaceVariant, Typeface.NORMAL);
                 none.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 12),
                         Ui.dp(activity, 6), Ui.dp(activity, 12));
                 listBox.addView(none);
+                return;
             }
+            // 分帧插入：一次 add 80 行会让主线程掉帧，撞上开场动画就是「卡半页再闪」。
+            final int gen = ++renderGen[0];
+            final int total = Math.min(rows.size(), MAX_ROWS);
+            final int[] next = {0};
+            final Runnable step = new Runnable() {
+                @Override
+                public void run() {
+                    if (gen != renderGen[0]) return; // 有更新的渲染，放弃这批
+                    int budget = 10;
+                    while (budget-- > 0 && next[0] < total) {
+                        ProcInfo p = rows.get(next[0]++);
+                        listBox.addView(row(activity, theme, s, p), new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT));
+                    }
+                    if (next[0] < total) {
+                        listBox.post(this);
+                    } else if (rows.size() > MAX_ROWS) {
+                        TextView more = Ui.text(activity,
+                                "还有 " + (rows.size() - MAX_ROWS) + " 个进程未显示；切换筛选或刷新查看。",
+                                10f, theme.onSurfaceVariant, Typeface.NORMAL);
+                        more.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 8),
+                                Ui.dp(activity, 6), Ui.dp(activity, 8));
+                        listBox.addView(more);
+                    }
+                }
+            };
+            listBox.post(step);
         };
         renderRef[0] = render;
+        // 开场动画约 280ms；这期间别去改内容，否则动画帧被挤掉就是"卡半页"。
 
         final Runnable[] reloadRef = new Runnable[1];
         final Runnable reload = () -> {
@@ -182,8 +199,12 @@ public final class SysProcSheet {
         refresh.clickable(() -> reloadRef[0].run());
 
         render.run();
-        reload.run();
         sheet.show();
+        // 开场位移/透明度动画约 280ms。这期间插入 80 行会抢帧（表现为卡半页再跳），
+        // 所以等动画结束再开始读取，数据回来时页面已经稳定。
+        content.postDelayed(() -> {
+            if (content.isAttachedToWindow()) reloadRef[0].run();
+        }, com.dsh.gamedock.ui.Motion.duration(280) + 80);
     }
 
     private static ListRow row(Activity activity, Theme theme, ProcBridge.Snapshot s, ProcInfo p) {
