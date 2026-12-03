@@ -28,14 +28,18 @@ public final class ChangelogSheet {
         Sheet sheet = new Sheet(activity, theme, "更新历史");
         LinearLayout content = sheet.content();
         String current = "";
+        int currentCode = 0;
         try {
             PackageInfo info = activity.getPackageManager()
                     .getPackageInfo(activity.getPackageName(), 0);
             current = info.versionName == null ? "" : info.versionName;
+            currentCode = (int) info.getLongVersionCode();
         } catch (Throwable ignored) {
         }
 
-        TextView hint = Ui.text(activity, "当前版本 " + (current.isEmpty() ? "—" : current)
+        String currentLabel = current.isEmpty() ? "—"
+                : current + (currentCode > 0 ? " (" + currentCode + ")" : "");
+        TextView hint = Ui.text(activity, "当前版本 " + currentLabel
                         + " · 点击大版本展开",
                 11f, theme.onSurfaceVariant, Typeface.NORMAL);
         content.addView(hint);
@@ -86,7 +90,17 @@ public final class ChangelogSheet {
         head.setGravity(android.view.Gravity.CENTER_VERTICAL);
         boolean stable = !entry.version.contains(".")
                 || entry.version.endsWith(".0");
-        TextView version = Ui.text(activity, "v" + entry.version, 16f,
+        // 版本号后面补上括号里的 versionCode，和关于页显示的口径一致。
+        android.text.SpannableString versionText = new android.text.SpannableString(
+                "v" + entry.version + (entry.code > 0 ? " (" + entry.code + ")" : ""));
+        if (entry.code > 0) {
+            int start = versionText.length() - String.valueOf(entry.code).length() - 2;
+            versionText.setSpan(new android.text.style.RelativeSizeSpan(0.68f),
+                    start, versionText.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            versionText.setSpan(new android.text.style.ForegroundColorSpan(theme.onSurfaceVariant),
+                    start, versionText.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        TextView version = Ui.text(activity, versionText, 16f,
                 entry.version.equals(current) ? theme.primary : theme.onSurface, Typeface.BOLD);
         head.addView(version, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

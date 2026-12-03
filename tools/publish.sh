@@ -59,9 +59,9 @@ if [ "$DRY" = 1 ]; then
 fi
 
 # 用「待发布说明」生成该版本的新 Changelog 条目
-python3 - "$VER" "$(TZ=Asia/Shanghai date +%Y-%m-%d)" <<'PY' || exit 1
+python3 - "$VER" "$(TZ=Asia/Shanghai date +%Y-%m-%d)" "$CUR_CODE" <<'PY' || exit 1
 import io, os, sys
-ver, date = sys.argv[1], sys.argv[2]
+ver, date, code = sys.argv[1], sys.argv[2], sys.argv[3]
 pending = "docs/待发布说明.md"
 notes = []
 if os.path.exists(pending):
@@ -77,7 +77,7 @@ src = io.open(path, encoding="utf-8").read()
 anchor = '        list.add(new Entry("'
 i = src.index(anchor)
 body = ",\n".join('                "' + n.replace('\\', '\\\\').replace('"', '\\"') + '"' for n in notes)
-entry = '        list.add(new Entry("%s", "%s",\n%s));\n' % (ver, date, body)
+entry = '        list.add(new Entry("%s", "%s", %s,\n%s));\n' % (ver, date, code, body)
 io.open(path, "w", encoding="utf-8").write(src[:i] + entry + src[i:])
 io.open(pending, "w", encoding="utf-8").write(
     "# 待发布说明\n\n> 迭代过程中累积的用户可读改动；发布时写进 Changelog 新条目并清空。\n\n")
