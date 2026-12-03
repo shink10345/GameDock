@@ -110,6 +110,15 @@ public final class Prefs {
         sp.edit().putInt("card_tint", value).apply();
     }
 
+    /** 游戏库当前板块：0=移动，1=PC。 */
+    public int libBoard() {
+        return sp.getInt("lib_board", 0) == 1 ? 1 : 0;
+    }
+
+    public void setLibBoard(int value) {
+        sp.edit().putInt("lib_board", value == 0 ? 0 : 1).apply();
+    }
+
     /** Steam 导入用的账号凭据：只存本地，不写日志、不导出。 */
     public String steamId() {
         return sp.getString("steam_id", "");

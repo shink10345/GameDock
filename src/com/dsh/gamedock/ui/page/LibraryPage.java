@@ -20,6 +20,7 @@ import android.widget.TextView;
 
 import com.dsh.gamedock.core.Features;
 import com.dsh.gamedock.core.Game;
+import com.dsh.gamedock.core.TimeText;
 import com.dsh.gamedock.core.GameStat;
 import com.dsh.gamedock.data.Prefs;
 import com.dsh.gamedock.ui.BatchSheet;
@@ -69,6 +70,7 @@ public final class LibraryPage extends FrameLayout {
     private final View styleButton;
     private final View tagButton;
     private final TextView gridCount;
+    private final TextView gridTitle;
     private final LinearLayout filterBar;
     private final GridLayout grid;
     private final View emptyState;
@@ -103,8 +105,11 @@ public final class LibraryPage extends FrameLayout {
     private boolean usageGranted;
     private TextView[] filterChips = new TextView[0];
     /** 平台范围：0=全部，1=手机，2=PC；只有存在 PC 游戏时才显示切换。 */
-    private com.dsh.gamedock.ui.widget.SegmentedControl platformSeg;
-    private int platformMode;
+    /** 游戏库板块：0=移动，1=PC；两个板块独立显示，各自筛选。 */
+    private com.dsh.gamedock.ui.widget.SegmentedControl boardSeg;
+    private int board = Prefs.get().libBoard();
+    private View pcOverview;
+    private TextView pcOverviewText;
     private int topInset;
     private int bottomInset;
     private int savedScroll;
@@ -133,6 +138,10 @@ public final class LibraryPage extends FrameLayout {
                 theme.onSurfaceVariant, v -> BatchSheet.show((Activity) getContext(), theme, host));
         View scanButton = Ui.iconButton(context, theme, Icons.of("refresh"), 22,
                 theme.primary, v -> {
+                    if (board == 1) {
+                        host.openPcData();   // PC 板块：右上角进「PC 数据」
+                        return;
+                    }
                     spinRefreshIcon();
                     host.requestScan();
                 });
@@ -150,6 +159,20 @@ public final class LibraryPage extends FrameLayout {
         header.addView(subtitle, slp);
         root.addView(header, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 板块切换：移动 / PC 两个独立板块，不再是同一列表的平台筛选。
+        boardSeg = new com.dsh.gamedock.ui.widget.SegmentedControl(context, theme,
+                new String[]{"移动", "PC"}, board, index -> {
+                    board = index;
+                    Prefs.get().setLibBoard(index);
+                    applyBoard();
+                });
+        LinearLayout.LayoutParams boardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 42));
+        boardLp.leftMargin = Ui.dp(context, 16);
+        boardLp.rightMargin = Ui.dp(context, 16);
+        boardLp.topMargin = Ui.dp(context, 4);
+        root.addView(boardSeg, boardLp);
 
         // 搜索栏（默认隐藏）
         searchWrap = buildSearchBar(context);
@@ -185,9 +208,16 @@ public final class LibraryPage extends FrameLayout {
         heroSection = buildHero(context);
         content.addView(heroSection);
 
+        pcOverview = buildPcOverview(context);
+        pcOverview.setVisibility(GONE);
+        LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pcLp.topMargin = Ui.dp(context, 10);
+        content.addView(pcOverview, pcLp);
+
         // 「全部游戏 N 款」+ 标签/样式入口
         LinearLayout gridHeader = Ui.row(context);
-        TextView gridTitle = Ui.text(context, "全部游戏", M3E.TITLE_MEDIUM,
+        gridTitle = Ui.text(context, "移动游戏", M3E.TITLE_MEDIUM,
                 theme.onSurface, Typeface.BOLD);
         gridHeader.addView(gridTitle);
         gridCount = Ui.text(context, "0 款", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
@@ -215,18 +245,6 @@ public final class LibraryPage extends FrameLayout {
         ghLp.topMargin = Ui.dp(context, 18);
         content.addView(gridHeader, ghLp);
 
-        // PC 板块：有 PC 游戏时才出现「全部 / 手机 / PC」范围切换。
-        platformSeg = new com.dsh.gamedock.ui.widget.SegmentedControl(context, theme,
-                new String[]{"全部", "手机", "PC"}, 0, index -> {
-                    platformMode = index;
-                    renderFilterChange();
-                });
-        platformSeg.setVisibility(GONE);
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 42));
-        plp.topMargin = Ui.dp(context, 8);
-        content.addView(platformSeg, plp);
-
         filterBar = Ui.row(context);
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -252,6 +270,7 @@ public final class LibraryPage extends FrameLayout {
         content.addView(addLink);
 
         updateStyleButton();
+        applyBoard();
     }
 
     // ------------------------------------------------------------------
@@ -278,7 +297,6 @@ public final class LibraryPage extends FrameLayout {
     /** 扫描开始时清掉筛选/搜索，避免"扫完看不到新游戏"。 */
     public void resetFilterForScan() {
         filterMode = 0;
-        platformMode = 0;
         tagFilter = "";
         query = "";
         if (searchInput != null) searchInput.setText("");
@@ -333,14 +351,15 @@ public final class LibraryPage extends FrameLayout {
 
     public void setUsageGranted(boolean granted) {
         usageGranted = granted;
-        banner.setVisibility(granted ? GONE : VISIBLE);
+        banner.setVisibility(board == 0 && !granted ? VISIBLE : GONE);
         updateSubtitle();
     }
 
     public void setUpdateInfo(int installedCount, int availableCount) {
         updateCount = Math.max(0, installedCount);
         storeUpdateCount = Math.max(0, availableCount);
-        boolean visible = Features.UPDATES && (storeUpdateCount > 0 || updateCount > 0);
+        boolean visible = board == 0 && Features.UPDATES
+                && (storeUpdateCount > 0 || updateCount > 0);
         updateBanner.setVisibility(visible ? VISIBLE : GONE);
         if (visible) {
             TextView title = (TextView) ((ViewGroup) ((LinearLayout) updateBanner).getChildAt(1)).getChildAt(0);
@@ -404,7 +423,6 @@ public final class LibraryPage extends FrameLayout {
     }
 
     private void render(boolean animate, int slideDirection) {
-        updatePlatformSeg();
         List<Game> filtered = filterGames();
         boolean sameOrder = sameOrder(filtered);
         Map<String, int[]> before = null;
@@ -444,7 +462,8 @@ public final class LibraryPage extends FrameLayout {
         boolean empty = filtered.isEmpty();
         if (empty) updateEmptyState();
         emptyState.setVisibility(empty ? VISIBLE : GONE);
-        addLink.setVisibility(empty ? GONE : VISIBLE);
+        addLink.setVisibility(board == 0 && !empty ? VISIBLE : GONE);
+        refreshPcOverview();
         updateSubtitle();
     }
 
@@ -486,24 +505,83 @@ public final class LibraryPage extends FrameLayout {
         }
     }
 
-    /** 有 PC 游戏才显示平台切换；没有时回到「全部」。 */
-    private void updatePlatformSeg() {
-        if (platformSeg == null) return;
-        boolean hasPc = false;
-        for (Game g : games) {
-            if (g.isPc()) { hasPc = true; break; }
+    /** 切换移动 / PC 板块：更新标题、入口、空态与列表。 */
+    private void applyBoard() {
+        if (boardSeg != null) boardSeg.setSelected(board);
+        if (gridTitle != null) gridTitle.setText(board == 1 ? "PC 游戏" : "移动游戏");
+        if (banner != null) banner.setVisibility(board == 0 && !usageGranted ? VISIBLE : GONE);
+        boolean upd = board == 0 && Features.UPDATES
+                && (storeUpdateCount > 0 || updateCount > 0);
+        if (updateBanner != null) updateBanner.setVisibility(upd ? VISIBLE : GONE);
+        applyHeroVisibility();
+        applyScanEntry();
+        refreshPcOverview();
+        rebuildFilterChips();
+        renderFilterChange();
+    }
+
+    /** 右上角入口：移动板块是「重新扫描」，PC 板块是「PC 数据」。 */
+    private void applyScanEntry() {
+        if (scanIcon == null) return;
+        boolean pc = board == 1;
+        scanIcon.setImageResource(Icons.of(pc ? "download" : "refresh"));
+        if (scanIcon.getParent() instanceof android.view.View) {
+            ((android.view.View) scanIcon.getParent())
+                    .setContentDescription(pc ? "PC 数据" : "重新扫描游戏");
         }
-        if (!hasPc) platformMode = 0;
-        platformSeg.setVisibility(hasPc ? VISIBLE : GONE);
-        if (hasPc) platformSeg.setSelected(platformMode);
+        scanIcon.setRotation(0f);
+    }
+
+    /** PC 板块顶部的概览卡：累计与入口。 */
+    private View buildPcOverview(Context context) {
+        LinearLayout card = Ui.row(context);
+        card.setBackground(Ui.card(context, theme));
+        card.setPadding(Ui.dp(context, 16), Ui.dp(context, 14),
+                Ui.dp(context, 16), Ui.dp(context, 14));
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setForeground(Ui.circleRipple(theme, theme.onSurface));
+        card.setOnClickListener(v -> host.openPcData());
+        card.addView(Ui.icon(context, Icons.of("apps"), 22, theme.primary));
+        LinearLayout texts = Ui.column(context);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.leftMargin = Ui.dp(context, 12);
+        pcOverviewText = Ui.text(context, "PC 数据", 12f,
+                theme.onSurfaceVariant, Typeface.NORMAL);
+        texts.addView(Ui.text(context, "Steam 导入 / 手动添加 / 管理", 13f,
+                theme.onSurface, Typeface.BOLD));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(context, 3);
+        texts.addView(pcOverviewText, slp);
+        card.addView(texts, tlp);
+        card.addView(Ui.icon(context, Icons.of("open"), 18, theme.onSurfaceVariant));
+        return card;
+    }
+
+    private void refreshPcOverview() {
+        if (pcOverview == null) return;
+        long count = 0, total = 0;
+        for (Game g : games) {
+            if (!g.isPc()) continue;
+            count++;
+            total += Math.max(0L, g.externalMs);
+        }
+        if (count <= 0) {
+            pcOverviewText.setText("还没有 PC 记录，点这里导入 Steam 或手动添加");
+        } else {
+            pcOverviewText.setText("累计 " + TimeText.compact(total)
+                    + " · " + count + " 款（聚合值，不计入每日趋势）");
+        }
+        pcOverview.setVisibility(board == 1 ? VISIBLE : GONE);
     }
 
     private List<Game> filterGames() {
         List<Game> out = new ArrayList<>();
         String q = query.trim().toLowerCase(Locale.ROOT);
         for (Game g : games) {
-            if (platformMode == 1 && g.isPc()) continue;
-            if (platformMode == 2 && !g.isPc()) continue;
+            if (board == 1 ? !g.isPc() : g.isPc()) continue;
             if (filterMode == 1 && !g.favorite) continue;
             if (Features.UPDATES && filterMode == 2
                     && !g.hasStoreUpdate() && !g.hasPendingUpdate()) continue;
@@ -606,7 +684,7 @@ public final class LibraryPage extends FrameLayout {
     private void applyHeroVisibility() {
         if (heroSection == null) return;
         boolean show = heroEnabled && heroHasData && !query.trim().isEmpty() == false;
-        boolean visible = heroEnabled && heroHasData && query.trim().isEmpty();
+        boolean visible = board == 0 && heroEnabled && heroHasData && query.trim().isEmpty();
         heroSection.setVisibility(visible ? VISIBLE : GONE);
     }
 
@@ -702,7 +780,17 @@ public final class LibraryPage extends FrameLayout {
     private void updateEmptyState() {
         emptySecondary = null;
         String q = query == null ? "" : query.trim();
-        if (games.isEmpty()) {
+        int pcCount = 0;
+        for (Game g : games) {
+            if (g.isPc()) pcCount++;
+        }
+        boolean boardEmpty = board == 1 ? pcCount == 0 : games.size() - pcCount == 0;
+        if (boardEmpty && board == 1) {
+            emptyTitle.setText("PC 板块还没有游戏");
+            emptyBody.setText("导入 Steam 库，或手动添加一条 PC 记录；\n聚合时长只计入「累计」。");
+            setEmptyAction("导入 Steam", false);
+            emptySecondary = host::openPcData;
+        } else if (boardEmpty) {
             emptyTitle.setText("还没有识别到游戏");
             emptyBody.setText("点右上角的刷新按钮重新扫描已安装的应用，\n识别出的游戏会出现在这里。");
             setEmptyAction("重新扫描", true);
@@ -721,15 +809,6 @@ public final class LibraryPage extends FrameLayout {
         } else if (filterMode == 2) {
             emptyTitle.setText("没有可更新的游戏");
             emptyBody.setText("已安装的游戏都是最新版本。");
-            setEmptyAction("查看全部", false);
-        } else if (platformMode == 2) {
-            emptyTitle.setText("PC 板块还没有游戏");
-            emptyBody.setText("导入 Steam 库，或手动添加一条 PC 记录；\n聚合时长只计入「累计」。");
-            setEmptyAction("导入 Steam", false);
-            emptySecondary = host::openPcData;
-        } else if (platformMode == 1) {
-            emptyTitle.setText("手机板块还没有游戏");
-            emptyBody.setText("点右上角刷新重新扫描已安装的应用。");
             setEmptyAction("查看全部", false);
         } else {
             emptyTitle.setText("没有符合条件的游戏");
@@ -759,6 +838,7 @@ public final class LibraryPage extends FrameLayout {
         if (Features.UPDATES) labels.add("可更新");
         List<String> tags = new ArrayList<>();
         for (Game g : games) {
+            if (board == 1 ? !g.isPc() : g.isPc()) continue;
             for (String t : splitTags(g.tags)) {
                 if (!tags.contains(t)) tags.add(t);
             }
@@ -906,6 +986,7 @@ public final class LibraryPage extends FrameLayout {
     private void showTagFilter() {
         List<String> tags = new ArrayList<>();
         for (Game g : games) {
+            if (board == 1 ? !g.isPc() : g.isPc()) continue;
             for (String t : splitTags(g.tags)) {
                 if (!tags.contains(t)) tags.add(t);
             }
@@ -1058,12 +1139,12 @@ public final class LibraryPage extends FrameLayout {
         }
         int phone = games.size() - pc;
         String base;
-        if (games.isEmpty()) {
+        if (board == 1) {
+            base = pc == 0 ? "导入 Steam 库开始" : "PC · " + pc + " 款游戏";
+        } else if (phone == 0) {
             base = "自动识别手机游戏与渠道";
-        } else if (pc == 0) {
-            base = "手机 · " + phone + " 款游戏";
         } else {
-            base = "手机 " + phone + " · PC " + pc;
+            base = "手机 · " + phone + " 款游戏";
         }
         if (Features.UPDATES && storeUpdateCount > 0) {
             base += " · " + storeUpdateCount + " 可更新";
