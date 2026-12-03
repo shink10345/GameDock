@@ -1,6 +1,7 @@
 package com.dsh.gamedock.track;
 
 import android.content.Context;
+import android.content.Intent;
 
 import com.dsh.gamedock.data.Db;
 
@@ -9,14 +10,26 @@ public final class Recorder implements TrackingEngine.Listener {
 
     private static final long HEARTBEAT_INTERVAL = 10_000L;
 
+    /** 游玩状态变化（开始/结束/丢弃）：界面据此立刻刷新「正在游玩」，不必等整页重载。 */
+    public static final String ACTION_ACTIVE = "com.dsh.gamedock.action.ACTIVE_CHANGED";
+
     private final Db db;
+    private final Context context;
 
     private volatile String activePkg;
     private volatile long activeStart;
     private long lastHeartbeat;
 
     public Recorder(Context context) {
+        this.context = context.getApplicationContext();
         this.db = Db.get(context);
+    }
+
+    private void notifyActive() {
+        try {
+            context.sendBroadcast(new Intent(ACTION_ACTIVE).setPackage(context.getPackageName()));
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
@@ -27,6 +40,7 @@ public final class Recorder implements TrackingEngine.Listener {
         lastHeartbeat = now;
         db.openSession(pkg, start, now);
         db.touchLastPlayed(pkg, start);
+        notifyActive();
     }
 
     @Override
@@ -36,6 +50,7 @@ public final class Recorder implements TrackingEngine.Listener {
             activePkg = null;
             activeStart = 0;
         }
+        notifyActive();
     }
 
     @Override
@@ -45,6 +60,7 @@ public final class Recorder implements TrackingEngine.Listener {
             activePkg = null;
             activeStart = 0;
         }
+        notifyActive();
     }
 
     @Override

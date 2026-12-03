@@ -117,6 +117,47 @@ public final class MainActivity extends Activity implements Host {
             tab = getIntent().getIntExtra("icon_tab", 0);
         }
         buildScene(tab, -1, -1, -1, null, 0f, 0f);
+        registerActiveReceiver();
+    }
+
+    private void registerActiveReceiver() {
+        if (activeReceiverOn) return;
+        activeReceiver = new android.content.BroadcastReceiver() {
+            @Override
+            public void onReceive(android.content.Context context, android.content.Intent intent) {
+                if (!alive()) return;
+                // 查「当前是否还有在记的游戏」要走数据库，放到后台线程。
+                io.execute(() -> {
+                    String pkg = repo().activePackage();
+                    runOnUiThread(() -> {
+                        if (alive() && libraryPage != null) libraryPage.setActive(pkg);
+                    });
+                });
+                // 统计数字（累计/上次）跟着刷新；reloadLibrary 自带去抖。
+                reloadLibrary();
+            }
+        };
+        try {
+            android.content.IntentFilter filter =
+                    new android.content.IntentFilter(com.dsh.gamedock.track.Recorder.ACTION_ACTIVE);
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(activeReceiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(activeReceiver, filter);
+            }
+            activeReceiverOn = true;
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void unregisterActiveReceiver() {
+        if (!activeReceiverOn || activeReceiver == null) return;
+        try {
+            unregisterReceiver(activeReceiver);
+        } catch (Throwable ignored) {
+        }
+        activeReceiverOn = false;
+        activeReceiver = null;
     }
 
     /**
@@ -310,6 +351,7 @@ public final class MainActivity extends Activity implements Host {
 
     @Override
     protected void onDestroy() {
+        unregisterActiveReceiver();
         destroyed = true;
         cancelReveal();
         super.onDestroy();
@@ -713,6 +755,9 @@ public final class MainActivity extends Activity implements Host {
     }
 
     private long lastReloadAt;
+    /** 记录服务发出的「游玩状态变化」广播：结束时立刻把「正在游玩」撤掉，不必等重载。 */
+    private android.content.BroadcastReceiver activeReceiver;
+    private boolean activeReceiverOn;
 
     @Override
     public void reloadLibrary() {
