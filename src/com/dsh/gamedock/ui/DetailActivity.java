@@ -403,10 +403,19 @@ public final class DetailActivity extends Activity {
         content.addView(manage, manageLp);
 
         // 启动按钮（M3E 分裂按钮：主操作 + 右侧更多操作）
+        // 游戏已经在计时时，主操作变成「回到游戏」：切回去而不是重新 startActivity（会重启游戏）。
+        final boolean playing = game.pkg.equals(LibraryRepository.get(this).activePackage());
+        String launchLabel = !game.launchable ? "无法启动" : (playing ? "回到游戏" : "启动游戏");
         com.dsh.gamedock.ui.widget.SplitButton launch = new com.dsh.gamedock.ui.widget.SplitButton(
-                this, theme, game.launchable ? "启动游戏" : "无法启动", game.launchable);
+                this, theme, launchLabel, game.launchable);
         if (game.launchable) {
-            launch.setOnPrimary(v -> launchGame(game));
+            launch.setOnPrimary(v -> {
+                if (playing) {
+                    moveTaskToBack(true);
+                } else {
+                    launchGame(game);
+                }
+            });
         }
         launch.setOnMenu(v -> showSecondary());
         LinearLayout.LayoutParams launchLp = new LinearLayout.LayoutParams(

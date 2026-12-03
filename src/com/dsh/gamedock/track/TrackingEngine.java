@@ -133,12 +133,10 @@ public final class TrackingEngine {
                 onResume(pkg, ts);
                 break;
             case UsageEvents.Event.ACTIVITY_PAUSED:
-                // PAUSED 只代表失焦：小窗/悬浮层盖上来、弹个对话框都会 PAUSED，
-                // 但游戏仍在 RESUMED 集合里、画面上也还看得见，不能因此停表。
+                if (pkg != null) resumed.remove(pkg);
                 onPause(pkg, ts, false);
                 break;
             case UsageEvents.Event.ACTIVITY_STOPPED:
-                // STOPPED 才是「真的不在前台了」（被切走、进后台、划掉）。
                 if (pkg != null) resumed.remove(pkg);
                 onPause(pkg, ts, true);
                 break;
@@ -194,17 +192,19 @@ public final class TrackingEngine {
     }
 
     /**
-     * @param stopped true 表示 ACTIVITY_STOPPED（真的离开前台）；false 表示只是 PAUSED（失焦）。
-     *                小窗/悬浮窗/对话框盖在游戏上只会 PAUSED，此时应当继续计时。
+     * @param stopped true 表示 ACTIVITY_STOPPED（已经离开前台）：直接收尾。
+     *                游戏被划掉/杀进程时不一定会补 RESUME，等宽限反而会一直计下去。
+     *                false 表示只是 PAUSED（失焦）：先进宽限期，期间回到游戏可取消。
      */
     private void onPause(String pkg, long ts, boolean stopped) {
         if (active == null || pkg == null || !pkg.equals(active)) return;
-        if (!stopped) return;
-        if (screenOn && !locked) {
-            // 先等宽限期（Activity 切换 / 小窗拖拽这类短暂状态），超时再收尾。
-            pendingPauseAt = ts;
-        } else {
+        if (!screenOn || locked) {
             closeAt(ts);
+        } else if (stopped) {
+            // 真的走了：立即收尾；若很快回来，10 分钟内会合并成同一段。
+            closeAt(ts);
+        } else {
+            pendingPauseAt = ts;
         }
     }
 
