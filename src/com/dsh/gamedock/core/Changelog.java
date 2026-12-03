@@ -24,6 +24,8 @@ public final class Changelog {
     /** 新版本在最前。 */
     public static List<Entry> all() {
         List<Entry> list = new ArrayList<>();
+        list.add(new Entry("0.45.18", "2026-12-03",
+                "「添加游戏」的搜索支持拼音首字母与全拼，与游戏库搜索一致；索引在后台预先算好，输入不再卡顿。"));
         list.add(new Entry("0.45.17", "2026-12-03",
                 "报告面板「最常玩」进度条宽度统一，比例可以直接横向比较；总时长过长时自动缩小字号。",
                 "排序、卡片样式、标签筛选面板：未选中项不再比选中项左移一截。",
