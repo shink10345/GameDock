@@ -166,8 +166,12 @@ public final class SysProcActivity extends Activity {
                 .subtitle("进程表是一次快照；点按重新读取")
                 .status("点按", theme.primary);
         refreshRow.clickable(this::reload);
-        content.addView(refreshRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // 按下时 ListRow 会浮出一整块圆角背景，紧贴上面的分段控件会显得挤；上下各留一点。
+        LinearLayout.LayoutParams refreshLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        refreshLp.topMargin = Ui.dp(this, 10);
+        refreshLp.bottomMargin = Ui.dp(this, 6);
+        content.addView(refreshRow, refreshLp);
 
         listBox = Ui.column(this);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
