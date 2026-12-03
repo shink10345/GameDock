@@ -827,7 +827,9 @@ public final class MainActivity extends Activity implements Host {
     @Override
     public void openDetail(Game game) {
         internalNavigation = true;
-        DetailActivity.setBackdrop(Prefs.get().frostedGlass() ? captureBackdrop() : null);
+        // 不再在点击时同步抓全屏快照：详情页入场已改成全程不透明，快照用不上了，
+        // 抓图本身还会占住一帧（点击瞬间的卡顿来源之一）。
+        DetailActivity.setBackdrop(null);
         startActivity(new Intent(this, DetailActivity.class)
                 .putExtra(DetailActivity.EXTRA_PKG, game.pkg));
         // 详情页自己用 Motion.duration 做进入/退出动画，这里只关掉系统默认转场。

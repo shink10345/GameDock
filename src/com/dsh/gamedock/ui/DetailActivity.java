@@ -254,37 +254,20 @@ public final class DetailActivity extends Activity {
         }
     }
 
-    /** 入场：内容淡入 + 轻微上浮；窗口底色全程不透明，避免与游戏库重叠。 */
+    /**
+     * 入场：只让内容淡入上浮。
+     *
+     * <p>这里刻意**不做**页面缩放、磨砂底缩放、表面层淡入——那些动画会让透明窗口在转场中
+     * 透出背后的游戏库（页面缩小露出边缘、表面层从透明到不透明），看上去就是"闪一下"。
+     * 现在表面层从第一帧就是不透明的，整个入场过程不会看到上一页。</p>
+     */
     private void playEnter() {
         if (content == null) return;
-        if (windowRoot != null && windowRoot.getChildCount() > 0) {
-            android.view.View backdrop = windowRoot.getChildAt(0);
-            if (backdrop != surfaceLayer) {
-                backdrop.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                        .setDuration(Motion.duration(460))
-                        .setInterpolator(Motion.EMPHASIZED).start();
-            }
-        }
-        if (sceneRoot != null) {
-            // 只做轻微缩放，不改背景/裁切：透明窗口上给内容层加圆角背景会出现黑角。
-            sceneRoot.setScaleX(0.97f);
-            sceneRoot.setScaleY(0.97f);
-            sceneRoot.animate().scaleX(1f).scaleY(1f)
-                    .setDuration(Motion.duration(320))
-                    .setInterpolator(Motion.EMPHASIZED).start();
-        }
-        if (surfaceLayer != null) {
-            surfaceLayer.setAlpha(0f);
-            surfaceLayer.animate().alpha(1f).setDuration(Motion.duration(280))
-                    .setInterpolator(Motion.STANDARD).start();
-        }
         content.setAlpha(0f);
-        content.setTranslationY(Ui.dpF(this, 18));
-        content.setScaleX(0.97f);
-        content.setScaleY(0.97f);
-        content.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
-                .setDuration(Motion.duration(380))
-                .setInterpolator(Motion.EMPHASIZED).start();
+        content.setTranslationY(Ui.dpF(this, 14));
+        content.animate().alpha(1f).translationY(0f)
+                .setDuration(Motion.duration(240))
+                .setInterpolator(Motion.STANDARD).start();
     }
 
     /** 面板在本页打开过磨砂时，页面退到后台要还原，否则会"卡"着一层模糊。 */
