@@ -23,7 +23,7 @@ DIST="$ROOT/dist"
 KS="$ROOT/gamedock.keystore"
 KS_PASS=gamedock-local
 VERSION_CODE=189
-VERSION_NAME=0.45.30
+VERSION_NAME=0.45.31
 
 CLEAN=0
 VERIFY=1
