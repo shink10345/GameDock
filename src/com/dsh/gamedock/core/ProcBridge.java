@@ -105,6 +105,54 @@ public final class ProcBridge {
         return s;
     }
 
+    /** 进程状态：只用来做「进程还在不在」的判断，不参与界面展示。 */
+    public static final int PROC_GONE = -1;
+    public static final int PROC_UNKNOWN = -2;
+
+    /**
+     * 轻量查询某个包是否有进程在跑（不取内存，比 {@link #load} 便宜得多）。
+     *
+     * @return 进程的 importance（&gt;0），或 0（存在但拿不到 importance，root 通道），
+     *         {@link #PROC_GONE} 明确不在，{@link #PROC_UNKNOWN} 通道不可用/模块未启用。
+     */
+    public static int importanceOf(Context context, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return PROC_UNKNOWN;
+        List<RunningAppProcessInfo> raws;
+        try {
+            ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return PROC_UNKNOWN;
+            raws = am.getRunningAppProcesses();
+        } catch (Throwable t) {
+            return PROC_UNKNOWN;
+        }
+        if (raws == null || raws.isEmpty()) return PROC_UNKNOWN;
+        boolean moduleOnline = false;
+        for (RunningAppProcessInfo p : raws) {
+            if (p != null && MODULE_MARKER.equals(p.processName) && p.pid == 0) {
+                moduleOnline = true;
+                break;
+            }
+        }
+        if (!moduleOnline) return PROC_UNKNOWN;
+        for (RunningAppProcessInfo p : raws) {
+            if (p == null || p.pid <= 0) continue;
+            boolean match = pkg.equals(p.processName);
+            if (!match && p.processName != null && p.processName.startsWith(pkg + ":")) {
+                match = true;   // 子进程（如 pkg:remote）同样说明应用还活着
+            }
+            if (!match && p.pkgList != null) {
+                for (String name : p.pkgList) {
+                    if (pkg.equals(name)) {
+                        match = true;
+                        break;
+                    }
+                }
+            }
+            if (match) return p.importance > 0 ? p.importance : 0;
+        }
+        return PROC_GONE;
+    }
+
     // ------------------------------------------------------------------
     // 通道 1：LSPosed 模块（公开 API，模块在系统侧提权）
     // ------------------------------------------------------------------

@@ -30,6 +30,12 @@ public final class TrackingEngine {
     private static final long MERGE_GAP = RecordRules.MERGE_GAP_MS;
     private static final long PAUSE_GRACE = RecordRules.PAUSE_GRACE_MS;
 
+    /** 进程状态探测：用来兜住「杀进程时没收到 STOPPED」的情况。 */
+    public interface Probe {
+        /** 1=前台/可见，0=在跑但不可见，-1=进程不存在，-2=通道不可用。 */
+        int state(String pkg);
+    }
+
     public interface Listener {
         void onSessionStart(String pkg, long start);
 
@@ -53,6 +59,8 @@ public final class TrackingEngine {
     private long lastEndedAt;
     private long lastEndedStart;
     private long lastEventAt;
+    private Probe probe;
+    private long lastProbeAt;
     /** 收到 STOPPED 的时刻：稍等 1.5s，确认同包没有紧跟着 RESUME 再收尾。 */
     private long pendingStopAt;
     /** 上一次结束是「真的走了」（STOPPED / 划掉 / 杀进程），再启动应当开新段，不合并。 */
@@ -69,6 +77,11 @@ public final class TrackingEngine {
     public TrackingEngine(Set<String> games, Listener listener) {
         this.games = games;
         this.listener = listener;
+    }
+
+    /** 可选：由服务注入系统级进程探测（需要 LSPosed 模块）。 */
+    public void setProbe(Probe probe) {
+        this.probe = probe;
     }
 
     public void setGames(Set<String> games) {
@@ -270,6 +283,16 @@ public final class TrackingEngine {
     }
 
     public void sync(long now) {
+        // 兜底：长时间没有任何事件时，问一次进程表——进程没了就说明被杀/被划掉，
+        // 而有些 ROM 在这种情况不会补发 STOPPED。只在「久无事件」时探测，避免频繁打扰系统。
+        if (active != null && probe != null && now - lastEventAt > 90_000L
+                && now - lastProbeAt > 90_000L) {
+            lastProbeAt = now;
+            if (probe.state(active) == -1) {
+                closeAt(now);
+                hardExit = true;
+            }
+        }
         // 收尾只由 STOPPED / 息屏 / 锁屏驱动；PAUSED 可能是小窗盖上来，不能凭它收尾。
         if (pendingStopAt > 0 && now - pendingStopAt > 1500L) {
             String pkg = active;

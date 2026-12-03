@@ -19,6 +19,7 @@ import android.os.IBinder;
 
 import com.dsh.gamedock.App;
 import com.dsh.gamedock.R;
+import com.dsh.gamedock.core.ProcBridge;
 import com.dsh.gamedock.core.TimeText;
 import com.dsh.gamedock.data.Db;
 import com.dsh.gamedock.data.LibraryRepository;
@@ -154,6 +155,15 @@ public final class GameWatchService extends Service {
         refreshNames(true);
         engine = new TrackingEngine(LibraryRepository.get(this).trackablePackages(), recorder);
         engine.setOwnerPackage(getPackageName());
+        // 进程探测：只有在「90 秒没有事件」时才会被调用，用来兜住「杀进程没发 STOPPED」。
+        engine.setProbe(pkg -> {
+            int imp = ProcBridge.importanceOf(this, pkg);
+            if (imp == ProcBridge.PROC_UNKNOWN) return -2;
+            if (imp == ProcBridge.PROC_GONE) return -1;
+            if (imp == 0) return 0;
+            return imp <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+                    ? 1 : 0;
+        });
 
         thread = new HandlerThread("gamedock-watch");
         thread.start();
