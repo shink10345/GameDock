@@ -32,6 +32,13 @@ def main():
         ("docs/DEVELOPMENT.md", r"^- SHA-256：`[0-9a-f]{64}`$",
          f"- SHA-256：`{sha}`", "README SHA 行"),
 
+        ("README.md", r"^\*\*当前版本：[\d.]+（versionCode \d+）\*\*.*$",
+         f"**当前版本：{ver}（versionCode {code}）** · 最低 Android 8.0（API 26） · 目标 Android 15（API 35）",
+         "发布页 README 版本"),
+        ("docs/GITHUB_README.md", r"^\*\*当前版本：[\d.]+（versionCode \d+）\*\*.*$",
+         f"**当前版本：{ver}（versionCode {code}）** · 最低 Android 8.0（API 26） · 目标 Android 15（API 35）",
+         "GITHUB_README 版本"),
+
         ("docs/开始这里.md", r"^\| 版本 \|.*$",
          f"| 版本 | `{ver}`（versionCode `{code}`） |", "开始这里 版本"),
         ("docs/开始这里.md", r"^\| SHA-256 \|.*$",

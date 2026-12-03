@@ -7,12 +7,12 @@
 > 接手开发先看 [`docs/开始这里.md`](docs/开始这里.md)：当前状态、五分钟上手、硬性规则、已知取舍与待办。
 
 - 包名：`com.dsh.gamedock`
-- 版本：`0.45.29 (172)`
+- 版本：`0.45.29 (173)`
 - 最低系统：Android 8.0（API 26）
 - 目标系统：Android 15（API 35），已在 Android 17 / SDK 37 实机验证启动
 - 安装包：[`dist/GameDock.apk`](dist/GameDock.apk)
 - 设计基准：[Material 3](https://m3.material.io/)
-- SHA-256：`cc551b74203f2eee895a3e96b69153f0c576478ec944b11bdce6cd984f6374f8`
+- SHA-256：`8e4410276bbea9c8ceca07a166a89769055c426e375e5a0fb51a6f30ebb0b27b`
 
 ### 验证状态（2026-11-30）
 
