@@ -53,6 +53,12 @@ A 和 C 不冲突：A 负责「全库一次导入」，C 负责「以后每天�
 - 导入结果写 `games` + 一条「PC 累计时长」记录，**标注来源是聚合值**（详情页写「Steam 记录」）；
 - 导入是幂等的：同 appid 覆盖累计值，不产生重复游戏。
 
+### P1.5 · Steam 登录（0.46.x）
+
+- 应用内 WebView 打开 Steam 官方登录页（桌面 UA，支持扫码），登录后从 `steamLoginSecure`
+  cookie 取 SteamID64；**读库仍需 Web API Key**，登录只免去手动查 ID。
+- 不接触密码；拿到 ID 后清空 WebView cookie。账号密码直连客户端协议不做（2FA/凭据风险）。
+
 ### P2 · PC 助手（0.47.0 或视范围定 1.0.0）
 
 - Windows 托盘程序（独立仓库/独立目录 `DSH/gametrace-pc`，Go 或 C# 均可，不放进手机 APK）；

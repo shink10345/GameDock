@@ -196,14 +196,35 @@ public final class SteamSheet {
         LinearLayout content = sheet.content();
 
         TextView note = Ui.text(activity,
-                "在 Steam 网页（帮助 → Web API Key）申请只读 Key。凭据只存本机、不写日志、不导出。"
-                        + "个人资料里的「游戏详情」需要设为公开，否则读不到游戏列表。",
+                "两种方式：① 用 Steam 登录自动填 SteamID；② 手动填 SteamID64。"
+                        + "读取游戏库都需要一个只读 Web API Key（Steam 网页 → 帮助 → Web API Key），"
+                        + "凭据只存本机、不写日志、不导出；个人资料的「游戏详情」需要公开。",
                 11.5f, theme.onSurfaceVariant, Typeface.NORMAL);
         note.setLineSpacing(Ui.dp(activity, 2), 1f);
         content.addView(note);
 
         EditText steamId = field(activity, theme, "SteamID64", Prefs.get().steamId(),
                 InputType.TYPE_CLASS_NUMBER);
+
+        TextView loginResult = Ui.text(activity, "", 11f,
+                theme.onSurfaceVariant, Typeface.NORMAL);
+        loginResult.setLineSpacing(Ui.dp(activity, 2), 1f);
+        content.addView(loginResult);
+
+        M3Button steamLogin = new M3Button(activity, theme,
+                "用 Steam 登录自动填 SteamID64", 0, M3Button.TONAL);
+        LinearLayout.LayoutParams loginLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 46));
+        loginLp.topMargin = Ui.dp(activity, 8);
+        content.addView(steamLogin, loginLp);
+        steamLogin.setOnClickListener(v -> new com.dsh.gamedock.ui.SteamLoginDialog(
+                activity, theme, id -> {
+            steamId.setText(id);
+            Prefs.get().setSteamId(id);
+            loginResult.setText("已登录，SteamID64 已填入；还需要 Web API Key 才能读取游戏库。");
+            loginResult.setTextColor(theme.success);
+        }).show());
+
         content.addView(steamId, lp(activity, 56));
         EditText key = field(activity, theme, "Web API Key", Prefs.get().steamKey(),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
