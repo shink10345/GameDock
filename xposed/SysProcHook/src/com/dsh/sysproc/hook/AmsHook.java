@@ -5,6 +5,8 @@ import android.app.ActivityManager.RunningAppProcessInfo;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Binder;
+import android.os.Debug;
+import android.os.SystemClock;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -35,17 +37,35 @@ import de.robv.android.xposed.XposedHelpers;
  */
 public final class AmsHook {
 
-    /** 与游戏坞约定的标记：列表第一个元素的 processName，用于确认模块在线。 */
+    /** 与游戏坞约定的标记项 processName（追加在列表末尾，客户端遍历查找），用于确认模块在线。 */
     public static final String MARKER = "dsh:sysproc";
     /** 协议版本，放在标记项的 lru 字段里。 */
     public static final int PROTOCOL = 1;
 
     private static final String AMS = "com.android.server.am.ActivityManagerService";
     private static final String TARGET_PKG = "com.dsh.gamedock";
-    private static final String EXTRA = "sysproc_identity";
     private static final String TAG = Entry.TAG;
 
     private static volatile boolean installed;
+    /** 结果缓存：AMS + /proc 的整次查询约 1.3s，轮询时给系统框架减负（3 秒）。 */
+    private static final long CACHE_TTL_MS = 3000L;
+    private static volatile List<RunningAppProcessInfo> sCache;
+    private static volatile long sCacheAt;
+    /** getProcessMemoryInfo 按 pid 批次缓存，面板连续刷新时连内存也不用重算。 */
+    private static final Map<String, MemEntry> MEM_CACHE = new HashMap<>();
+    private static final int MEM_CACHE_MAX = 8;
+
+    private static final class MemEntry {
+        final Debug.MemoryInfo[] infos;
+        final long at;
+
+        MemEntry(Debug.MemoryInfo[] infos, long at) {
+            this.infos = infos;
+            this.at = at;
+        }
+    }
+    /** 当前 binder 线程是否正持有提权身份；after 钩子负责还原，before 会兜底清理残留。 */
+    private static final ThreadLocal<Long> PENDING = new ThreadLocal<>();
     /** -1 未解析；-2 解析失败（下次继续重试，避免启动早期永久关闭）。 */
     private static volatile int targetUid = -1;
 
@@ -71,23 +91,25 @@ public final class AmsHook {
             XposedHelpers.findAndHookMethod(ams, "getRunningAppProcesses", new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
-                    if (isTargetCaller()) {
-                        try {
-                            param.setObjectExtra(EXTRA, Binder.clearCallingIdentity());
-                        } catch (Throwable t) {
-                            XposedBridge.log("[" + TAG + "] clear identity failed: " + t);
-                        }
+                    clearStaleIdentity();
+                    if (!isTargetCaller()) return;
+                    List<RunningAppProcessInfo> cache = sCache;
+                    if (cache != null && android.os.SystemClock.uptimeMillis() - sCacheAt < CACHE_TTL_MS) {
+                        param.setResult(new ArrayList<>(cache));
+                        return;
                     }
+                    clearIdentitySafely();
                 }
 
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
-                    Object token = param.getObjectExtra(EXTRA);
-                    if (token == null) return;
-                    Binder.restoreCallingIdentity(((Long) token).longValue());
-                    param.setObjectExtra(EXTRA, null);
+                    if (!restoreIdentity()) return; // 走了缓存分支（或没提权）
                     try {
-                        decorate(param);
+                        List<RunningAppProcessInfo> snapshot = decorate(param);
+                        if (snapshot != null && !param.hasThrowable()) {
+                            sCache = snapshot;
+                            sCacheAt = android.os.SystemClock.uptimeMillis();
+                        }
                     } catch (Throwable t) {
                         XposedBridge.log("[" + TAG + "] decorate failed: " + t);
                     }
@@ -105,21 +127,42 @@ public final class AmsHook {
             XposedHelpers.findAndHookMethod(ams, "getProcessMemoryInfo", int[].class, new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
-                    if (isTargetCaller()) {
-                        try {
-                            param.setObjectExtra(EXTRA, Binder.clearCallingIdentity());
-                        } catch (Throwable t) {
-                            XposedBridge.log("[" + TAG + "] clear identity failed: " + t);
+                    clearStaleIdentity();
+                    if (!isTargetCaller()) return;
+                    String key = memKey(param);
+                    if (key != null) {
+                        synchronized (MEM_CACHE) {
+                            MemEntry e = MEM_CACHE.get(key);
+                            long now = SystemClock.uptimeMillis();
+                            if (e != null && now - e.at < CACHE_TTL_MS) {
+                                param.setResult(e.infos);
+                                return;
+                            }
+                            if (e != null) MEM_CACHE.remove(key);
                         }
                     }
+                    clearIdentitySafely();
                 }
 
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
-                    Object token = param.getObjectExtra(EXTRA);
-                    if (token != null) {
-                        Binder.restoreCallingIdentity(((Long) token).longValue());
-                        param.setObjectExtra(EXTRA, null);
+                    if (!restoreIdentity()) return;
+                    String key = memKey(param);
+                    Object result = param.getResult();
+                    if (key == null || !(result instanceof Debug.MemoryInfo[])) return;
+                    try {
+                        synchronized (MEM_CACHE) {
+                            long now = SystemClock.uptimeMillis();
+                            java.util.Iterator<Map.Entry<String, MemEntry>> it =
+                                    MEM_CACHE.entrySet().iterator();
+                            while (it.hasNext()) {
+                                if (now - it.next().getValue().at >= CACHE_TTL_MS) it.remove();
+                            }
+                            if (MEM_CACHE.size() >= MEM_CACHE_MAX) MEM_CACHE.clear();
+                            MEM_CACHE.put(key, new MemEntry((Debug.MemoryInfo[]) result, now));
+                        }
+                    } catch (Throwable t) {
+                        XposedBridge.log("[" + TAG + "] mem cache failed: " + t);
                     }
                 }
             });
@@ -134,7 +177,7 @@ public final class AmsHook {
     // 数据装饰：补 /proc 里的原生系统进程 + 在线标记
     // ------------------------------------------------------------------
 
-    private static void decorate(XC_MethodHook.MethodHookParam param) {
+    private static List<RunningAppProcessInfo> decorate(XC_MethodHook.MethodHookParam param) {
         Object raw = param.getResult();
         List<RunningAppProcessInfo> list = new ArrayList<>();
         if (raw instanceof List) {
@@ -160,6 +203,7 @@ public final class AmsHook {
         marker.lru = PROTOCOL;
         list.add(marker);
         param.setResult(list);
+        return list;
     }
 
     private static final class PkgCache {
@@ -320,6 +364,44 @@ public final class AmsHook {
             m.setAccessible(true);
             return m;
         }
+    }
+
+    /**
+     * 每次进入 before 先看当前 binder 线程有没有残留提权身份（after 未执行等极端情况）。
+     * 有就立刻归还，保证即使异常路径也不会让非目标调用以系统身份运行。
+     */
+    private static void clearStaleIdentity() {
+        Long stale = PENDING.get();
+        if (stale != null) {
+            PENDING.remove();
+            Binder.restoreCallingIdentity(stale.longValue());
+            XposedBridge.log("[" + TAG + "] recovered stale identity on binder thread");
+        }
+    }
+
+    /** 取提权身份并记录到当前线程；记录失败立刻还原，绝不让提权身份留在 binder 线程上。 */
+    private static void clearIdentitySafely() {
+        long token = Binder.clearCallingIdentity();
+        try {
+            PENDING.set(token);
+        } catch (Throwable t) {
+            Binder.restoreCallingIdentity(token);
+            XposedBridge.log("[" + TAG + "] store identity failed, restored: " + t);
+        }
+    }
+
+    /** 还原当前线程的提权身份；返回 false 表示本次没有提权（例如走了缓存）。 */
+    private static boolean restoreIdentity() {
+        Long token = PENDING.get();
+        PENDING.remove();
+        if (token == null) return false;
+        Binder.restoreCallingIdentity(token.longValue());
+        return true;
+    }
+
+    private static String memKey(XC_MethodHook.MethodHookParam param) {
+        Object a = param.args != null && param.args.length > 0 ? param.args[0] : null;
+        return a instanceof int[] ? java.util.Arrays.toString((int[]) a) : null;
     }
 
     private static boolean isTargetCaller() {

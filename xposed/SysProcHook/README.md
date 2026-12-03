@@ -1,4 +1,4 @@
-# 系统进程桥（LSPosed 模块 · v1.0.0）
+# 系统进程桥（LSPosed 模块 · v1.0.1）
 
 给 **游戏坞（`com.dsh.gamedock`）** 提供系统级运行进程列表的 LSPosed 模块。
 作用域只有一个：**系统框架（`android` / system_server）**。游戏坞侧不需要加载模块，
@@ -22,10 +22,14 @@
 两个钩子都只对 **uid 等于 `com.dsh.gamedock`** 的调用方生效，其它应用看到的仍是系统
 原本的过滤结果。
 
+`getRunningAppProcesses`（AMS 列表 + `/proc` 补全 + 标记项）和 `getProcessMemoryInfo`
+（按 pid 批次）的结果都会缓存 **3 秒**：连续刷新或轮询时直接返回缓存，不会每次都占用
+system_server 的 binder 线程去扫 `/proc` / 计算 PSS。
+
 ### 给游戏坞的协议
 
-- 列表里会额外放一个标记项：`processName = "dsh:sysproc"`、`pid = 0`、`uid = 0`，
-  `lru` 字段是协议版本（当前 `1`）。
+- 列表里会额外放一个标记项（**追加在末尾，不是第一个；客户端遍历查找，不依赖顺序**）：
+  `processName = "dsh:sysproc"`、`pid = 0`、`uid = 0`，`lru` 字段是协议版本（当前 `1`）。
 - 列表项就是标准 `ActivityManager.RunningAppProcessInfo`：`pid / uid / processName /
   pkgList / importance / lru` 都有；原生进程的 `pkgList` 为空、`importance` 为
   `IMPORTANCE_CACHED`。
