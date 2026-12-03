@@ -670,9 +670,10 @@ public final class MainActivity extends Activity implements Host {
                 }
             }
             final List<Game> result = games;
-            final List<GameStat> top = repo().topPlayed(3);
             // 场景重建（切主题）也走这里；不带上累计时长，卡片上的「累计 …」就会消失到下次 reload。
             final java.util.Map<String, Long> totals = repository.playTotals();
+            final List<GameStat> top = repository.topPlayed(3, totals);
+            prefetchIcons(games);
             runOnUiThread(() -> {
                 if (!alive()) return;
                 libraryPage.setPlayTotals(totals);
@@ -757,6 +758,24 @@ public final class MainActivity extends Activity implements Host {
     private long lastReloadAt;
     /** 记录服务发出的「游玩状态变化」广播：结束时立刻把「正在游玩」撤掉，不必等重载。 */
     private android.content.BroadcastReceiver activeReceiver;
+    /** 后台预热当前卡片尺寸的图标；开启图标取色时顺带预热 96dp 取色用的位图。 */
+    private void prefetchIcons(List<Game> games) {
+        if (games == null || games.isEmpty()) return;
+        java.util.ArrayList<String> pkgs = new java.util.ArrayList<>(games.size());
+        for (Game g : games) {
+            if (g != null && g.pkg != null) pkgs.add(g.pkg);
+        }
+        if (pkgs.isEmpty()) return;
+        int style = Prefs.get().cardStyle();
+        int cardSize = Ui.dp(this, style == com.dsh.gamedock.ui.widget.GameCard.STYLE_COMPACT ? 42
+                : style == com.dsh.gamedock.ui.widget.GameCard.STYLE_WIDE ? 64 : 50);
+        if (Prefs.get().cardTint() == 0) {
+            com.dsh.gamedock.util.AppIcons.prefetch(this, pkgs, cardSize, Ui.dp(this, 96));
+        } else {
+            com.dsh.gamedock.util.AppIcons.prefetch(this, pkgs, cardSize);
+        }
+    }
+
     private boolean activeReceiverOn;
 
     @Override
@@ -785,14 +804,17 @@ public final class MainActivity extends Activity implements Host {
             try {
                 UpdateCenter.checkInstalled(this);
                 if (!alive()) return;
-                List<Game> games = repo().visibleGames(Prefs.get().sortMode());
+                // 先查累计时长，排序和头版都复用它，避免同一张表被聚合三次。
                 java.util.Map<String, Long> totals = repo().playTotals();
+                List<Game> games = repo().visibleGames(Prefs.get().sortMode(), totals);
                 Shortcuts.update(this);
                 com.dsh.gamedock.widget.GameDockWidget.update(this);
                 String active = repo().activePackage();
                 int installedUpdates = repo().pendingUpdates();
                 int storeUpdates = repo().storeUpdateCount();
-                final java.util.List<com.dsh.gamedock.core.GameStat> top = repo().topPlayed(3);
+                final java.util.List<com.dsh.gamedock.core.GameStat> top = repo().topPlayed(3, totals);
+                // 图标解码放在后台：第一帧不再逐款读 PackageManager。
+                prefetchIcons(games);
                 runOnUiThread(() -> {
                     if (!alive()) return;
                     libraryPage.setPlayTotals(totals);

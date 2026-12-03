@@ -282,6 +282,9 @@ public final class DetailActivity extends Activity {
     private void load() {
         io.execute(() -> {
             GameDetail d = LibraryRepository.get(this).detail(pkg);
+            // 详情页顶部 84dp 图标先在这里解码好，render() 里就不用在主线程读 PackageManager。
+            com.dsh.gamedock.util.AppIcons.prefetch(this,
+                    java.util.Collections.singletonList(pkg), Ui.dp(this, 84));
             runOnUiThread(() -> {
                 detail = d;
                 if (d == null || d.game == null) {

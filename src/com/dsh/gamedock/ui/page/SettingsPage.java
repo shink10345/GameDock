@@ -63,6 +63,7 @@ public final class SettingsPage extends FrameLayout {
     private final FrameLayout body;
     private final ScrollView menuScroll;
     private final ScrollView[] sectionScrolls;
+    private final boolean[] sectionBuilt;
     private final LinearLayout[] sectionContents;
     /** 构建目标：buildXxx 把内容加到当前页。 */
     private LinearLayout content;
@@ -158,6 +159,7 @@ public final class SettingsPage extends FrameLayout {
 
         sectionScrolls = new ScrollView[PAGE_COUNT];
         sectionContents = new LinearLayout[PAGE_COUNT];
+        sectionBuilt = new boolean[PAGE_COUNT];
         for (int i = 0; i < PAGE_COUNT; i++) {
             ScrollView sv = new ScrollView(context);
             sv.setClipToPadding(false);
@@ -172,24 +174,31 @@ public final class SettingsPage extends FrameLayout {
             sectionScrolls[i] = sv;
             sectionContents[i] = column;
         }
-        content = sectionContents[0];
-        buildRecording(context);
-        content = sectionContents[1];
-        buildAppearance(context);
-        content = sectionContents[2];
-        buildUpdates(context);
-        content = sectionContents[3];
-        buildData(context);
-        content = sectionContents[4];
-        buildAbout(context);
-        content = sectionContents[NAV_PAGE];
-        buildNavPage(context);
-        content = sectionContents[CARD_PAGE];
-        buildCardPage(context);
-        content = sectionContents[ANIM_PAGE];
-        buildAnimationPage(context);
-        content = null;
+        // 二级页按需构建：冷启动与切主题都要重建整页，先建菜单即可；
+        // 真正打开某个二级页时再拼内容（首次打开会多几十毫秒，之后复用）。
         showPage(-1, false);
+    }
+
+    /** 首次进入某个二级页时构建它的内容；重复调用无副作用。 */
+    private void buildSection(int index) {
+        if (index < 0 || index >= PAGE_COUNT || sectionBuilt[index]) return;
+        sectionBuilt[index] = true;
+        content = sectionContents[index];
+        try {
+            switch (index) {
+                case 0: buildRecording(getContext()); break;
+                case 1: buildAppearance(getContext()); break;
+                case 2: buildUpdates(getContext()); break;
+                case 3: buildData(getContext()); break;
+                case 4: buildAbout(getContext()); break;
+                case NAV_PAGE: buildNavPage(getContext()); break;
+                case CARD_PAGE: buildCardPage(getContext()); break;
+                case ANIM_PAGE: buildAnimationPage(getContext()); break;
+                default: break;
+            }
+        } finally {
+            content = null;
+        }
         refreshState();
     }
 
@@ -296,6 +305,7 @@ public final class SettingsPage extends FrameLayout {
             pageHistory.push(previous);
         }
         subPage = index;
+        if (index >= 0) buildSection(index);
         headerTitle.setText(index < 0 ? "设置" : PAGE_TITLES[index]);
         headerTitle.setTextSize(com.dsh.gamedock.ui.M3E.HEADLINE_LARGE);
         headerSubtitle.setText(index < 0 ? "记录、外观与数据" : PAGE_SUBS[index]);

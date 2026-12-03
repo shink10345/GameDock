@@ -63,6 +63,14 @@ public final class LibraryRepository {
     }
 
     public List<Game> visibleGames(int sortMode) {
+        return visibleGames(sortMode, null);
+    }
+
+    /**
+     * @param totals 已经查好的历史总时长；按「时长」排序时传进来可省一次全表聚合，
+     *               传 null 时函数自己查。
+     */
+    public List<Game> visibleGames(int sortMode, Map<String, Long> totals) {
         ArrayList<Game> out = new ArrayList<>();
         for (Game g : db.allGames()) {
             if (g.installed && !g.hidden) out.add(g);
@@ -71,10 +79,11 @@ public final class LibraryRepository {
             Collator collator = Collator.getInstance(Locale.CHINA);
             Collections.sort(out, (a, b) -> collator.compare(a.title, b.title));
         } else if (sortMode == 2) {
-            Map<String, Long> totals = db.totalsByPkg(System.currentTimeMillis());
+            if (totals == null) totals = db.totalsByPkg(System.currentTimeMillis());
+            final Map<String, Long> byPkg = totals;
             Collections.sort(out, (a, b) -> {
-                long ta = totals.containsKey(a.pkg) ? totals.get(a.pkg) : 0L;
-                long tb = totals.containsKey(b.pkg) ? totals.get(b.pkg) : 0L;
+                long ta = byPkg.containsKey(a.pkg) ? byPkg.get(a.pkg) : 0L;
+                long tb = byPkg.containsKey(b.pkg) ? byPkg.get(b.pkg) : 0L;
                 if (ta != tb) return Long.compare(tb, ta);
                 return a.title.compareToIgnoreCase(b.title);
             });
@@ -318,11 +327,19 @@ public final class LibraryRepository {
 
     /** 首页“继续游玩”头版：最近 7 天游玩时长最高的游戏（最多 limit 款）。 */
     public List<GameStat> topPlayed(int limit) {
+        return topPlayed(limit, null);
+    }
+
+    /**
+     * @param lifetimeTotals 已查好的历史总时长（游戏库这次刷新本来就要用），
+     *                       传进来可省掉重复的一次全表聚合。
+     */
+    public List<GameStat> topPlayed(int limit, Map<String, Long> lifetimeTotals) {
         long now = System.currentTimeMillis();
         long from = now - 7L * 24 * 3600_000L;
         Map<String, Game> games = db.gameMap();
         Map<String, Integer> launches = db.launchCounts(from, now);
-        Map<String, Long> lifetime = db.totalsByPkg(now);
+        Map<String, Long> lifetime = lifetimeTotals != null ? lifetimeTotals : db.totalsByPkg(now);
         Map<String, GameStat> perGame = new HashMap<>();
         for (SessionRow row : db.sessionsBetween(from, now)) {
             Game game = games.get(row.pkg);

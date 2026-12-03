@@ -57,6 +57,10 @@ public final class GameCard extends FrameLayout {
     private boolean boundPinned;
     private boolean firstBind = true;
     private long totalMs;
+    /** 背景颜色 / 图标只在实际变化时才重设，避免每次刷新都新建 Drawable。 */
+    private int boundBgColor;
+    private boolean bgApplied;
+    private Bitmap boundIcon;
     private String boundChannel = "";
 
     public GameCard(Context context, Theme theme, Game game, boolean active,
@@ -303,7 +307,12 @@ public final class GameCard extends FrameLayout {
         return view;
     }
 
-    /** 全部游戏卡片背景：0 图标取色（HSV 规整），1 跟随主题。 */
+    /**
+     * 全部游戏卡片背景：0 图标取色（HSV 规整），1 跟随主题。
+     *
+     * <p>每次刷新都会重绑所有卡片，而换背景要新建 Drawable 并触发重绘；
+     * 颜色没变时直接跳过（取色结果本身有缓存，比对成本可以忽略）。</p>
+     */
     private void applyCardBackground() {
         int color = theme.surfaceContainerHigh;
         if (com.dsh.gamedock.data.Prefs.get().cardTint() == 0 && game != null) {
@@ -313,6 +322,9 @@ public final class GameCard extends FrameLayout {
                 color = com.dsh.gamedock.ui.theme.Tint.of(icon[0], theme);
             }
         }
+        if (bgApplied && color == boundBgColor) return;
+        bgApplied = true;
+        boundBgColor = color;
         setBackground(Ui.rounded(getContext(), color, com.dsh.gamedock.ui.M3E.SHAPE_M));
     }
 
@@ -328,27 +340,30 @@ public final class GameCard extends FrameLayout {
     /** totalMs：历史累计游玩时长，用于卡片上的“累计 …”。 */
     public void bind(Game game, boolean active, long totalMs) {
         this.game = game;
-        applyCardBackground();
-        this.game = game;
         this.active = active;
         this.totalMs = Math.max(0, totalMs);
+        applyCardBackground();
         setContentDescription(game.title + "，"
                 + (game.channelName.isEmpty() ? "未知渠道" : game.channelName));
 
+        // 图标没变就不重设：setImageBitmap 会新建 BitmapDrawable 并触发重绘。
         Bitmap bitmap = AppIcons.load(getContext(), game.pkg, iconSize);
-        if (bitmap != null) {
-            iconView.setImageBitmap(bitmap);
-            iconView.setVisibility(View.VISIBLE);
-            letterView.setVisibility(View.GONE);
-        } else {
-            iconView.setImageDrawable(null);
-            iconView.setVisibility(View.GONE);
-            letterView.setText(firstLetter(game.title));
-            letterView.setVisibility(View.VISIBLE);
+        if (bitmap != boundIcon) {
+            boundIcon = bitmap;
+            if (bitmap != null) {
+                iconView.setImageBitmap(bitmap);
+                iconView.setVisibility(View.VISIBLE);
+                letterView.setVisibility(View.GONE);
+            } else {
+                iconView.setImageDrawable(null);
+                iconView.setVisibility(View.GONE);
+                letterView.setText(firstLetter(game.title));
+                letterView.setVisibility(View.VISIBLE);
+            }
         }
 
-        boolean known = !game.channelName.isEmpty();
-        String channel = known ? game.channelName : "未知渠道";
+        // 渠道徽标只在渠道变化时重建 Spannable 与背景。
+        String channel = game.channelName.isEmpty() ? "未知渠道" : game.channelName;
         if (!channel.equals(boundChannel)) {
             boundChannel = channel;
             // 渠道标志：前导色点用渠道品牌色 + 渠道名，比纯文字更易扫读。
@@ -360,8 +375,8 @@ public final class GameCard extends FrameLayout {
                     com.dsh.gamedock.ui.M3E.SHAPE_FULL));
             chip.setPadding(Ui.dp(getContext(), 8), Ui.dp(getContext(), 4),
                     Ui.dp(getContext(), 10), Ui.dp(getContext(), 4));
+            chip.setTextColor(theme.onSecondaryContainer);
         }
-        chip.setTextColor(theme.onSecondaryContainer);
 
         titleView.setText(game.title);
         transitionMark(starView, boundFavorite, game.favorite);

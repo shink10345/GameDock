@@ -10,6 +10,8 @@ public final class Prefs {
     private static Prefs instance;
 
     private final SharedPreferences sp;
+    /** {@link #noTrack()} 的解析缓存；写入时置空。 */
+    private volatile java.util.Set<String> noTrackCache;
 
     private Prefs(Context context) {
         sp = context.getApplicationContext().getSharedPreferences(FILE, Context.MODE_PRIVATE);
@@ -32,15 +34,26 @@ public final class Prefs {
         sp.edit().putBoolean("auto_track", value).apply();
     }
 
-    /** 不记录时长的包名集合（逗号分隔存储）。 */
+    /**
+     * 不记录时长的包名集合（逗号分隔存储）。
+     *
+     * <p>卡片每次绑定都会问一次「这款不计时吗」，原先每次都要 split + 重建 Set；
+     * 这里缓存解析结果（只读集合），写入时失效。</p>
+     */
     public java.util.Set<String> noTrack() {
+        java.util.Set<String> cached = noTrackCache;
+        if (cached != null) return cached;
         java.util.Set<String> set = new java.util.HashSet<>();
         String raw = sp.getString("no_track", "");
-        if (raw == null || raw.isEmpty()) return set;
-        for (String part : raw.split(",")) {
-            if (!part.trim().isEmpty()) set.add(part.trim());
+        if (raw != null && !raw.isEmpty()) {
+            for (String part : raw.split(",")) {
+                String pkg = part.trim();
+                if (!pkg.isEmpty()) set.add(pkg);
+            }
         }
-        return set;
+        cached = java.util.Collections.unmodifiableSet(set);
+        noTrackCache = cached;
+        return cached;
     }
 
     public long lastVersionCode() {
@@ -130,9 +143,10 @@ public final class Prefs {
 
     public void setNoTrack(String pkg, boolean noTrack) {
         if (pkg == null || pkg.isEmpty()) return;
-        java.util.Set<String> set = noTrack();
+        java.util.Set<String> set = new java.util.HashSet<>(noTrack());
         if (noTrack) set.add(pkg); else set.remove(pkg);
         sp.edit().putString("no_track", join(set)).apply();
+        noTrackCache = null;
     }
 
     private static String join(java.util.Set<String> set) {
