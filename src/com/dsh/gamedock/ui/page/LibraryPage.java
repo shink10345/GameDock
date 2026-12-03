@@ -434,6 +434,10 @@ public final class LibraryPage extends FrameLayout {
             }
             grid.removeAllViews();
         }
+        long pcTotalMs = 0;
+        for (Game g : filtered) {
+            if (g.isPc()) pcTotalMs += Math.max(0L, g.externalMs);
+        }
         for (int i = 0; i < filtered.size(); i++) {
             Game game = filtered.get(i);
             boolean isActive = game.pkg.equals(activePkg);
@@ -445,7 +449,7 @@ public final class LibraryPage extends FrameLayout {
                         this::openDetail, this::showGameActions, cardStyle);
                 cards.put(game.pkg, card);
             }
-            card.bind(game, isActive, totalMs);
+            card.bind(game, isActive, totalMs, pcTotalMs);
             if (!sameOrder) grid.addView(card, cardParams());
             if (animate && created) {
                 card.setAlpha(0f);
@@ -515,6 +519,10 @@ public final class LibraryPage extends FrameLayout {
         if (updateBanner != null) updateBanner.setVisibility(upd ? VISIBLE : GONE);
         applyHeroVisibility();
         applyScanEntry();
+        if (grid != null) {
+            grid.setColumnCount(columns());
+            for (GameCard c : cards.values()) c.setLayoutParams(cardParams());
+        }
         refreshPcOverview();
         rebuildFilterChips();
         renderFilterChange();
@@ -933,6 +941,7 @@ public final class LibraryPage extends FrameLayout {
     }
 
     private int columns() {
+        if (board == 1) return 1;   // PC 板块是单列信息行
         return cardStyle == GameCard.STYLE_COMPACT ? 1 : 2;
     }
 

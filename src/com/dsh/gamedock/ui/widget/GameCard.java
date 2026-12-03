@@ -70,8 +70,13 @@ public final class GameCard extends FrameLayout {
     private boolean iconBound;
     private String boundChannel = "";
 
-    /** PC 卡片：图标位换成 Steam 宽幅大图，向右渐隐进图标盒底色。 */
+    /** PC 卡片：整卡大图。 */
     private ArtworkView artView;
+    /** PC 列表行：时长数字、上次游玩与占比条。 */
+    private TextView hoursView;
+    private TextView lastView;
+    private ShareBar shareBar;
+    private long pcTotalMs;
 
     public GameCard(Context context, Theme theme, Game game, boolean active,
                     OnGame onClick, OnGame onLongClick) {
@@ -128,55 +133,58 @@ public final class GameCard extends FrameLayout {
     }
 
     /**
-     * PC 卡片：Steam 大图铺满整张卡片，圆角随卡片裁切；底部加暗色渐变保证文字可读。
+     * PC 列表行（参考「封面 + 大时长 + 进度条」的信息排布，用本应用自己的
+     * M3 颜色/圆角/字号重排，不照搬）：左侧圆角封面缩略图，右侧标题、时长、
+     * 上次游玩与「占总时长比例」细条。
      */
     private void buildPcCard(Context context) {
-        boolean compact = style == STYLE_COMPACT;
-        boolean wide = style == STYLE_WIDE;
-        int height = Ui.dp(context, compact ? 92 : (wide ? 180 : 150));
-        int radius = compact ? com.dsh.gamedock.ui.M3E.SHAPE_M : com.dsh.gamedock.ui.M3E.SHAPE_L;
+        LinearLayout row = Ui.row(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         artView = new ArtworkView(context, theme);
-        artView.setFadeColor(boundBgColor);
-        artView.setBackground(Ui.rounded(context, 0x00000000, radius));
+        artView.setScrim(false);
+        artView.setBackground(Ui.rounded(context, theme.surfaceContainerLowest,
+                com.dsh.gamedock.ui.M3E.SHAPE_M));
         artView.setClipToOutline(true);
-        addView(artView, new LayoutParams(LayoutParams.MATCH_PARENT, height));
+        row.addView(artView, new LinearLayout.LayoutParams(
+                Ui.dp(context, 104), Ui.dp(context, 60)));
 
-        LinearLayout content = Ui.column(context);
-        content.setPadding(Ui.dp(context, 12), Ui.dp(context, compact ? 8 : 10),
-                Ui.dp(context, 12), Ui.dp(context, compact ? 8 : 12));
-        addView(content, new LayoutParams(LayoutParams.MATCH_PARENT, height));
-
-        LinearLayout chipRow = Ui.row(context);
-        View spacer = new View(context);
-        chipRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        chip = buildChip(context);
-        chipRow.addView(chip);
-        content.addView(chipRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        View filler = new View(context);
-        content.addView(filler, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout texts = Ui.column(context);
+        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        textsLp.leftMargin = Ui.dp(context, 12);
+        row.addView(texts, textsLp);
 
         LinearLayout titleRow = titleRow(context, true);
-        titleView.setShadowLayer(Ui.dp(context, 2), 0, Ui.dp(context, 1), 0xCC000000);
-        content.addView(titleRow, new LinearLayout.LayoutParams(
+        chip = buildChip(context);
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipLp.leftMargin = Ui.dp(context, 6);
+        titleRow.addView(chip, chipLp);
+        texts.addView(titleRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        metaView = metaText(context, Gravity.START);
-        metaView.setShadowLayer(Ui.dp(context, 2), 0, Ui.dp(context, 1), 0xCC000000);
-        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
+        LinearLayout hoursRow = Ui.row(context);
+        hoursRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hoursRowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        metaLp.topMargin = Ui.dp(context, 4);
-        content.addView(metaView, metaLp);
+        hoursRowLp.topMargin = Ui.dp(context, 4);
+        texts.addView(hoursRow, hoursRowLp);
 
-        infoView = infoText(context, Gravity.START);
-        infoView.setShadowLayer(Ui.dp(context, 2), 0, Ui.dp(context, 1), 0xCC000000);
-        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        infoLp.topMargin = Ui.dp(context, 2);
-        content.addView(infoView, infoLp);
+        hoursView = Ui.text(context, "", 18f, theme.onSurface, Typeface.BOLD);
+        hoursRow.addView(hoursView);
+        View spacer = new View(context);
+        hoursRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        lastView = Ui.text(context, "", 11f, theme.onSurfaceVariant, Typeface.NORMAL);
+        lastView.setGravity(Gravity.END);
+        hoursRow.addView(lastView);
+
+        shareBar = new ShareBar(context, theme);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 4));
+        barLp.topMargin = Ui.dp(context, 8);
+        texts.addView(shareBar, barLp);
     }
 
     /** 标准 2 列：图标 + 渠道徽标一行，下面是名称与状态。 */
@@ -412,10 +420,16 @@ public final class GameCard extends FrameLayout {
         private String pkg;
         private boolean requested;
         private int fadeColor = 0;
+        private boolean scrim = true;
 
         ArtworkView(Context context, Theme theme) {
             super(context);
             this.theme = theme;
+        }
+
+        void setScrim(boolean value) {
+            scrim = value;
+            invalidate();
         }
 
         void setFadeColor(int color) {
@@ -471,6 +485,7 @@ public final class GameCard extends FrameLayout {
             canvas.drawBitmap(bitmap,
                     new Rect((int) sx, (int) sy, (int) (sx + sw), (int) (sy + sh)),
                     new RectF(0, 0, w, h), paint);
+            if (!scrim) return;
             // 整卡先压一层暗色，再从上往下加深：标题与时长压在图上也能读清。
             paint.setAlpha(255);
             paint.setColor(0x33000000);
@@ -495,6 +510,11 @@ public final class GameCard extends FrameLayout {
     }
 
     /** totalMs：历史累计游玩时长，用于卡片上的“累计 …”。 */
+    public void bind(Game game, boolean active, long totalMs, long pcTotalMs) {
+        this.pcTotalMs = Math.max(0, pcTotalMs);
+        bind(game, active, totalMs);
+    }
+
     public void bind(Game game, boolean active, long totalMs) {
         this.game = game;
         this.active = active;
@@ -618,13 +638,8 @@ public final class GameCard extends FrameLayout {
         String meta;
         int metaColor = theme.onSurfaceVariant;
         if (game.isPc()) {
-            // PC 记录只有聚合时长：副标题给「上次游玩」，来源已经由渠道徽标说明。
-            if (game.lastPlayed > 0) {
-                meta = "上次 " + TimeText.relative(game.lastPlayed, now);
-            } else {
-                meta = game.sourceDevice.isEmpty() ? "PC 记录" : game.sourceDevice + " 记录";
-            }
-            metaColor = theme.onSurfaceVariant;
+            updatePcRow(now);
+            return;
         } else if (active) {
             meta = "正在游玩";
             metaColor = theme.success;
@@ -644,8 +659,59 @@ public final class GameCard extends FrameLayout {
         } else {
             meta = "上次 " + TimeText.relative(game.lastPlayed, now);
         }
-        metaView.setText(meta);
-        metaView.setTextColor(metaColor);
+        if (metaView != null) {
+            metaView.setText(meta);
+            metaView.setTextColor(metaColor);
+        }
+    }
+
+    /** PC 行的三个数据：累计时长、上次游玩、占总时长比例。 */
+    private void updatePcRow(long now) {
+        if (hoursView == null) return;
+        long ms = Math.max(0L, game.externalMs);
+        double hours = ms / 3_600_000.0;
+        if (ms >= 3_600_000L) {
+            hoursView.setText(String.format(java.util.Locale.US, "%.1f", hours) + " 小时");
+        } else if (ms > 0) {
+            hoursView.setText(Math.max(1, Math.round(ms / 60_000.0)) + " 分钟");
+        } else {
+            hoursView.setText("—");
+        }
+        lastView.setText(game.lastPlayed > 0
+                ? "上次 " + TimeText.relative(game.lastPlayed, now) : "");
+        float fraction = pcTotalMs > 0 ? (float) (hours / (pcTotalMs / 3_600_000.0)) : 0f;
+        shareBar.setFraction(fraction);
+    }
+
+    /** 细长的占比条：轨道 + 主题色填充，两端圆角。 */
+    private static final class ShareBar extends View {
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float fraction;
+
+        ShareBar(Context context, Theme theme) {
+            super(context);
+            trackPaint.setColor(Theme.alpha(theme.onSurfaceVariant, 0.18f));
+            fillPaint.setColor(theme.primary);
+        }
+
+        void setFraction(float value) {
+            fraction = Math.max(0f, Math.min(1f, value));
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float h = getHeight();
+            float w = getWidth();
+            float r = h / 2f;
+            canvas.drawRoundRect(0, 0, w, h, r, r, trackPaint);
+            if (fraction > 0) {
+                // 占比很小时也给一个圆点，看得见“有数据”，不至于整条空着。
+                float fill = Math.max(h, w * fraction);
+                canvas.drawRoundRect(0, 0, fill, h, r, r, fillPaint);
+            }
+        }
     }
 
     private static String firstLetter(String title) {
