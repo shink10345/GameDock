@@ -110,6 +110,23 @@ public final class Prefs {
         sp.edit().putInt("card_tint", value).apply();
     }
 
+    /** Steam 导入用的账号凭据：只存本地，不写日志、不导出。 */
+    public String steamId() {
+        return sp.getString("steam_id", "");
+    }
+
+    public void setSteamId(String value) {
+        sp.edit().putString("steam_id", value == null ? "" : value).apply();
+    }
+
+    public String steamKey() {
+        return sp.getString("steam_key", "");
+    }
+
+    public void setSteamKey(String value) {
+        sp.edit().putString("steam_key", value == null ? "" : value).apply();
+    }
+
     /** 数据页里的「系统进程」入口：默认隐藏，点「数据」标题后显示。 */
     public boolean sysProcEntry() {
         return sp.getBoolean("sys_proc_entry", false);

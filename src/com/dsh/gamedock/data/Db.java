@@ -38,7 +38,7 @@ import java.util.Locale;
 public final class Db extends SQLiteOpenHelper {
 
     private static final String NAME = "gamedock.db";
-    private static final int VERSION = 5;
+    private static final int VERSION = 6;
     private static volatile Db instance;
 
     private static final String GAME_COLS =
@@ -47,7 +47,7 @@ public final class Db extends SQLiteOpenHelper {
                     + "version_code,updated_at,previous_version,update_seen,"
                     + "available_version,available_source,available_checked_at,"
                     + "favorite,pinned,tags,note,title_override,channel_override,not_game,"
-                    + "ignored_version";
+                    + "ignored_version,platform,external_id,source_device,external_ms,duration_source";
 
     private Db(Context context) {
         super(context.getApplicationContext(), NAME, null, VERSION);
@@ -97,7 +97,12 @@ public final class Db extends SQLiteOpenHelper {
                 + "title_override INTEGER NOT NULL DEFAULT 0,"
                 + "channel_override INTEGER NOT NULL DEFAULT 0,"
                 + "not_game INTEGER NOT NULL DEFAULT 0,"
-                + "ignored_version TEXT NOT NULL DEFAULT '')");
+                + "ignored_version TEXT NOT NULL DEFAULT '',"
+                + "platform TEXT NOT NULL DEFAULT 'android',"
+                + "external_id TEXT NOT NULL DEFAULT '',"
+                + "source_device TEXT NOT NULL DEFAULT '',"
+                + "external_ms INTEGER NOT NULL DEFAULT 0,"
+                + "duration_source INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE TABLE sessions ("
                 + "pkg TEXT NOT NULL,"
                 + "start_ms INTEGER NOT NULL,"
@@ -127,6 +132,14 @@ public final class Db extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 6) {
+            // PC 板块：平台、外部来源、聚合时长。旧记录一律视为 Android 会话数据。
+            db.execSQL("ALTER TABLE games ADD COLUMN platform TEXT NOT NULL DEFAULT 'android'");
+            db.execSQL("ALTER TABLE games ADD COLUMN external_id TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE games ADD COLUMN source_device TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE games ADD COLUMN external_ms INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE games ADD COLUMN duration_source INTEGER NOT NULL DEFAULT 0");
+        }
         if (oldVersion < 5) {
             db.execSQL("ALTER TABLE games ADD COLUMN ignored_version TEXT NOT NULL DEFAULT ''");
         }
@@ -334,6 +347,12 @@ public final class Db extends SQLiteOpenHelper {
         g.channelOverride = c.getInt(29) != 0;
         g.notGame = c.getInt(30) != 0;
         g.ignoredVersion = c.getString(31);
+        g.platform = c.getString(32);
+        g.externalId = c.getString(33);
+        g.sourceDevice = c.getString(34);
+        g.externalMs = c.getLong(35);
+        g.durationSource = c.getInt(36);
+        if (g.platform == null || g.platform.isEmpty()) g.platform = Game.PLATFORM_ANDROID;
         return g;
     }
 
@@ -799,7 +818,7 @@ public final class Db extends SQLiteOpenHelper {
         try {
             JSONObject root = new JSONObject();
             root.put("app", "GameDock");
-            root.put("schema", 5);
+            root.put("schema", 6);
             root.put("exported_at", System.currentTimeMillis());
             JSONArray games = new JSONArray();
             try (Cursor c = getReadableDatabase().rawQuery(
@@ -839,6 +858,11 @@ public final class Db extends SQLiteOpenHelper {
                     o.put("channel_override", g.channelOverride);
                     o.put("not_game", g.notGame);
                     o.put("ignored_version", g.ignoredVersion);
+                    o.put("platform", g.platform);
+                    o.put("external_id", g.externalId);
+                    o.put("source_device", g.sourceDevice);
+                    o.put("external_ms", g.externalMs);
+                    o.put("duration_source", g.durationSource);
                     games.put(o);
                 }
             }
@@ -900,7 +924,7 @@ public final class Db extends SQLiteOpenHelper {
         if (!"GameDock".equals(root.optString("app"))) {
             throw new IllegalArgumentException("不是 GameDock 备份");
         }
-        if (root.optInt("schema", 4) > 5) {
+        if (root.optInt("schema", 4) > 6) {
             throw new IllegalArgumentException("备份来自更高版本");
         }
         JSONArray games = root.optJSONArray("games");
@@ -951,6 +975,12 @@ public final class Db extends SQLiteOpenHelper {
                 cv.put("channel_override", o.optBoolean("channel_override") ? 1 : 0);
                 cv.put("not_game", o.optBoolean("not_game") ? 1 : 0);
                 cv.put("ignored_version", o.optString("ignored_version"));
+                // schema 6 起：平台与外部聚合时长；旧备份缺字段时按 Android 会话处理。
+                cv.put("platform", o.optString("platform", Game.PLATFORM_ANDROID));
+                cv.put("external_id", o.optString("external_id"));
+                cv.put("source_device", o.optString("source_device"));
+                cv.put("external_ms", o.optLong("external_ms"));
+                cv.put("duration_source", o.optInt("duration_source"));
                 db.insertWithOnConflict("games", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
             }
             if (sessions != null) {
@@ -1080,7 +1110,62 @@ public final class Db extends SQLiteOpenHelper {
         try (Cursor c = getReadableDatabase().rawQuery(sql, new String[]{String.valueOf(now)})) {
             while (c.moveToNext()) out.put(c.getString(0), c.getLong(1));
         }
+        // PC 等外部来源只有聚合值：并进「累计」，不写会话表（避免污染趋势/时段）。
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT pkg,external_ms FROM games WHERE external_ms>0", null)) {
+            while (c.moveToNext()) {
+                String pkg = c.getString(0);
+                Long old = out.get(pkg);
+                out.put(pkg, (old == null ? 0L : old) + c.getLong(1));
+            }
+        }
         return out;
+    }
+
+    /** 清空某个平台的记录（PC 板块「清除 PC 数据」用）。 */
+    public synchronized int deletePlatform(String platform) {
+        return getWritableDatabase().delete("games", "platform=?",
+                new String[]{platform == null ? Game.PLATFORM_PC : platform});
+    }
+
+    /**
+     * 写入/更新一条外部来源（PC）游戏。
+     *
+     * <p>按 pkg 去重；已存在时只更新外部字段与最后游玩，保留用户的收藏/置顶/标签/标题覆盖。
+     * 外部记录没有会话，所以 installed 视为「在库里」，launchable=false。</p>
+     */
+    public synchronized void upsertExternalGame(Game game) {
+        if (game == null || game.pkg == null || game.pkg.isEmpty()) return;
+        SQLiteDatabase db = getWritableDatabase();
+        Game old = findGame(game.pkg);
+        ContentValues cv = new ContentValues();
+        cv.put("platform", game.platform == null ? Game.PLATFORM_PC : game.platform);
+        cv.put("external_id", game.externalId == null ? "" : game.externalId);
+        cv.put("source_device", game.sourceDevice == null ? "" : game.sourceDevice);
+        cv.put("external_ms", Math.max(0L, game.externalMs));
+        cv.put("duration_source", 1);
+        if (old == null) {
+            cv.put("pkg", game.pkg);
+            cv.put("title", game.title == null ? game.pkg : game.title);
+            cv.put("channel_name", game.channelName == null ? "" : game.channelName);
+            cv.put("channel_id", game.channelId == null ? "" : game.channelId);
+            cv.put("source", Game.SOURCE_MANUAL);
+            cv.put("hidden", 0);
+            cv.put("launchable", 0);
+            cv.put("installed", 1);
+            cv.put("added_at", game.addedAt > 0 ? game.addedAt : System.currentTimeMillis());
+            cv.put("last_played", game.lastPlayed);
+            db.insert("games", null, cv);
+            return;
+        }
+        if (!old.titleOverride && game.title != null && !game.title.isEmpty()) {
+            cv.put("title", game.title);
+        }
+        if (!old.channelOverride && game.channelName != null && !game.channelName.isEmpty()) {
+            cv.put("channel_name", game.channelName);
+        }
+        if (game.lastPlayed > old.lastPlayed) cv.put("last_played", game.lastPlayed);
+        db.update("games", cv, "pkg=?", new String[]{game.pkg});
     }
 
     public int sessionCount(String pkg) {

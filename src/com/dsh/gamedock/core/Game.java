@@ -1,8 +1,8 @@
 package com.dsh.gamedock.core;
 
 /**
- * 游戏库中的一条记录。手机板块由已安装应用扫描得到；后续 PC / 主机板块
- * 可以复用同样的字段（platform 字段留待扩展）。
+ * 游戏库中的一条记录。手机板块由已安装应用扫描得到；PC 板块复用同样的字段，
+ * 用 {@link #platform} 区分，聚合时长放在 {@link #externalMs}，不进会话表。
  */
 public final class Game {
 
@@ -49,6 +49,25 @@ public final class Game {
     public boolean channelOverride;
     /** 用户标记“不是游戏”，保留隐藏记录但不再出现在库中。 */
     public boolean notGame;
+
+    /** 平台：手机（默认）/ PC / 主机。PC 记录由导入生成，不可启动。 */
+    public static final String PLATFORM_ANDROID = "android";
+    public static final String PLATFORM_PC = "pc";
+    public static final String PLATFORM_CONSOLE = "console";
+
+    public String platform = PLATFORM_ANDROID;
+    /** 外部来源 id：Steam 为 appid，留空表示无外部来源。 */
+    public String externalId = "";
+    /** 数据来源设备/程序，例如 "steam"、"pc-agent"。 */
+    public String sourceDevice = "";
+    /** 外部聚合时长（毫秒）：Steam 等只有总时长、没有会话记录。 */
+    public long externalMs;
+    /** 时长来源：0=本机会话汇总，1=外部聚合值。 */
+    public int durationSource;
+
+    public boolean isPc() {
+        return PLATFORM_PC.equals(platform);
+    }
 
     public Game() {
     }

@@ -100,6 +100,9 @@ public final class LibraryPage extends FrameLayout {
     private int storeUpdateCount;
     private boolean usageGranted;
     private TextView[] filterChips = new TextView[0];
+    /** 平台范围：0=全部，1=手机，2=PC；只有存在 PC 游戏时才显示切换。 */
+    private com.dsh.gamedock.ui.widget.SegmentedControl platformSeg;
+    private int platformMode;
     private int topInset;
     private int bottomInset;
     private int savedScroll;
@@ -210,6 +213,18 @@ public final class LibraryPage extends FrameLayout {
         ghLp.topMargin = Ui.dp(context, 18);
         content.addView(gridHeader, ghLp);
 
+        // PC 板块：有 PC 游戏时才出现「全部 / 手机 / PC」范围切换。
+        platformSeg = new com.dsh.gamedock.ui.widget.SegmentedControl(context, theme,
+                new String[]{"全部", "手机", "PC"}, 0, index -> {
+                    platformMode = index;
+                    renderFilterChange();
+                });
+        platformSeg.setVisibility(GONE);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 42));
+        plp.topMargin = Ui.dp(context, 8);
+        content.addView(platformSeg, plp);
+
         filterBar = Ui.row(context);
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -261,6 +276,7 @@ public final class LibraryPage extends FrameLayout {
     /** 扫描开始时清掉筛选/搜索，避免"扫完看不到新游戏"。 */
     public void resetFilterForScan() {
         filterMode = 0;
+        platformMode = 0;
         tagFilter = "";
         query = "";
         if (searchInput != null) searchInput.setText("");
@@ -386,6 +402,7 @@ public final class LibraryPage extends FrameLayout {
     }
 
     private void render(boolean animate, int slideDirection) {
+        updatePlatformSeg();
         List<Game> filtered = filterGames();
         boolean sameOrder = sameOrder(filtered);
         Map<String, int[]> before = null;
@@ -467,10 +484,24 @@ public final class LibraryPage extends FrameLayout {
         }
     }
 
+    /** 有 PC 游戏才显示平台切换；没有时回到「全部」。 */
+    private void updatePlatformSeg() {
+        if (platformSeg == null) return;
+        boolean hasPc = false;
+        for (Game g : games) {
+            if (g.isPc()) { hasPc = true; break; }
+        }
+        if (!hasPc) platformMode = 0;
+        platformSeg.setVisibility(hasPc ? VISIBLE : GONE);
+        if (hasPc) platformSeg.setSelected(platformMode);
+    }
+
     private List<Game> filterGames() {
         List<Game> out = new ArrayList<>();
         String q = query.trim().toLowerCase(Locale.ROOT);
         for (Game g : games) {
+            if (platformMode == 1 && g.isPc()) continue;
+            if (platformMode == 2 && !g.isPc()) continue;
             if (filterMode == 1 && !g.favorite) continue;
             if (Features.UPDATES && filterMode == 2
                     && !g.hasStoreUpdate() && !g.hasPendingUpdate()) continue;
@@ -670,6 +701,10 @@ public final class LibraryPage extends FrameLayout {
             emptyTitle.setText("没有找到匹配的游戏");
             emptyBody.setText("换个关键词试试，或者清除搜索条件。");
             setEmptyAction("清除搜索", false);
+        } else if (platformMode == 2) {
+            emptyTitle.setText("PC 板块还没有游戏");
+            emptyBody.setText("在「设置 → 数据 → PC 数据」里导入 Steam 库，\n或等 PC 助手接入后自动同步。");
+            setEmptyAction("查看全部", false);
         } else if (!tagFilter.isEmpty()) {
             emptyTitle.setText("「" + tagFilter + "」下还没有游戏");
             emptyBody.setText("给游戏加上这个标签，或切回全部。");

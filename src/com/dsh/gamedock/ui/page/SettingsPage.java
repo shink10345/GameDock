@@ -1073,6 +1073,11 @@ public final class SettingsPage extends FrameLayout {
         healthStatus = health.status;
         addDivider(card);
         statusRow(card, Icons.of("bug"), "识别诊断", null, "", true, host::openDiagnostics);
+        addDivider(card);
+        statusRow(card, Icons.of("apps"), "PC 数据",
+                "Steam 导入、手动添加与清除", "", true,
+                () -> com.dsh.gamedock.ui.SteamSheet.show(
+                        (android.app.Activity) getContext(), theme, host));
         sysProcDivider = addDivider(card);
         sysProcRow = statusRow(card, Icons.of("grid"), "系统进程",
                 "LSPosed 模块读取系统级运行进程", "", true, host::openSysProc).row;
