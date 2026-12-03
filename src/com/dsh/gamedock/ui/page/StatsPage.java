@@ -52,7 +52,11 @@ public final class StatsPage extends FrameLayout {
     private final TextView streakText;
     private final TextView longestText;
     private final TextView sessionsText;
-    private final TextView trendText;
+    private final LinearLayout compareBlock;
+    private final View thisBar;
+    private final View lastBar;
+    private final TextView thisValue;
+    private final TextView lastValue;
     private final TextView hourText;
     private TextView trendHourPct;
     private LinearLayout lengthBar;
@@ -232,9 +236,28 @@ public final class StatsPage extends FrameLayout {
         insightHead.addView(Ui.text(context, "时段分析", com.dsh.gamedock.ui.M3E.TITLE_MEDIUM,
                         theme.onSurface, Typeface.BOLD),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        trendText = Ui.text(context, "", 11f, theme.onSurfaceVariant, Typeface.BOLD);
-        insightHead.addView(trendText);
         insightCard.addView(insightHead);
+
+        // 「较上期」用两条归一化的横条对比，不再堆百分比：上期基数很小的时候
+        // +993% 这种数字既没有参照也看不懂，条长一眼就能比出来。
+        compareBlock = Ui.column(context);
+        TextView compareTitle = Ui.text(context, "较上期", 10f,
+                theme.onSurfaceVariant, Typeface.NORMAL);
+        LinearLayout.LayoutParams ctlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ctlp.topMargin = Ui.dp(context, 10);
+        compareBlock.addView(compareTitle, ctlp);
+
+        thisBar = new View(context);
+        thisBar.setBackground(Ui.rounded(context, theme.primary, 3));
+        thisValue = compareValue(context);
+        compareBlock.addView(compareRow(context, "本期", thisBar, thisValue));
+
+        lastBar = new View(context);
+        lastBar.setBackground(Ui.rounded(context, Theme.alpha(theme.onSurfaceVariant, 0.55f), 3));
+        lastValue = compareValue(context);
+        compareBlock.addView(compareRow(context, "上期", lastBar, lastValue));
+        insightCard.addView(compareBlock);
 
         LinearLayout insightRow = Ui.row(context);
         LinearLayout.LayoutParams irlp = new LinearLayout.LayoutParams(
@@ -657,6 +680,62 @@ public final class StatsPage extends FrameLayout {
         });
     }
 
+    /** 对比行的数值：右对齐、固定宽度，两行数字不会左右乱跳。 */
+    private TextView compareValue(Context context) {
+        TextView value = Ui.text(context, "", 11f, theme.onSurface, Typeface.BOLD);
+        value.setGravity(Gravity.END);
+        return value;
+    }
+
+    /** 「本期 / 上期」一行：标签 + 轨道 + 数值。 */
+    private LinearLayout compareRow(Context context, String label, View bar, TextView value) {
+        LinearLayout row = Ui.row(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = Ui.dp(context, 6);
+        row.setLayoutParams(rowLp);
+
+        row.addView(Ui.text(context, label, 10f, theme.onSurfaceVariant, Typeface.NORMAL),
+                new LinearLayout.LayoutParams(Ui.dp(context, 28), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout track = Ui.row(context);
+        track.setBackground(Ui.rounded(context, Theme.alpha(theme.surfaceVariant, 0.22f), 3));
+        track.setPadding(Ui.dp(context, 1), Ui.dp(context, 1),
+                Ui.dp(context, 1), Ui.dp(context, 1));
+        track.addView(bar, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        View spacer = new View(context);
+        track.addView(spacer, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, 0.0001f));
+        LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(
+                0, Ui.dp(context, 6), 1f);
+        trackLp.leftMargin = Ui.dp(context, 8);
+        trackLp.rightMargin = Ui.dp(context, 8);
+        trackLp.gravity = Gravity.CENTER_VERTICAL;
+        row.addView(track, trackLp);
+
+        row.addView(value, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return row;
+    }
+
+    /** 用权重切分轨道长度：fraction=0.35 就是占 35%。 */
+    private static void setBarFraction(View bar, double fraction) {
+        if (bar == null || !(bar.getParent() instanceof LinearLayout)) return;
+        LinearLayout track = (LinearLayout) bar.getParent();
+        float f = (float) Math.max(0d, Math.min(1d, fraction));
+        LinearLayout.LayoutParams barLp = (LinearLayout.LayoutParams) bar.getLayoutParams();
+        barLp.weight = Math.max(f, 0.0001f);
+        bar.setLayoutParams(barLp);
+        View spacer = track.getChildAt(1);
+        if (spacer != null && spacer.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams sp = (LinearLayout.LayoutParams) spacer.getLayoutParams();
+            sp.weight = Math.max(1f - f, 0.0001f);
+            spacer.setLayoutParams(sp);
+        }
+    }
+
     private void apply(Stats stats, boolean animate) {
         if (stats.frame.range != range) return;
         long shown = stats.totalMs;
@@ -682,22 +761,19 @@ public final class StatsPage extends FrameLayout {
         streakText.setText(stats.currentStreak + " 天");
         longestText.setText(stats.longestSessionMs <= 0 ? "—" : TimeText.precise(stats.longestSessionMs));
         sessionsText.setText(stats.sessions + " 次");
-        if (stats.previousTotalMs >= 30 * 60_000L) {
-            long delta = stats.totalMs - stats.previousTotalMs;
-            int pct = (int) Math.round(delta * 100.0 / stats.previousTotalMs);
-            // 基数太小时百分比没有意义，夹在 ±999% 内显示。
-            if (pct > 999) pct = 999;
-            if (pct < -999) pct = -999;
-            trendText.setText("较上期 " + (pct >= 0 ? "+" : "") + pct + "%");
-            trendText.setTextColor(pct >= 0 ? theme.success : theme.error);
-        } else if (stats.totalMs > 0) {
-            // 上期不足 30 分钟：改用绝对差值，比"上期数据过少"更有信息量。
-            long delta = stats.totalMs - stats.previousTotalMs;
-            String sign = delta >= 0 ? "+" : "−";
-            trendText.setText("较上期 " + sign + TimeText.precise(Math.abs(delta)));
-            trendText.setTextColor(delta >= 0 ? theme.success : theme.error);
-        } else {
-            trendText.setText("");
+        // 本期 / 上期两条横条：长度按较大值归一，数值精确到秒。
+        long previous = stats.previousTotalMs;
+        boolean hasCompare = stats.totalMs > 0 || previous > 0;
+        compareBlock.setVisibility(hasCompare ? View.VISIBLE : View.GONE);
+        if (hasCompare) {
+            long max = Math.max(stats.totalMs, previous);
+            thisValue.setText(TimeText.precise(stats.totalMs));
+            lastValue.setText(previous > 0 ? TimeText.precise(previous) : "无记录");
+            setBarFraction(thisBar, max <= 0 ? 0d : stats.totalMs / (double) max);
+            setBarFraction(lastBar, max <= 0 ? 0d : previous / (double) max);
+            int barColor = stats.totalMs > previous ? theme.success
+                    : stats.totalMs < previous ? theme.error : theme.primary;
+            thisBar.setBackground(Ui.rounded(getContext(), barColor, 3));
         }
         int bestHour = 0;
         long hourTotal = 0;

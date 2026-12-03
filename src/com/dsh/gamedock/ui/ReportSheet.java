@@ -289,9 +289,10 @@ public final class ReportSheet {
             return stats.totalMs > 0 ? "首次统计，暂无上期对比" : "本期还没有记录";
         }
         long delta = stats.totalMs - stats.previousTotalMs;
-        int pct = Math.round(delta * 100f / stats.previousTotalMs);
-        if (pct == 0) return "与上期持平";
-        return "较上期 " + (pct > 0 ? "+" : "") + pct + "%";
+        if (delta == 0) return "与上期持平";
+        // 不报百分比：上期基数很小时会冒出 +993% 这种看不懂的数字，直接说多了/少了多久。
+        String span = TimeText.compact(Math.abs(delta));
+        return delta > 0 ? "比上期多 " + span : "比上期少 " + span;
     }
 
     private static int trendColor(Theme theme, Stats stats) {
