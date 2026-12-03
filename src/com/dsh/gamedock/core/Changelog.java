@@ -24,6 +24,10 @@ public final class Changelog {
     /** 新版本在最前。 */
     public static List<Entry> all() {
         List<Entry> list = new ArrayList<>();
+        list.add(new Entry("0.45.23", "2026-12-03",
+                "面板随键盘抬起/落下改为轻微回弹曲线，到位不再硬停。",
+                "候选栏展开、收起这类小幅变化直接生效，避免面板跟着抖。",
+                "为不走标准键盘高度上报的第三方输入法补了兜底估算。"));
         list.add(new Entry("0.45.22", "2026-12-03",
                 "键盘弹出后，面板不再顶到状态栏，也不再被强行拉满：高度按内容收缩，超出才在面板内滚动，并加了短过渡。"));
         list.add(new Entry("0.45.21", "2026-12-03",
