@@ -153,6 +153,20 @@
 - 手动纠错：标记“不是游戏”后阻止自动识别再次加入；详情页可恢复自动标题/渠道。
 - 识别诊断：查看每款游戏的置信度、命中证据与渠道来源，方便调整规则。
 
+### PC 板块（0.46.0）
+
+- 数据模型：`games` 增加 `platform / external_id / source_device / external_ms / duration_source`（库版本 v6，
+  只加列）；PC 记录 `pkg = "pc:steam:<appid>"` 或 `"pc:manual:<hash>"`，不写 `sessions`。
+- 导入：`core/SteamImport` 走 Steam Web API `GetOwnedGames`（只读，0 分钟游戏跳过），
+  `Preview`/`Db.upsertExternalGame` 按 pkg 去重更新，保留用户的收藏/置顶/标签/标题覆盖。
+- 口径：聚合时长只在 `Db.totalsByPkg` 与详情 `totalMs` 里并入「累计」，不进周期统计；
+  统计页用独立一行说明「PC 累计（聚合值，不计入周期）」。
+- 界面：游戏库「全部 / 手机 / PC」筛选、PC 卡片（Steam 徽标 + 上次游玩 + 累计）、
+  详情页禁用启动并显示来源/AppID/口径；长按菜单按平台分支（PC 为收藏/置顶/编辑/删除）。
+- 数据链路：`markMissing` 只处理 Android 平台，重新扫描不会把 PC 记录标为已卸载；
+  更新检查、桌面快捷方式、小组件「最近游戏」全部跳过 PC。
+- 备份 schema 6 带平台字段，旧备份缺字段按 Android 处理；PC 数据面板支持清除手动记录与全部 PC 数据。
+
 ### 系统进程（LSPosed 模块 / root 备用）
 
 - 入口：设置 → 数据 → **系统进程**。展示系统级运行进程：进程名、PID、UID、包名、
