@@ -84,8 +84,10 @@ public final class StatRow extends LinearLayout {
         clp.topMargin = Ui.dp(context, 3);
         right.addView(count, clp);
         java.text.DecimalFormat nf = new java.text.DecimalFormat("0");
+        // 固定 82dp 在大字体（1.3×）下会把「123.5 小时」这类数值裁掉，改成下限 82dp、可随内容变宽。
+        right.setMinimumWidth(Ui.dp(context, 82));
         LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(
-                Ui.dp(context, 82), ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rightLp.leftMargin = Ui.dp(context, 8);
         addView(right, rightLp);
     }

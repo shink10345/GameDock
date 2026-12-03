@@ -74,12 +74,20 @@ public final class Sheet extends Dialog {
 
         root.addView(panel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        // 窗口铺满全屏后，系统的「点外部关闭」不再生效，这里自己实现；
+        // 面板本身要吃掉点击，避免面板内空白处误关。
+        panel.setClickable(true);
+        root.setClickable(true);
+        root.setOnClickListener(v -> dismiss());
         setContentView(root);
 
         Window window = getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            // 高度必须撑满窗口：否则弹出键盘时窗口不会被 resize，面板下半截（输入框、按钮）
+            // 会被压在键盘底下。配合 ADJUST_RESIZE，面板会整体抬到键盘上方。
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             window.setGravity(Gravity.BOTTOM);
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.setDimAmount(0.22f);

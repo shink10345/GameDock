@@ -82,26 +82,30 @@ public final class AddGamesSheet {
         final List<GameScanner.AppEntry>[] holder = new List[]{new ArrayList<>()};
         final Map<String, String[]>[] pinyinHolder = new Map[]{new HashMap<String, String[]>()};
         io.execute(() -> {
-            List<GameScanner.AppEntry> apps = new GameScanner(activity).listLaunchableApps();
-            Set<String> existing = new HashSet<>();
-            for (Game g : host.repo().allGames()) existing.add(g.pkg);
-            List<GameScanner.AppEntry> filtered = new ArrayList<>();
-            for (GameScanner.AppEntry entry : apps) {
-                if (!existing.contains(entry.pkg)) filtered.add(entry);
+            try {
+                List<GameScanner.AppEntry> apps = new GameScanner(activity).listLaunchableApps();
+                Set<String> existing = new HashSet<>();
+                for (Game g : host.repo().allGames()) existing.add(g.pkg);
+                List<GameScanner.AppEntry> filtered = new ArrayList<>();
+                for (GameScanner.AppEntry entry : apps) {
+                    if (!existing.contains(entry.pkg)) filtered.add(entry);
+                }
+                holder[0] = filtered;
+                // 拼音转写走 ICU，别放在按键回调里跑：先把索引算好。
+                final Map<String, String[]> pinyin = new HashMap<>();
+                for (GameScanner.AppEntry entry : filtered) {
+                    pinyin.put(entry.pkg, Pinyin.index(entry.label));
+                }
+                pinyinHolder[0] = pinyin;
+                activity.runOnUiThread(() -> {
+                    hint.setText(filtered.isEmpty() ? "所有可启动应用都已收录" : "");
+                    hint.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
+                    render(activity, theme, host, sheet, list, filtered, "", pinyin);
+                });
+            } finally {
+                // 读列表抛异常时也要回收线程，避免每开一次面板漏一个线程。
+                io.shutdown();
             }
-            holder[0] = filtered;
-            // 拼音转写走 ICU，别放在按键回调里跑：先把索引算好。
-            final Map<String, String[]> pinyin = new HashMap<>();
-            for (GameScanner.AppEntry entry : filtered) {
-                pinyin.put(entry.pkg, Pinyin.index(entry.label));
-            }
-            pinyinHolder[0] = pinyin;
-            activity.runOnUiThread(() -> {
-                hint.setText(filtered.isEmpty() ? "所有可启动应用都已收录" : "");
-                hint.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
-                render(activity, theme, host, sheet, list, filtered, "", pinyin);
-            });
-            io.shutdown();
         });
 
         input.addTextChangedListener(new TextWatcher() {
