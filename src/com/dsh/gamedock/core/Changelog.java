@@ -24,6 +24,8 @@ public final class Changelog {
     /** 新版本在最前。 */
     public static List<Entry> all() {
         List<Entry> list = new ArrayList<>();
+        list.add(new Entry("0.45.27", "2026-12-03",
+                "优化启动与回到前台时的重复刷新：短时间内只加载一次，扫描或编辑后的刷新仍会补上。"));
         list.add(new Entry("0.45.26", "2026-12-03",
                 "打开详情页不再闪：入场全程不透明，不再做页面缩放、磨砂层缩放和表面层淡入，点击时也不再同步抓全屏快照。"));
         list.add(new Entry("0.45.25", "2026-12-03",
