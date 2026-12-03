@@ -30,6 +30,8 @@ public final class Sheet extends Dialog {
     private final MaxScrollView scroll;
     private final LinearLayout panel;
     private FrameLayout root;
+    private int lastIme = -1;
+    private int statusTop;
     private boolean closing;
 
     public Sheet(Context context, Theme theme, String title) {
@@ -115,8 +117,10 @@ public final class Sheet extends Dialog {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                 nav = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom;
                 ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                statusTop = insets.getInsets(android.view.WindowInsets.Type.statusBars()).top;
             } else {
                 nav = insets.getSystemWindowInsetBottom();
+                statusTop = insets.getSystemWindowInsetTop();
             }
             applyKeyboardOffset(nav, ime);
             return insets;
@@ -127,40 +131,31 @@ public final class Sheet extends Dialog {
         int bottomPad = Ui.dp(context, 12) + (ime > 0 ? 0 : nav);
         panel.setPadding(panel.getPaddingLeft(), 0, panel.getPaddingRight(), bottomPad);
 
-        FrameLayout.LayoutParams lp = null;
-        if (panel.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-            lp = (FrameLayout.LayoutParams) panel.getLayoutParams();
-        }
-        if (lp == null) return;
+        if (!(panel.getLayoutParams() instanceof FrameLayout.LayoutParams)) return;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) panel.getLayoutParams();
+        if (lp.bottomMargin == ime && lastIme == ime) return;
+        lastIme = ime;
 
+        int rootH = root.getHeight() > 0 ? root.getHeight()
+                : getContext().getResources().getDisplayMetrics().heightPixels;
+        int topInset = statusTop;
+        int scrollMax = 0;
         if (ime > 0) {
-            // 抬到键盘上方，并把这个高度作为面板的上限，内容在面板内滚动。
-            int rootH = root.getHeight() > 0 ? root.getHeight()
-                    : getContext().getResources().getDisplayMetrics().heightPixels;
-            int avail = Math.max(Ui.dp(context, 160), rootH - ime);
-            if (lp.bottomMargin != ime || lp.height != avail) {
-                lp.bottomMargin = ime;
-                lp.height = avail;
-                panel.setLayoutParams(lp);
-                LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) scroll.getLayoutParams();
-                slp.height = 0;
-                slp.weight = 1f;
-                scroll.setLayoutParams(slp);
-            }
-            final View focused = root.findFocus();
-            if (focused != null) {
-                scroll.post(() -> focused.requestRectangleOnScreen(
-                        new android.graphics.Rect(0, 0, focused.getWidth(), focused.getHeight()), false));
-            }
-        } else if (lp.bottomMargin != 0 || lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
-            lp.bottomMargin = 0;
-            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-            panel.setLayoutParams(lp);
-            LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) scroll.getLayoutParams();
-            slp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-            slp.weight = 0f;
-            scroll.setLayoutParams(slp);
+            // 面板顶部不能顶到状态栏：可用高度 = 窗口高 - 键盘 - 状态栏 - 一点留白。
+            int fixed = Math.max(0, panel.getHeight() - scroll.getHeight());
+            int avail = rootH - ime - topInset - Ui.dp(context, 8);
+            scrollMax = Math.max(Ui.dp(context, 120), avail - fixed);
         }
+
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.KITKAT) {
+            android.transition.TransitionManager.beginDelayedTransition(root,
+                    new android.transition.AutoTransition()
+                            .setDuration(Motion.duration(Motion.SHORT)));
+        }
+        scroll.setMaxHeightOverride(scrollMax);
+        lp.bottomMargin = ime;
+        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        panel.setLayoutParams(lp);
     }
 
     public Sheet setTitle(String title) {
@@ -298,14 +293,25 @@ public final class Sheet extends Dialog {
     }
 
     private static final class MaxScrollView extends ScrollView {
+        private int maxOverride;
+
         MaxScrollView(Context context) {
             super(context);
             setVerticalScrollBarEnabled(false);
         }
 
+        /** 键盘弹出时把可用高度压进来；0 表示不额外限制。 */
+        void setMaxHeightOverride(int px) {
+            if (maxOverride != px) {
+                maxOverride = px;
+                requestLayout();
+            }
+        }
+
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
             int max = Math.round(getResources().getDisplayMetrics().heightPixels * 0.68f);
+            if (maxOverride > 0) max = Math.min(max, maxOverride);
             int heightMode = MeasureSpec.getMode(heightMeasureSpec);
             int heightSize = MeasureSpec.getSize(heightMeasureSpec);
             int spec;
