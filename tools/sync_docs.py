@@ -57,8 +57,8 @@ def main():
          f"| 版本 | `{ver}（versionCode {code}）` |", "记忆 版本"),
         ("docs/记忆.md", r"^\| SHA-256 \|.*$",
          f"| SHA-256 | `{sha}` |", "记忆 SHA"),
-        ("docs/记忆.md", r"^\| 本地产物 \|.*$",
-         f"| 本地产物 | `dist/GameDock.apk` 与 `/sdcard/Download/DSH/{apk}`（哈希一致） |", "记忆 产物"),
+        ("docs/记忆.md", r"^\| (本地副本|本地产物) \|.*$",
+         f"| 本地副本 | `/sdcard/Download/DSH/{apk}`（只留最新一版） |", "记忆 副本"),
     ]
     if date:
         rules.append(("docs/记忆.md", r"^> 最后更新：.*$",

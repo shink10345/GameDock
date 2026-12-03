@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# 发布：版本名 +1，括号里的 versionCode 保持不变，构建后上传 GitHub。
+# 发布：版本名按「修改号 → 次版本 → 主版本」升级，括号里的 versionCode 保持不变，构建后上传 GitHub。
 #
-#   bash tools/publish.sh 0.45.28 --reviewed
+#   bash tools/publish.sh 0.45.31 --reviewed          # 普通发布：修改号 +1
+#   bash tools/publish.sh 0.46.0  --reviewed --minor  # 重大更新：次版本 +1，修改号归 0
+#   bash tools/publish.sh 1.0.0   --reviewed --major  # 颠覆性更新：主版本 +1，其余归 0
+#
+# 版本级别由用户拍板，默认（不带开关）按修改号 +1。
 #
 # 前提（缺一不可，见 docs/记忆.md §2.5）：
 #   1. 代码二次审查：tools/check.sh 全绿 + 人工通读本次 diff
@@ -15,17 +19,20 @@ cd "$ROOT"
 VER=""
 REVIEWED=0
 DRY=0
+BUMP="patch"
 while [ $# -gt 0 ]; do
   case "$1" in
     --reviewed) REVIEWED=1; shift ;;
     --dry-run) DRY=1; shift ;;
-    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    --minor) BUMP="minor"; shift ;;
+    --major) BUMP="major"; shift ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     -*) echo "未知选项: $1" >&2; exit 2 ;;
     *) VER="$1"; shift ;;
   esac
 done
 
-[ -n "$VER" ] || { echo "用法: bash tools/publish.sh <新版本名> --reviewed" >&2; exit 2; }
+[ -n "$VER" ] || { echo "用法: bash tools/publish.sh <新版本名> --reviewed [--minor|--major]" >&2; exit 2; }
 echo "$VER" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "版本名格式应为 x.y.z" >&2; exit 2; }
 
 if [ "$REVIEWED" != 1 ]; then
@@ -43,20 +50,24 @@ fi
 
 CUR_NAME=$(grep -oE '^VERSION_NAME=[0-9.]+' build.sh | cut -d= -f2)
 CUR_CODE=$(grep -oE '^VERSION_CODE=[0-9]+' build.sh | cut -d= -f2)
-# 版本名格式：0.<次版本>.<修改号>，修改号 0–99；到 100 时进位到次版本（patch 归 0）。
-echo "$CUR_NAME" | grep -qE '^0\.[0-9]+\.[0-9]+$' \
-  || { echo "当前版本名 $CUR_NAME 不符合 0.<次版本>.<修改号>" >&2; exit 1; }
-CUR_PATCH=${CUR_NAME##*.}
-[ "$CUR_PATCH" -le 99 ] || { echo "当前修改号 $CUR_PATCH 超过 99，应先进位" >&2; exit 1; }
-EXPECT=$(echo "$CUR_NAME" | awk -F. '{
-  major=$1; minor=$2; patch=$3+1;
-  if (patch > 99) { minor+=1; patch=0 }
-  print major"."minor"."patch
+# 版本名格式：主版本.次版本.修改号，修改号不设上限。
+echo "$CUR_NAME" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' \
+  || { echo "当前版本名 $CUR_NAME 不符合 主版本.次版本.修改号" >&2; exit 1; }
+EXPECT=$(echo "$CUR_NAME" | awk -F. -v bump="$BUMP" '{
+  major=$1+0; minor=$2+0; patch=$3+0;
+  if (bump == "major") { print (major+1)".0.0" }
+  else if (bump == "minor") { print major"."(minor+1)".0" }
+  else { print major"."minor"."(patch+1) }
 }')
 
-# 版本名只在发布时 +1，且只能 +1
 if [ "$VER" != "$EXPECT" ]; then
-  echo "当前版本名是 $CUR_NAME，发布时应为 $EXPECT（版本名只在发布时 +1）。" >&2
+  echo "当前版本名是 $CUR_NAME，" >&2
+  case "$BUMP" in
+    major) echo "颠覆性更新应发布 $EXPECT（主版本 +1，其余归 0，需带 --major）。" >&2 ;;
+    minor) echo "重大更新应发布 $EXPECT（次版本 +1，修改号归 0，需带 --minor）。" >&2 ;;
+    *)     echo "普通发布应为 $EXPECT（修改号 +1）。" >&2 ;;
+  esac
+  echo "版本级别由用户拍板，不能跳号或自编。" >&2
   exit 1
 fi
 
@@ -68,7 +79,7 @@ fi
 
 # 要发布的版本必须有 Changelog 条目（迭代时已累积到当前版本名下）
 if [ "$DRY" = 1 ]; then
-  echo "[dry] 将把版本名 $CUR_NAME -> $VER（versionCode 保持 $CUR_CODE）、构建并上传"
+  echo "[dry] 将把版本名 $CUR_NAME -> $VER（级别 $BUMP，versionCode 保持 $CUR_CODE）、构建并上传"
   echo "[dry] 待发布说明："
   sed -n 's/^- /  · /p' docs/待发布说明.md 2>/dev/null || echo "  （空）"
   exit 0
