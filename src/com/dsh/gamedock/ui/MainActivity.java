@@ -712,9 +712,25 @@ public final class MainActivity extends Activity implements Host {
         });
     }
 
+    private long lastReloadAt;
+
     @Override
     public void reloadLibrary() {
         if (!alive()) return;
+        // 冷启动 bootstrap + onResume 会连着触发两次；同一小段时间内只跑一次，
+        // 避免重复的数据库查询、图标读取和商店检查（启动时最明显的开销）。
+        long nowMs = android.os.SystemClock.uptimeMillis();
+        long since = nowMs - lastReloadAt;
+        if (since < 700L) {
+            // 不要直接丢弃：稍后补一次，否则扫描/编辑刚完成时的刷新会丢。
+            if (root != null) {
+                root.postDelayed(() -> {
+                    if (alive()) reloadLibrary();
+                }, 700L - since + 16L);
+            }
+            return;
+        }
+        lastReloadAt = nowMs;
         // 同一时刻只跑一次；期间的新请求合并成结束后再跑一次。
         if (!reloadInFlight.compareAndSet(false, true)) {
             reloadPending.set(true);

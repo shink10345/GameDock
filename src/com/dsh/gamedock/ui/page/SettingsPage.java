@@ -1,5 +1,6 @@
 package com.dsh.gamedock.ui.page;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.graphics.Color;
@@ -48,6 +49,12 @@ public final class SettingsPage extends FrameLayout {
             "悬浮样式、高度、宽度与圆角", "继续游玩卡片与全部游戏卡片的背景取色", "页面切换与动画速率（全局生效）"};
 
     private final Host host;
+    private LinearLayout rootSection;
+    private TextView rootStatusText;
+    private TextView usagePlusStatusText;
+    private M3Switch realUsageSwitch;
+    private int archTaps;
+    private long archTapAt;
     private final Theme theme;
     private final LinearLayout header;
     private final TextView headerTitle;
@@ -1132,9 +1139,13 @@ public final class SettingsPage extends FrameLayout {
         statusRow(card, Icons.of("history"), "更新历史", "查看历代版本与主要变化",
                 "", true, host::openChangelog);
         addDivider(card);
-        statusRow(card, Icons.of("phone"), "全平台架构", "手机板块已实现，PC / 主机板块共用领域层", "", false, null);
+        statusRow(card, Icons.of("phone"), "全平台架构",
+                "手机板块已实现，PC / 主机板块共用领域层", "", false, this::onArchTap);
         addDivider(card);
         statusRow(card, Icons.of("verified"), "Material Symbols", "Apache License 2.0 · Google LLC", "", false, null);
+
+        buildRootSection(context);
+        if (Prefs.get().rootEnhance()) refreshRootState();
 
         TextView footer = Ui.text(context, "Material 3 设计 · 本地优先 · 联网仅检查更新", 11f,
                 theme.onSurfaceVariant, Typeface.NORMAL);
@@ -1143,6 +1154,141 @@ public final class SettingsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         flp.topMargin = Ui.dp(context, 16);
         content.addView(footer, flp);
+    }
+
+    // ------------------------------------------------------------------
+    // Root 增强（隐藏）：关于页「全平台架构」连点 5 次开启
+    // ------------------------------------------------------------------
+
+    private void onArchTap() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - archTapAt > 3000L) archTaps = 0;
+        archTapAt = now;
+
+        if (Prefs.get().rootEnhance()) {
+            showRootEnabled();
+            return;
+        }
+        archTaps++;
+        if (archTaps < 5) return;
+        archTaps = 0;
+
+        boolean rooted = com.dsh.gamedock.core.RootBridge.probe();
+        if (!rooted) {
+            host.snack("未检测到 root，无法开启增强");
+            return;
+        }
+        Prefs.get().setRootEnhance(true);
+        if (rootSection != null) {
+            rootSection.setVisibility(View.VISIBLE);
+            rootSection.setAlpha(0f);
+            rootSection.setTranslationY(Ui.dp(getContext(), 8));
+            rootSection.animate().alpha(1f).translationY(0f)
+                    .setDuration(Motion.duration(220)).start();
+        }
+        refreshRootState();
+        host.snack("已开启 root 增强");
+    }
+
+    private void showRootEnabled() {
+        boolean rooted = com.dsh.gamedock.core.RootBridge.cached();
+        boolean real = Prefs.get().realUsage();
+        String body = "Root： " + (rooted ? "已授权" : "未授权")
+                + "\n真实使用时长： " + (real ? "已开启（UsagePlus）" : "未开启")
+                + "\n\n在下方「Root 增强」里可以切换真实使用时长。";
+        new M3Dialog((Activity) getContext(), theme, "已开启 root 增强", body, "关闭", "好", null).show();
+    }
+
+    private void buildRootSection(Context context) {
+        LinearLayout wrap = Ui.column(context);
+        TextView label = Ui.text(context, "Root 增强", 12f, theme.primary, Typeface.BOLD);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        llp.leftMargin = Ui.dp(context, 6);
+        llp.topMargin = Ui.dp(context, 18);
+        llp.bottomMargin = Ui.dp(context, 7);
+        wrap.addView(label, llp);
+
+        LinearLayout card = Ui.column(context);
+        card.setBackground(Ui.card(context, theme));
+        card.setPadding(Ui.dp(context, 6), Ui.dp(context, 4),
+                Ui.dp(context, 6), Ui.dp(context, 4));
+
+        RowRef root = statusRow(card, Icons.of("verified"), "Root 权限",
+                "读取系统级数据需要 root", "", false, () -> {
+                    com.dsh.gamedock.core.RootBridge.probe();
+                    refreshRootState();
+                });
+        rootStatusText = root.status;
+        addDivider(card);
+
+        realUsageSwitch = new M3Switch(context, theme, Prefs.get().realUsage());
+        realUsageSwitch.setOnCheckedChange(on -> {
+            Prefs.get().setRealUsage(on);
+            com.dsh.gamedock.core.RealUsage.invalidate();
+            refreshRootState();
+        });
+        card.addView(toggleRow(context, Icons.of("timer"), "真实使用时长",
+                "来自 UsagePlus：只在亮屏且解锁时计时", realUsageSwitch),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        addDivider(card);
+
+        RowRef up = statusRow(card, Icons.of("sync"), "UsagePlus",
+                "com.dsh.usageplus · 点按刷新", "", false, () -> {
+                    com.dsh.gamedock.core.RealUsage.invalidate();
+                    refreshRootState();
+                });
+        usagePlusStatusText = up.status;
+
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wrap.addView(card, clp);
+        wrap.setVisibility(Prefs.get().rootEnhance() ? View.VISIBLE : View.GONE);
+        rootSection = wrap;
+        content.addView(wrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    /** Root 状态与 UsagePlus 数据都要走 su + 读库，放后台算，算完回主线程。 */
+    private void refreshRootState() {
+        if (rootStatusText == null) return;
+        final Context context = getContext();
+        boolean rooted = com.dsh.gamedock.core.RootBridge.cached();
+        rootStatusText.setText(rooted ? "已授权" : "未授权");
+        rootStatusText.setTextColor(rooted ? theme.success : theme.error);
+        if (realUsageSwitch != null) realUsageSwitch.setEnabled(rooted);
+
+        final boolean installed = com.dsh.gamedock.core.RealUsage.installed(context);
+        final boolean enabled = Prefs.get().realUsage();
+        if (!installed) {
+            usagePlusStatusText.setText("未安装");
+            usagePlusStatusText.setTextColor(theme.onSurfaceVariant);
+            return;
+        }
+        if (!rooted || !enabled) {
+            usagePlusStatusText.setText(enabled ? "需要 root" : "已关闭");
+            usagePlusStatusText.setTextColor(theme.onSurfaceVariant);
+            return;
+        }
+        usagePlusStatusText.setText("读取中…");
+        new Thread(() -> {
+            java.util.Map<String, Long> map = com.dsh.gamedock.core.RealUsage.today(context);
+            long total = 0L;
+            for (Long v : map.values()) total += v == null ? 0L : v;
+            final String text = map.isEmpty()
+                    ? (com.dsh.gamedock.core.RealUsage.lastError().isEmpty()
+                    ? "暂无数据" : com.dsh.gamedock.core.RealUsage.lastError())
+                    : "今日 " + TimeText.compact(total);
+            final boolean ok = !map.isEmpty();
+            if (context instanceof Activity) {
+                ((Activity) context).runOnUiThread(() -> {
+                    if (usagePlusStatusText == null) return;
+                    usagePlusStatusText.setText(text);
+                    usagePlusStatusText.setTextColor(ok ? theme.success : theme.onSurfaceVariant);
+                });
+            }
+        }, "root-usage").start();
     }
 
     public int scrollY() {

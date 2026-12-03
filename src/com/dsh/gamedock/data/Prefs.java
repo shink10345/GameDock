@@ -102,6 +102,15 @@ public final class Prefs {
         return sp.getBoolean("root_enhance", false);
     }
 
+    /** Root 增强里是否用 UsagePlus 的真实使用时长。 */
+    public boolean realUsage() {
+        return sp.getBoolean("real_usage", false);
+    }
+
+    public void setRealUsage(boolean on) {
+        sp.edit().putBoolean("real_usage", on).apply();
+    }
+
     public void setRootEnhance(boolean on) {
         sp.edit().putBoolean("root_enhance", on).apply();
     }
