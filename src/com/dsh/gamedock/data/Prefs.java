@@ -110,6 +110,15 @@ public final class Prefs {
         sp.edit().putInt("card_tint", value).apply();
     }
 
+    /** 数据页里的「系统进程」入口：默认隐藏，点「数据」标题后显示。 */
+    public boolean sysProcEntry() {
+        return sp.getBoolean("sys_proc_entry", false);
+    }
+
+    public void setSysProcEntry(boolean value) {
+        sp.edit().putBoolean("sys_proc_entry", value).apply();
+    }
+
     /** Root 增强（预测性返回的整页位移与圆角）：默认关闭。 */
     public boolean rootEnhance() {
         return sp.getBoolean("root_enhance", false);

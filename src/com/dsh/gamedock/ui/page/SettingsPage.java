@@ -80,6 +80,9 @@ public final class SettingsPage extends FrameLayout {
     /** 正在执行"返回"，此时不再把上一页压栈（否则会来回跳）。 */
     private boolean navigatingBack;
 
+    /** 「系统进程」入口默认隐藏：点「数据」标题才出现。 */
+    private ListRow sysProcRow;
+    private View sysProcDivider;
     private TextView usageStatus;
     private TextView notificationStatus;
     private TextView batteryStatus;
@@ -137,6 +140,9 @@ public final class SettingsPage extends FrameLayout {
         slp.topMargin = Ui.dp(context, 3);
         titles.addView(headerTitle);
         titles.addView(headerSubtitle, slp);
+        // 隐藏入口：「数据」页里点标题显示/隐藏「系统进程」。
+        titles.setOnClickListener(v -> toggleSysProcEntry());
+        headerTitle.setOnClickListener(v -> toggleSysProcEntry());
         header.addView(titles, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(header, new LinearLayout.LayoutParams(
@@ -361,13 +367,14 @@ public final class SettingsPage extends FrameLayout {
         return card;
     }
 
-    private void addDivider(LinearLayout card) {
+    private View addDivider(LinearLayout card) {
         View divider = Ui.divider(getContext(), theme);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(getContext(), 0.5f)));
         dlp.leftMargin = Ui.dp(getContext(), 43);
         dlp.rightMargin = Ui.dp(getContext(), 14);
         card.addView(divider, dlp);
+        return divider;
     }
 
     private static final class RowRef {
@@ -1066,10 +1073,11 @@ public final class SettingsPage extends FrameLayout {
         healthStatus = health.status;
         addDivider(card);
         statusRow(card, Icons.of("bug"), "识别诊断", null, "", true, host::openDiagnostics);
+        sysProcDivider = addDivider(card);
+        sysProcRow = statusRow(card, Icons.of("grid"), "系统进程",
+                "LSPosed 模块读取系统级运行进程", "", true, host::openSysProc).row;
         addDivider(card);
-        statusRow(card, Icons.of("grid"), "系统进程",
-                "LSPosed 模块读取系统级运行进程", "", true, host::openSysProc);
-        addDivider(card);
+        applySysProcVisibility();
         statusRow(card, Icons.of("hide"), "已隐藏的游戏", null, "", true, host::openHiddenGames);
         addDivider(card);
         RowRef clear = statusRow(card, Icons.of("delete"), "清除统计数据", null,
@@ -1077,6 +1085,22 @@ public final class SettingsPage extends FrameLayout {
                         "将删除本机记录的全部游玩记录与启动历史，无法恢复。",
                         "取消", "清除", theme.error, host::clearStats).show());
         clear.row.accent(theme.error);
+    }
+
+    /** 「数据」页标题点击：显示/隐藏系统进程入口（状态记在 Prefs）。 */
+    private void toggleSysProcEntry() {
+        if (subPage != 3) return;   // 3 = 数据页
+        boolean next = !Prefs.get().sysProcEntry();
+        Prefs.get().setSysProcEntry(next);
+        applySysProcVisibility();
+        if (host != null) host.snack(next ? "系统进程入口已显示" : "系统进程入口已隐藏");
+    }
+
+    private void applySysProcVisibility() {
+        boolean show = Prefs.get().sysProcEntry();
+        int visibility = show ? View.VISIBLE : View.GONE;
+        if (sysProcRow != null) sysProcRow.setVisibility(visibility);
+        if (sysProcDivider != null) sysProcDivider.setVisibility(visibility);
     }
 
     /** 上次备份详情：失败时展示原因并提供“重新选择目录”。 */
