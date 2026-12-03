@@ -32,6 +32,7 @@ import com.dsh.gamedock.ui.Ui;
 import com.dsh.gamedock.ui.theme.Theme;
 import com.dsh.gamedock.ui.widget.GameCard;
 import com.dsh.gamedock.ui.widget.HeroCarousel;
+import com.dsh.gamedock.ui.widget.M3Button;
 import com.dsh.gamedock.ui.widget.M3Dialog;
 import com.dsh.gamedock.ui.widget.Sheet;
 import com.dsh.gamedock.util.Pinyin;
@@ -73,6 +74,8 @@ public final class LibraryPage extends FrameLayout {
     private final View emptyState;
     private TextView emptyTitle;
     private TextView emptyBody;
+    private M3Button emptyScan;
+    private M3Button emptyClear;
     private final View addLink;
     private ScrollView scroll;
     private LinearLayout content;
@@ -422,9 +425,30 @@ public final class LibraryPage extends FrameLayout {
 
         gridCount.setText(filtered.size() + " 款");
         boolean empty = filtered.isEmpty();
+        if (empty) updateEmptyState();
         emptyState.setVisibility(empty ? VISIBLE : GONE);
         addLink.setVisibility(empty ? GONE : VISIBLE);
         updateSubtitle();
+    }
+
+    /**
+     * 筛选/标签切换：先重建，再让整块内容淡入并轻微上移。
+     * 原来切换是整块内容瞬间替换，看起来像闪一下。
+     */
+    private void renderFilterChange() {
+        render(false);
+        grid.animate().cancel();
+        grid.setAlpha(0f);
+        grid.setTranslationY(Ui.dp(getContext(), 6));
+        grid.animate().alpha(1f).translationY(0f)
+                .setDuration(Motion.duration(180))
+                .setInterpolator(Motion.STANDARD).start();
+        if (emptyState.getVisibility() == View.VISIBLE) {
+            emptyState.animate().cancel();
+            emptyState.setAlpha(0f);
+            emptyState.animate().alpha(1f)
+                    .setDuration(Motion.duration(180)).start();
+        }
     }
 
     /** 位置变化时用 FLIP 从旧位置滑到新位置（置顶/筛选切换）。 */
@@ -594,18 +618,83 @@ public final class LibraryPage extends FrameLayout {
 
     private View buildEmpty(Context context) {
         LinearLayout box = Ui.column(context);
-        box.setPadding(0, Ui.dp(context, 40), 0, Ui.dp(context, 20));
+        box.setPadding(0, Ui.dp(context, 48), 0, Ui.dp(context, 24));
         box.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        ImageView icon = Ui.icon(context, Icons.of("gamepad"), 52,
+                Theme.alpha(theme.onSurfaceVariant, 0.4f));
+        box.addView(icon);
+
         emptyTitle = Ui.text(context, "还没有识别到游戏", 16f, theme.onSurface, Typeface.BOLD);
+        emptyTitle.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = Ui.dp(context, 14);
+        box.addView(emptyTitle, tlp);
+
         emptyBody = Ui.text(context, "", 12.5f, theme.onSurfaceVariant, Typeface.NORMAL);
         emptyBody.setGravity(Gravity.CENTER);
         emptyBody.setLineSpacing(Ui.dp(context, 3), 1f);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         blp.topMargin = Ui.dp(context, 8);
-        box.addView(emptyTitle);
         box.addView(emptyBody, blp);
+
+        // 两个出口：没游戏时去扫描，筛不出结果时清条件。图标只给扫描，避免「查看全部」配刷新图标。
+        emptyScan = new M3Button(context, theme, "重新扫描", Icons.of("refresh"), M3Button.TONAL);
+        emptyScan.setOnClickListener(v -> host.requestScan());
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(context, 44));
+        slp.topMargin = Ui.dp(context, 18);
+        box.addView(emptyScan, slp);
+
+        emptyClear = new M3Button(context, theme, "查看全部", 0, M3Button.TONAL);
+        emptyClear.setOnClickListener(v -> {
+            resetFilterForScan();
+            renderFilterChange();
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(context, 44));
+        clp.topMargin = Ui.dp(context, 18);
+        box.addView(emptyClear, clp);
+        emptyClear.setVisibility(View.GONE);
         return box;
+    }
+
+    /** 空态不是一种情况：没识别到游戏 / 搜索无结果 / 收藏为空 要说不同的话、给不同的出口。 */
+    private void updateEmptyState() {
+        String q = query == null ? "" : query.trim();
+        if (games.isEmpty()) {
+            emptyTitle.setText("还没有识别到游戏");
+            emptyBody.setText("点右上角的刷新按钮重新扫描已安装的应用，\n识别出的游戏会出现在这里。");
+            setEmptyAction("重新扫描", true);
+        } else if (!q.isEmpty()) {
+            emptyTitle.setText("没有找到匹配的游戏");
+            emptyBody.setText("换个关键词试试，或者清除搜索条件。");
+            setEmptyAction("清除搜索", false);
+        } else if (!tagFilter.isEmpty()) {
+            emptyTitle.setText("「" + tagFilter + "」下还没有游戏");
+            emptyBody.setText("给游戏加上这个标签，或切回全部。");
+            setEmptyAction("查看全部", false);
+        } else if (filterMode == 1) {
+            emptyTitle.setText("收藏夹还是空的");
+            emptyBody.setText("在游戏卡片上长按，或进入详情页后收藏。");
+            setEmptyAction("查看全部", false);
+        } else if (filterMode == 2) {
+            emptyTitle.setText("没有可更新的游戏");
+            emptyBody.setText("已安装的游戏都是最新版本。");
+            setEmptyAction("查看全部", false);
+        } else {
+            emptyTitle.setText("没有符合条件的游戏");
+            emptyBody.setText("试试换个筛选条件。");
+            setEmptyAction("查看全部", false);
+        }
+    }
+
+    private void setEmptyAction(String label, boolean isScan) {
+        emptyScan.setVisibility(isScan ? View.VISIBLE : View.GONE);
+        emptyClear.setVisibility(isScan ? View.GONE : View.VISIBLE);
+        if (!isScan) emptyClear.setText(label);
     }
 
     // ------------------------------------------------------------------
@@ -656,7 +745,7 @@ public final class LibraryPage extends FrameLayout {
                     tagFilter = "";
                 }
                 rebuildFilterChips();
-                render(true);
+                renderFilterChange();
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(context, 34));
@@ -785,13 +874,13 @@ public final class LibraryPage extends FrameLayout {
                     tagFilter = label;
                     filterMode = 0;
                     rebuildFilterChips();
-                    render(true);
+                    renderFilterChange();
                 }, true);
             }
             sheet.addAction(Icons.of("close"), "清除标签筛选", null, () -> {
                 tagFilter = "";
                 rebuildFilterChips();
-                render(true);
+                renderFilterChange();
             });
         }
         sheet.show();
