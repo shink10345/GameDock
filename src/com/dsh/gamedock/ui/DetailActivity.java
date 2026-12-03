@@ -308,12 +308,21 @@ public final class DetailActivity extends Activity {
         iconBox.setBackground(Ui.rounded(this, theme.surfaceContainerLowest, 20));
         iconBox.setClipToOutline(true);
         int iconSize = Ui.dp(this, 84);
-        android.graphics.Bitmap bitmap = com.dsh.gamedock.util.AppIcons.load(this, game.pkg, iconSize);
+        // PC 记录没有安装包图标，直接显示统一的 PC 图形，别去查 PackageManager。
+        android.graphics.Bitmap bitmap = game.isPc() ? null
+                : com.dsh.gamedock.util.AppIcons.load(this, game.pkg, iconSize);
         if (bitmap != null) {
             android.widget.ImageView image = new android.widget.ImageView(this);
             image.setImageBitmap(bitmap);
             image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
             iconBox.addView(image, new FrameLayout.LayoutParams(iconSize, iconSize));
+        } else if (game.isPc()) {
+            android.widget.ImageView pc = new android.widget.ImageView(this);
+            pc.setImageResource(Icons.of("apps"));
+            pc.setColorFilter(theme.onSurfaceVariant);
+            int pad = Ui.dp(this, 22);
+            pc.setPadding(pad, pad, pad, pad);
+            iconBox.addView(pc, new FrameLayout.LayoutParams(iconSize, iconSize));
         } else {
             TextView letter = Ui.text(this, game.title.isEmpty() ? "?" : game.title.substring(0, 1),
                     32f, theme.onSurfaceVariant, Typeface.BOLD);
