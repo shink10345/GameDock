@@ -5,7 +5,9 @@
 #
 # 选项：
 #   --note "..."     写进 Changelog 的一条（可重复；不写则要求 Changelog 里已有该版本）
-#   --no-upload      不上传 GitHub
+#   --publish        审核通过后上传 GitHub（必须同时给 --reviewed）
+#   --reviewed       确认已完成「代码二次审查 + 用户真机验收」
+#   --no-upload      不上传 GitHub（默认就是不上传）
 #   --no-commit      不提交 git（默认提交并打 tag）
 #   --yes            跳过交互确认
 #   --dry-run        只打印将要做什么
@@ -20,7 +22,8 @@ UPLOADER="$DIST_DIR/releases/upload_releases.py"
 
 VER=""
 NOTES=()
-DO_UPLOAD=1
+DO_UPLOAD=0
+REVIEWED=0
 DO_COMMIT=1
 ASSUME_YES=0
 DRY=0
@@ -28,6 +31,8 @@ DRY=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --note) NOTES+=("$2"); shift 2 ;;
+    --publish) DO_UPLOAD=1; shift ;;
+    --reviewed) REVIEWED=1; shift ;;
     --no-upload) DO_UPLOAD=0; shift ;;
     --no-commit) DO_COMMIT=0; shift ;;
     --yes) ASSUME_YES=1; shift ;;
@@ -40,6 +45,20 @@ done
 
 [ -n "$VER" ] || { echo "用法: bash tools/release.sh <版本> --note \"...\"" >&2; exit 2; }
 echo "$VER" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "版本号格式应为 x.y.z" >&2; exit 2; }
+
+if [ "$DO_UPLOAD" = 1 ] && [ "$REVIEWED" != 1 ]; then
+  cat >&2 <<'EOF'
+拒绝上传：本次发布还没有完成两道验收。
+
+发布前提（缺一不可）：
+  1. 代码二次审查：bash tools/check.sh 全绿 + 人工通读本次改动
+  2. 用户真机验收：安装后由用户确认功能正常
+  3. 没有已知未解决问题；拿不准的按「有问题」处理
+
+确认后重新执行并带上 --publish --reviewed。
+EOF
+  exit 1
+fi
 
 CUR_VER=$(grep -oE '^VERSION_NAME=[0-9.]+' build.sh | cut -d= -f2)
 CUR_CODE=$(grep -oE '^VERSION_CODE=[0-9]+' build.sh | cut -d= -f2)
@@ -68,7 +87,7 @@ fi
 if [ "$DRY" = 1 ]; then
   echo "[dry] bump build.sh -> $VER / $NEW_CODE"
   echo "[dry] changelog: ${NOTES[*]:-沿用已有条目}"
-  echo "[dry] build + 复制 APK + 同步 docs + git commit/tag $( [ $DO_UPLOAD = 1 ] && echo '+ 上传' )"
+  echo "[dry] build + 复制 APK + 同步 docs + git commit/tag $( [ $DO_UPLOAD = 1 ] && echo '+ 上传（已声明审核通过）' || echo '（仅本地，不发布）' )"
   exit 0
 fi
 
@@ -132,6 +151,12 @@ echo
 bash tools/check.sh || true
 
 echo
+if [ "$DO_UPLOAD" != 1 ]; then
+  echo "本轮只在本地：APK 已构建、文档已同步。"
+  echo "  下一步 1：bash tools/check.sh 全绿 + 自审改动"
+  echo "  下一步 2：装到真机，由用户验收"
+  echo "  下一步 3（两道验收都通过后）：bash tools/publish.sh $VER --reviewed"
+fi
 echo "完成：$VER ($NEW_CODE)"
 echo "  APK  : $DIST_APK"
 echo "  SHA  : $SHA"
