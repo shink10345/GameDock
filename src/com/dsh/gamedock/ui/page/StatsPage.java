@@ -53,8 +53,8 @@ public final class StatsPage extends FrameLayout {
     private final TextView longestText;
     private final TextView sessionsText;
     private final LinearLayout compareBlock;
-    private final View thisBar;
-    private final View lastBar;
+    private final com.dsh.gamedock.ui.widget.CompareBar thisBar;
+    private final com.dsh.gamedock.ui.widget.CompareBar lastBar;
     private final TextView thisValue;
     private final TextView lastValue;
     private final TextView hourText;
@@ -248,13 +248,13 @@ public final class StatsPage extends FrameLayout {
         ctlp.topMargin = Ui.dp(context, 10);
         compareBlock.addView(compareTitle, ctlp);
 
-        thisBar = new View(context);
-        thisBar.setBackground(Ui.rounded(context, theme.primary, 3));
+        thisBar = new com.dsh.gamedock.ui.widget.CompareBar(context, theme);
+        thisBar.setBarColor(theme.primary);
         thisValue = compareValue(context);
         compareBlock.addView(compareRow(context, "本期", thisBar, thisValue));
 
-        lastBar = new View(context);
-        lastBar.setBackground(Ui.rounded(context, Theme.alpha(theme.onSurfaceVariant, 0.55f), 3));
+        lastBar = new com.dsh.gamedock.ui.widget.CompareBar(context, theme);
+        lastBar.setBarColor(Theme.alpha(theme.onSurfaceVariant, 0.38f));
         lastValue = compareValue(context);
         compareBlock.addView(compareRow(context, "上期", lastBar, lastValue));
         insightCard.addView(compareBlock);
@@ -687,8 +687,9 @@ public final class StatsPage extends FrameLayout {
         return value;
     }
 
-    /** 「本期 / 上期」一行：标签 + 轨道 + 数值。 */
-    private LinearLayout compareRow(Context context, String label, View bar, TextView value) {
+    /** 「本期 / 上期」一行：标签 + 对比条 + 数值。 */
+    private LinearLayout compareRow(Context context, String label,
+                                    com.dsh.gamedock.ui.widget.CompareBar bar, TextView value) {
         LinearLayout row = Ui.row(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
@@ -699,41 +700,16 @@ public final class StatsPage extends FrameLayout {
         row.addView(Ui.text(context, label, 10f, theme.onSurfaceVariant, Typeface.NORMAL),
                 new LinearLayout.LayoutParams(Ui.dp(context, 28), ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout track = Ui.row(context);
-        track.setBackground(Ui.rounded(context, Theme.alpha(theme.surfaceVariant, 0.22f), 3));
-        track.setPadding(Ui.dp(context, 1), Ui.dp(context, 1),
-                Ui.dp(context, 1), Ui.dp(context, 1));
-        track.addView(bar, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        View spacer = new View(context);
-        track.addView(spacer, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 0.0001f));
-        LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
                 0, Ui.dp(context, 6), 1f);
-        trackLp.leftMargin = Ui.dp(context, 8);
-        trackLp.rightMargin = Ui.dp(context, 8);
-        trackLp.gravity = Gravity.CENTER_VERTICAL;
-        row.addView(track, trackLp);
+        barLp.leftMargin = Ui.dp(context, 8);
+        barLp.rightMargin = Ui.dp(context, 8);
+        barLp.gravity = Gravity.CENTER_VERTICAL;
+        row.addView(bar, barLp);
 
         row.addView(value, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return row;
-    }
-
-    /** 用权重切分轨道长度：fraction=0.35 就是占 35%。 */
-    private static void setBarFraction(View bar, double fraction) {
-        if (bar == null || !(bar.getParent() instanceof LinearLayout)) return;
-        LinearLayout track = (LinearLayout) bar.getParent();
-        float f = (float) Math.max(0d, Math.min(1d, fraction));
-        LinearLayout.LayoutParams barLp = (LinearLayout.LayoutParams) bar.getLayoutParams();
-        barLp.weight = Math.max(f, 0.0001f);
-        bar.setLayoutParams(barLp);
-        View spacer = track.getChildAt(1);
-        if (spacer != null && spacer.getLayoutParams() instanceof LinearLayout.LayoutParams) {
-            LinearLayout.LayoutParams sp = (LinearLayout.LayoutParams) spacer.getLayoutParams();
-            sp.weight = Math.max(1f - f, 0.0001f);
-            spacer.setLayoutParams(sp);
-        }
     }
 
     private void apply(Stats stats, boolean animate) {
@@ -769,11 +745,9 @@ public final class StatsPage extends FrameLayout {
             long max = Math.max(stats.totalMs, previous);
             thisValue.setText(TimeText.precise(stats.totalMs));
             lastValue.setText(previous > 0 ? TimeText.precise(previous) : "无记录");
-            setBarFraction(thisBar, max <= 0 ? 0d : stats.totalMs / (double) max);
-            setBarFraction(lastBar, max <= 0 ? 0d : previous / (double) max);
-            int barColor = stats.totalMs > previous ? theme.success
-                    : stats.totalMs < previous ? theme.error : theme.primary;
-            thisBar.setBackground(Ui.rounded(getContext(), barColor, 3));
+            // 条长按比例平滑过渡；颜色跟着主题走，不再用固定的绿/红去评判涨跌。
+            thisBar.setFraction(max <= 0 ? 0f : (float) (stats.totalMs / (double) max), animate);
+            lastBar.setFraction(max <= 0 ? 0f : (float) (previous / (double) max), animate);
         }
         int bestHour = 0;
         long hourTotal = 0;
