@@ -77,6 +77,8 @@ public final class GameCard extends FrameLayout {
     private TextView lastView;
     private ShareBar shareBar;
     private long pcTotalMs;
+    /** PC 封面的取色结果，用于给行卡片上同色系的底。 */
+    private Integer pcTint;
 
     public GameCard(Context context, Theme theme, Game game, boolean active,
                     OnGame onClick, OnGame onLongClick) {
@@ -154,13 +156,7 @@ public final class GameCard extends FrameLayout {
         artView.setClipToOutline(true);
         thumb.addView(artView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        chip = buildChip(context);
-        FrameLayout.LayoutParams chipLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.START | Gravity.BOTTOM);
-        chipLp.leftMargin = Ui.dp(context, 5);
-        chipLp.bottomMargin = Ui.dp(context, 5);
-        thumb.addView(chip, chipLp);
+        // 平台不放在卡片上：Steam 作为来源标签只出现在详情页的标签行。
         row.addView(thumb, new LinearLayout.LayoutParams(
                 Ui.dp(context, 108), Ui.dp(context, 62)));
 
@@ -406,7 +402,9 @@ public final class GameCard extends FrameLayout {
      */
     private void applyCardBackground() {
         int color = theme.surfaceContainerHigh;
-        if (com.dsh.gamedock.data.Prefs.get().cardTint() == 0 && game != null && !game.isPc()) {
+        if (game != null && game.isPc() && pcTint != null) {
+            color = com.dsh.gamedock.ui.theme.Tint.of(pcTint, theme);
+        } else if (com.dsh.gamedock.data.Prefs.get().cardTint() == 0 && game != null && !game.isPc()) {
             int[] icon = com.dsh.gamedock.util.IconColors.of(getContext(), game.pkg,
                     game.versionCode, theme);
             if (icon != null && icon.length > 0) {
@@ -430,10 +428,19 @@ public final class GameCard extends FrameLayout {
         private boolean requested;
         private int fadeColor = 0;
         private boolean scrim = true;
+        private TintListener listener;
 
         ArtworkView(Context context, Theme theme) {
             super(context);
             this.theme = theme;
+        }
+
+        interface TintListener {
+            void onArtwork(Bitmap bitmap);
+        }
+
+        void setListener(TintListener value) {
+            listener = value;
         }
 
         void setScrim(boolean value) {
@@ -444,6 +451,12 @@ public final class GameCard extends FrameLayout {
         void setFadeColor(int color) {
             if (color == fadeColor) return;
             fadeColor = color;
+            invalidate();
+        }
+
+        void forceReload() {
+            bitmap = null;
+            requested = false;
             invalidate();
         }
 
@@ -470,6 +483,7 @@ public final class GameCard extends FrameLayout {
                     com.dsh.gamedock.util.SteamCovers.loadHeader(getContext(), appId, 200, b -> {
                         if (b == null || expected == null || !expected.equals(pkg)) return;
                         bitmap = b;
+                        if (listener != null) listener.onArtwork(b);
                         invalidate();
                     });
                 }
@@ -537,6 +551,14 @@ public final class GameCard extends FrameLayout {
         if (game.isPc()) {
             if (artView != null) {
                 artView.setFadeColor(boundBgColor);
+                artView.setListener(bitmap -> {
+                    if (game == null || !game.isPc()) return;
+                    String id = com.dsh.gamedock.util.SteamCovers.appId(game);
+                    if (id == null) return;
+                    pcTint = com.dsh.gamedock.util.SteamCovers.colorOf(id, bitmap);
+                    applyCardBackground();
+                    artView.setFadeColor(boundBgColor);
+                });
                 artView.setSource(game);
             }
         }
@@ -561,7 +583,7 @@ public final class GameCard extends FrameLayout {
 
         // 渠道徽标只在渠道变化时重建 Spannable 与背景。
         String channel = game.channelName.isEmpty() ? "未知渠道" : game.channelName;
-        if (!channel.equals(boundChannel)) {
+        if (chip != null && !channel.equals(boundChannel)) {
             boundChannel = channel;
             // 渠道标志：前导色点用渠道品牌色 + 渠道名，比纯文字更易扫读。
             android.text.SpannableString label = new android.text.SpannableString("● " + channel);
@@ -596,6 +618,11 @@ public final class GameCard extends FrameLayout {
         }
         infoView.setText(text);
         infoView.setVisibility(text.length() == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    /** 重新向 Steam 拉一次封面（清掉内存里的旧图与请求标记）。 */
+    public void retryArtwork() {
+        if (artView != null) artView.forceReload();
     }
 
     /** 只切换“正在游玩”状态，用于前台游戏变化时避免整页重建。 */

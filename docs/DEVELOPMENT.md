@@ -170,9 +170,10 @@
 - 备份 schema 6 带平台字段，旧备份缺字段按 Android 处理；PC 数据面板支持清除手动记录与全部 PC 数据。
 - 图片：`util/SteamCovers` 按 AppID 取两种规格——卡片用宽幅 `header.jpg`，详情用竖版
   `library_600x900.jpg`（Steam 官方 CDN）；内存 6MB LRU + 私有目录 30MB 上限，解码按显示尺寸缩小；
-  卡片由 `GameCard.ArtworkView` 在首次绘制时按需请求（屏幕外不取图），
-  PC 板块为单列信息行：左侧 104×60dp 圆角封面（无遮罩），右侧标题、18sp 时长、
-  上次游玩与「占 PC 总时长」细条；
+  卡片由 `GameCard.ArtworkView` 在首次绘制时按需请求（屏幕外不取图）；
+  PC 板块为单列信息行：左侧 108×62dp 圆角封面，右侧标题、大号时长、上次游玩与
+  「占 PC 总时长」细条；行卡片按封面平均色取色（`SteamCovers.colorOf`），卡片不显示平台；
+  素材按 header → capsule → library 依次回退，找不到记 24h 空标记，长按可手动重取；
   404 记 7 天空标记；删除记录/清除 PC 数据时清缓存。
 
 ### 系统进程（LSPosed 模块 / root 备用）

@@ -1036,6 +1036,12 @@ public final class LibraryPage extends FrameLayout {
                         host.repo().setPinned(game.pkg, !game.pinned);
                         host.reloadLibrary();
                     });
+            sheet.addAction(Icons.of("refresh"), "重新获取封面",
+                    "清掉本地图片后重新向 Steam 拉取", () -> {
+                        com.dsh.gamedock.util.SteamCovers.evictByPkg(getContext(), game.pkg);
+                        GameCard card = cards.get(game.pkg);
+                        if (card != null) card.retryArtwork();
+                    });
             sheet.addAction(Icons.of("edit"), "编辑信息", "修改名称、标签与备注",
                     () -> GameEditSheet.show((Activity) getContext(), theme, game,
                             host::reloadLibrary));
