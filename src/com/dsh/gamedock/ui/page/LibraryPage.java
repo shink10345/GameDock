@@ -701,10 +701,6 @@ public final class LibraryPage extends FrameLayout {
             emptyTitle.setText("没有找到匹配的游戏");
             emptyBody.setText("换个关键词试试，或者清除搜索条件。");
             setEmptyAction("清除搜索", false);
-        } else if (platformMode == 2) {
-            emptyTitle.setText("PC 板块还没有游戏");
-            emptyBody.setText("在「设置 → 数据 → PC 数据」里导入 Steam 库，\n或等 PC 助手接入后自动同步。");
-            setEmptyAction("查看全部", false);
         } else if (!tagFilter.isEmpty()) {
             emptyTitle.setText("「" + tagFilter + "」下还没有游戏");
             emptyBody.setText("给游戏加上这个标签，或切回全部。");
@@ -716,6 +712,14 @@ public final class LibraryPage extends FrameLayout {
         } else if (filterMode == 2) {
             emptyTitle.setText("没有可更新的游戏");
             emptyBody.setText("已安装的游戏都是最新版本。");
+            setEmptyAction("查看全部", false);
+        } else if (platformMode == 2) {
+            emptyTitle.setText("PC 板块还没有游戏");
+            emptyBody.setText("在「设置 → 数据 → PC 数据」里导入 Steam 库，\n或等 PC 助手接入后自动同步。");
+            setEmptyAction("查看全部", false);
+        } else if (platformMode == 1) {
+            emptyTitle.setText("手机板块还没有游戏");
+            emptyBody.setText("点右上角刷新重新扫描已安装的应用。");
             setEmptyAction("查看全部", false);
         } else {
             emptyTitle.setText("没有符合条件的游戏");
