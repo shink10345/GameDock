@@ -153,6 +153,28 @@ public final class Prefs {
         sp.edit().putBoolean("news_notify", value).apply();
     }
 
+    /** 已经为哪些游戏加载过资讯（用于「新游戏自动拉一次」）。 */
+    public java.util.Set<String> newsKnownPkgs() {
+        String raw = sp.getString("news_known_pkgs", "");
+        java.util.HashSet<String> set = new java.util.HashSet<>();
+        if (!raw.isEmpty()) {
+            for (String pkg : raw.split("\n")) {
+                if (!pkg.trim().isEmpty()) set.add(pkg.trim());
+            }
+        }
+        return set;
+    }
+
+    public void setNewsKnownPkgs(java.util.Set<String> pkgs) {
+        StringBuilder sb = new StringBuilder();
+        for (String pkg : pkgs) {
+            if (pkg == null || pkg.isEmpty()) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(pkg);
+        }
+        sp.edit().putString("news_known_pkgs", sb.toString()).apply();
+    }
+
     /** 多渠道同一条资讯时，默认打开官网还是 B 站。 */
     public boolean newsOpenBili() {
         return sp.getBoolean("news_open_bili", true);

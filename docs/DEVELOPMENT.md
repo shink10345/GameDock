@@ -158,7 +158,10 @@
 - `track/NewsFetcher`：来源表按「游戏 + 包名列表」配置。明日方舟官网解析内嵌列表 JSON
   （`cid` → `/news/<cid>`）；B 站官号同时抓视频 `x/space/arc/search` 与专栏
   `x/space/article`（图文也能进资讯并跳 B 站）；明日方舟的官服/B 服两个包名共用同一份抓取结果。
-  已接：明日方舟（官网 + B站）、终末地（B站）、异环（B站）；失败静默跳过。
+  已接：明日方舟（官网 + B站）、终末地、异环、鸣潮、王者荣耀（后四者走 B站官号）；
+  B 站接口失败会间隔 1.6s 重试一次，仍失败则静默跳过，等下一轮再补。
+- 新游戏自动加载：`refreshForNewGames()` 对比已安装游戏与 `Prefs.newsKnownPkgs()`，
+  发现新包名立即后台抓它对应的来源；应用启动与每次扫描结束后各调一次。
 - 存储：数据库 v7 新增 `news` 表（id/pkg/game/source/title/url/published_at/fetched_at/read），
   按 `id` 去重，保留 60 天；备份 schema 仍为 6（资讯不进备份）。
 - 调度：`NewsJobService` 每 6 小时一次（联网触发），`App` 启动与开机时确保任务存在；

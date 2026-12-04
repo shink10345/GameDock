@@ -119,6 +119,7 @@ public final class MainActivity extends Activity implements Host {
         buildScene(tab, -1, -1, -1, null, 0f, 0f);
         registerActiveReceiver();
         com.dsh.gamedock.track.NewsFetcher.maybeRefresh(this);
+        com.dsh.gamedock.track.NewsFetcher.refreshForNewGames(this);
     }
 
     private void registerActiveReceiver() {
@@ -744,6 +745,7 @@ public final class MainActivity extends Activity implements Host {
                 scanning = false;
                 libraryPage.setScanning(false);
                 reloadLibrary();
+                com.dsh.gamedock.track.NewsFetcher.refreshForNewGames(this);
                 checkStoreUpdatesInBackground(false);
                 refreshStats();
                 if (result != null) {

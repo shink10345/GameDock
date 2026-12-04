@@ -63,7 +63,53 @@ public final class NewsFetcher {
         list.add(new Source("明日方舟：终末地", endfield, "biliArticle", "", 1265652806L));
         list.add(new Source("异环", neverness, "bili", "", 3546636978489848L));
         list.add(new Source("异环", neverness, "biliArticle", "", 3546636978489848L));
+
+        String[] wuthering = {"com.kurogame.mingchao"};
+        list.add(new Source("鸣潮", wuthering, "bili", "", 1955897084L));
+        list.add(new Source("鸣潮", wuthering, "biliArticle", "", 1955897084L));
+
+        String[] honor = {"com.tencent.tmgp.sgame"};
+        list.add(new Source("王者荣耀", honor, "bili", "", 57863910L));
+        list.add(new Source("王者荣耀", honor, "biliArticle", "", 57863910L));
         return list;
+    }
+
+    /**
+     * 新游戏自动加载资讯：把当前已安装游戏与「已加载过」的包名集合比对，
+     * 有新包名就立刻抓它对应的来源（后台线程），不影响界面。
+     */
+    public static void refreshForNewGames(Context context) {
+        if (!Prefs.get().newsEnabled()) return;
+        Db db = Db.get(context);
+        java.util.Set<String> known = Prefs.get().newsKnownPkgs();
+        java.util.LinkedHashSet<String> installed = new java.util.LinkedHashSet<>();
+        java.util.ArrayList<String> added = new java.util.ArrayList<>();
+        for (com.dsh.gamedock.core.Game game : db.allGames()) {
+            if (!game.installed || game.isPc()) continue;
+            installed.add(game.pkg);
+            if (!known.contains(game.pkg)) added.add(game.pkg);
+        }
+        if (installed.isEmpty()) return;
+        Prefs.get().setNewsKnownPkgs(installed);
+        if (added.isEmpty()) return;
+
+        java.util.ArrayList<Source> wanted = new java.util.ArrayList<>();
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (Source source : sources()) {
+            boolean match = false;
+            for (String pkg : source.pkgs) {
+                if (added.contains(pkg)) {
+                    match = true;
+                    break;
+                }
+            }
+            if (!match) continue;
+            String key = source.kind + "|" + source.uid + "|" + source.url;
+            if (seen.add(key)) wanted.add(source);
+        }
+        if (wanted.isEmpty()) return;
+        Context app = context.getApplicationContext();
+        new Thread(() -> fetchSources(app, wanted, true), "news-new-game").start();
     }
 
     /** 打开软件时用：距上次检查超过 6 小时才联网。 */
@@ -78,8 +124,14 @@ public final class NewsFetcher {
     public static int fetchAll(Context context, boolean notify) {
         if (!Prefs.get().newsEnabled()) return 0;
         boolean firstRun = Prefs.get().newsLastCheck() == 0;
+        int added = fetchSources(context, sources(), notify && !firstRun);
+        Prefs.get().setNewsLastCheck(System.currentTimeMillis());
+        return added;
+    }
+
+    private static int fetchSources(Context context, List<Source> sources, boolean notify) {
         ArrayList<NewsItem> items = new ArrayList<>();
-        for (Source source : sources()) {
+        for (Source source : sources) {
             try {
                 ArrayList<NewsItem> fetched = new ArrayList<>();
                 if ("ak".equals(source.kind)) {
@@ -106,8 +158,7 @@ public final class NewsFetcher {
         long now = System.currentTimeMillis();
         for (NewsItem item : items) item.fetchedAt = now;
         int added = Db.get(context).insertNews(items);
-        Prefs.get().setNewsLastCheck(now);
-        if (added > 0 && notify && !firstRun) {
+        if (added > 0 && notify) {
             NewsNotifier.notifyNew(context, items, added);
         }
         return added;
@@ -172,7 +223,7 @@ public final class NewsFetcher {
         ArrayList<NewsItem> out = new ArrayList<>();
         String url = "https://api.bilibili.com/x/space/arc/search?mid=" + source.uid
                 + "&ps=12&pn=1&order=pubdate";
-        String json = httpGet(url, cookie());
+        String json = biliJson(url);
         if (json == null) return out;
         try {
             org.json.JSONObject root = new org.json.JSONObject(json);
@@ -207,7 +258,7 @@ public final class NewsFetcher {
         ArrayList<NewsItem> out = new ArrayList<>();
         String url = "https://api.bilibili.com/x/space/article?mid=" + source.uid
                 + "&ps=10&pn=1&sort=publish_time";
-        String json = httpGet(url, cookie());
+        String json = biliJson(url);
         if (json == null) return out;
         try {
             org.json.JSONObject root = new org.json.JSONObject(json);
@@ -238,6 +289,21 @@ public final class NewsFetcher {
     // ------------------------------------------------------------------
     // 工具
     // ------------------------------------------------------------------
+
+    /** B 站匿名接口容易触发反爬：失败后间隔重试一次，仍失败就跳过该来源。 */
+    private static String biliJson(String url) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            String json = httpGet(url, cookie());
+            if (json != null && json.trim().startsWith("{")) return json;
+            try {
+                Thread.sleep(1600);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+        }
+        return null;
+    }
 
     private static String cookie() {
         return "buvid3=" + UUID.randomUUID().toString().replace("-", "") + "infoc";
