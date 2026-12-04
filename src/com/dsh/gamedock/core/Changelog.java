@@ -27,6 +27,9 @@ public final class Changelog {
     /** 新版本在最前。 */
     public static List<Entry> all() {
         List<Entry> list = new ArrayList<>();
+        list.add(new Entry("0.47.3", "2026-12-04", 245,
+                "移除页面边缘渐隐遮罩，列表与标签恢复干净边缘",
+                "移除页面边缘渐隐遮罩，恢复干净边缘"));
         list.add(new Entry("0.47.2", "2026-12-04", 240,
                 "资讯新增鸣潮/王者来源（B站官方账号），B站匿名接口限流时自动重试；新游戏首次出现时自动加载该游戏资讯",
                 "资讯列表与筛选标签的边缘加入渐隐过渡，滚动时信息不再被硬切",
