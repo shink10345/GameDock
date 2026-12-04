@@ -153,6 +153,15 @@ public final class Prefs {
         sp.edit().putBoolean("news_notify", value).apply();
     }
 
+    /** 多渠道同一条资讯时，默认打开官网还是 B 站。 */
+    public boolean newsOpenBili() {
+        return sp.getBoolean("news_open_bili", false);
+    }
+
+    public void setNewsOpenBili(boolean value) {
+        sp.edit().putBoolean("news_open_bili", value).apply();
+    }
+
     /** 游戏详情页是否显示该游戏的资讯区块。 */
     public boolean detailNews() {
         return sp.getBoolean("detail_news", true);

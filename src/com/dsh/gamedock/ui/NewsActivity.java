@@ -158,40 +158,38 @@ public final class NewsActivity extends Activity {
                 11f, theme.onSurfaceVariant, Typeface.NORMAL);
         content.addView(subtitle);
 
-        TextView notifyChip = Ui.text(this,
-                Prefs.get().newsNotify() ? "通知：开" : "通知：关",
-                11f, Prefs.get().newsNotify() ? theme.primary : theme.onSurfaceVariant,
-                Typeface.BOLD);
-        notifyChip.setPadding(Ui.dp(this, 10), Ui.dp(this, 5),
-                Ui.dp(this, 10), Ui.dp(this, 5));
-        notifyChip.setBackground(Ui.rounded(this, theme.secondaryContainer, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
-        notifyChip.setClickable(true);
-        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        chipLp.topMargin = Ui.dp(this, 8);
-        content.addView(notifyChip, chipLp);
-        notifyChip.setOnClickListener(v -> {
-            Prefs.get().setNewsNotify(!Prefs.get().newsNotify());
-            render();
-        });
+        // 资讯设置：两个开关 + 默认打开渠道，一条卡片内排好，不再堆两个胶囊。
+        LinearLayout settings = Ui.column(this);
+        settings.setBackground(Ui.card(this, theme));
+        settings.setPadding(Ui.dp(this, 16), Ui.dp(this, 4),
+                Ui.dp(this, 16), Ui.dp(this, 4));
+        LinearLayout.LayoutParams setLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        setLp.topMargin = Ui.dp(this, 10);
+        content.addView(settings, setLp);
 
-        TextView detailChip = Ui.text(this,
-                Prefs.get().detailNews() ? "详情页资讯：开" : "详情页资讯：关",
-                11f, Prefs.get().detailNews() ? theme.primary : theme.onSurfaceVariant,
-                Typeface.BOLD);
-        detailChip.setPadding(Ui.dp(this, 10), Ui.dp(this, 5),
-                Ui.dp(this, 10), Ui.dp(this, 5));
-        detailChip.setBackground(Ui.rounded(this, theme.secondaryContainer,
-                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
-        detailChip.setClickable(true);
-        LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        detailLp.topMargin = Ui.dp(this, 8);
-        content.addView(detailChip, detailLp);
-        detailChip.setOnClickListener(v -> {
-            Prefs.get().setDetailNews(!Prefs.get().detailNews());
-            render();
-        });
+        settings.addView(toggleRow("新资讯通知", Prefs.get().newsNotify(), checked -> {
+            Prefs.get().setNewsNotify(checked);
+        }));
+        settings.addView(Ui.divider(this, theme));
+        settings.addView(toggleRow("详情页显示资讯", Prefs.get().detailNews(), checked -> {
+            Prefs.get().setDetailNews(checked);
+        }));
+        settings.addView(Ui.divider(this, theme));
+
+        LinearLayout openRow = Ui.row(this);
+        openRow.setGravity(Gravity.CENTER_VERTICAL);
+        openRow.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        openRow.addView(Ui.text(this, "默认打开", 13f, theme.onSurface, Typeface.NORMAL),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        com.dsh.gamedock.ui.widget.SegmentedControl openSeg =
+                new com.dsh.gamedock.ui.widget.SegmentedControl(this, theme,
+                        new String[]{"官网", "B站"}, Prefs.get().newsOpenBili() ? 1 : 0,
+                        index -> Prefs.get().setNewsOpenBili(index == 1));
+        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 150), Ui.dp(this, 36));
+        openRow.addView(openSeg, segLp);
+        settings.addView(openRow);
 
         if (items.isEmpty()) {
             TextView empty = Ui.text(this, filterGame.isEmpty()
@@ -250,12 +248,26 @@ public final class NewsActivity extends Activity {
 
             card.setOnClickListener(v -> {
                 for (NewsItem item : group.items) Db.get(this).markNewsRead(item.id);
-                NewsItem primary = group.primary();
+                NewsItem primary = group.primary(Prefs.get().newsOpenBili());
                 if (primary != null) {
                     NewsLinker.open(this, primary.game, primary.title, primary.url);
                 }
             });
         }
+    }
+
+    private View toggleRow(String label, boolean checked,
+                           com.dsh.gamedock.ui.widget.M3Switch.OnCheckedChange onChange) {
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        row.addView(Ui.text(this, label, 13f, theme.onSurface, Typeface.NORMAL),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        com.dsh.gamedock.ui.widget.M3Switch sw =
+                new com.dsh.gamedock.ui.widget.M3Switch(this, theme, checked);
+        sw.setOnCheckedChange(onChange);
+        row.addView(sw, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 26)));
+        return row;
     }
 
     private boolean groupUnread(NewsDigest.Group group) {

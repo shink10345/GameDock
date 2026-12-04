@@ -165,8 +165,10 @@
 - 通知：`NewsNotifier` 新建「游戏资讯」通道，首次抓取不打扰，之后新条目聚合成一条通知。
 - 界面：设置 → 资讯推送（未读数）→ `NewsActivity` 列表 → `NewsWebActivity` 内置 WebView；
   可切换通知开关、全部已读；列表 `onResume` 重新渲染，点开即标记已读不用手动刷新；
-- 聚合：`track/NewsDigest` 按标题归一化合并多渠道同一条资讯，显示「官网 · B站」，
-  点开优先官网原文；只有单一渠道时显示该渠道；
+- 聚合：`track/NewsDigest` 优先用标题里「」/《》括起来的事件名作为聚合键（跳过游戏名），
+  同一活动在官网和 B 站的不同措辞也能合并，来源显示「官网 · B站」；点开按 `Prefs.newsOpenBili()`
+  选择官网或 B 站，单渠道自然只有该渠道；
+- 资讯页顶部是设置卡：新资讯通知、详情页资讯两个开关 + 「默认打开」官网/B站分段控制；
 - 详情页资讯卡：`DetailActivity` 按 pkg 读取并聚合，显示前 3 条 + 「查看全部 N 条资讯」
   （打开按游戏过滤的资讯页），右上角 × 关闭（`Prefs.detailNews`），可在资讯页重新打开；
 - 跳转：`NewsLinker` 对 B 站视频优先 `com.example.piliplus`（PiliPlus），再 `tv.danmaku.bili`，

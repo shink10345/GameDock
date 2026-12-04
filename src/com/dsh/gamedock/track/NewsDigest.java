@@ -6,6 +6,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 资讯聚合：同一款游戏、同一条内容被多个渠道（官网 / B 站）发布时合并成一组，
@@ -22,8 +24,14 @@ public final class NewsDigest {
 
         /** 打开时优先用官网；没有官网再用第一条（通常是 B 站视频）。 */
         public NewsItem primary() {
+            return primary(false);
+        }
+
+        /** preferBili=true 时优先打开 B 站条目（用户设置），没有再用官网。 */
+        public NewsItem primary(boolean preferBili) {
+            String wanted = preferBili ? "B站" : "官网";
             for (NewsItem item : items) {
-                if ("官网".equals(item.source)) return item;
+                if (wanted.equals(item.source)) return item;
             }
             return items.isEmpty() ? null : items.get(0);
         }
@@ -32,10 +40,12 @@ public final class NewsDigest {
     private NewsDigest() {
     }
 
+    private static final Pattern QUOTED = Pattern.compile("[「《]([^」》]{2,30})[」》]");
+
     public static List<Group> group(List<NewsItem> items) {
         LinkedHashMap<String, Group> map = new LinkedHashMap<>();
         for (NewsItem item : items) {
-            String key = normalize(item.title);
+            String key = key(item.title, item.game);
             if (key.isEmpty()) key = item.id;
             Group group = map.get(key);
             if (group == null) {
@@ -66,6 +76,25 @@ public final class NewsDigest {
             sb.append(item.source);
         }
         return sb.toString();
+    }
+
+    /**
+     * 聚合键：优先用标题里「」/《》括起来的事件名（跳过游戏名本身），
+     * 这样「SideStory「星星不愿入睡」限时活动即将开启」和「《明日方舟》SideStory「星星不愿入睡」宣传PV」
+     * 能归到同一组；没有括号的标题退回整句归一化。
+     */
+    static String key(String title, String game) {
+        if (title == null) return "";
+        Matcher m = QUOTED.matcher(title);
+        while (m.find()) {
+            String inner = m.group(1);
+            if (inner == null) continue;
+            String clean = inner.trim();
+            if (clean.isEmpty() || clean.equals(game) || "明日方舟".equals(clean)) continue;
+            if (clean.length() < 2) continue;
+            return "q:" + normalize(clean);
+        }
+        return normalize(title);
     }
 
     /** 只保留文字与数字，去掉空白/标点/《》，用于跨渠道去重。 */

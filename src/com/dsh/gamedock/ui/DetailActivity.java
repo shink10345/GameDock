@@ -320,13 +320,20 @@ public final class DetailActivity extends Activity {
         head.setGravity(android.view.Gravity.CENTER_VERTICAL);
         head.addView(Ui.text(this, "资讯", 14f, theme.onSurface, Typeface.BOLD),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        View close = Ui.iconButton(this, theme, Icons.of("close"), 16,
-                theme.onSurfaceVariant, v -> {
-                    com.dsh.gamedock.data.Prefs.get().setDetailNews(false);
-                    parent.removeView(card);
-                });
+        TextView close = Ui.text(this, "关闭", 10.5f, theme.onSurfaceVariant, Typeface.BOLD);
+        close.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+        close.setBackground(Ui.rounded(this, theme.secondaryContainer,
+                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        close.setClickable(true);
+        close.setOnClickListener(v -> {
+            com.dsh.gamedock.data.Prefs.get().setDetailNews(false);
+            parent.removeView(card);
+        });
         close.setContentDescription("关闭资讯");
-        head.addView(close, new LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32)));
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        closeLp.rightMargin = Ui.dp(this, 4);
+        head.addView(close, closeLp);
         card.addView(head);
 
         int shown = Math.min(3, groups.size());
@@ -353,7 +360,8 @@ public final class DetailActivity extends Activity {
                 for (com.dsh.gamedock.core.NewsItem item : group.items) {
                     com.dsh.gamedock.data.Db.get(this).markNewsRead(item.id);
                 }
-                com.dsh.gamedock.core.NewsItem primary = group.primary();
+                com.dsh.gamedock.core.NewsItem primary =
+                        group.primary(com.dsh.gamedock.data.Prefs.get().newsOpenBili());
                 if (primary != null) {
                     NewsLinker.open(this, primary.game, primary.title, primary.url);
                 }
