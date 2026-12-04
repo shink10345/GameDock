@@ -102,7 +102,7 @@ public final class SysProcActivity extends Activity {
         titleLp.rightMargin = Ui.dp(this, 60);
         topBar.addView(title, titleLp);
 
-        ScrollView scroll = new com.dsh.gamedock.ui.widget.FadingScrollView(this, theme);
+        ScrollView scroll = new ScrollView(this);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll, new LinearLayout.LayoutParams(

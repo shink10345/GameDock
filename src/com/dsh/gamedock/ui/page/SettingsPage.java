@@ -152,7 +152,7 @@ public final class SettingsPage extends FrameLayout {
         root.addView(body, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        menuScroll = new com.dsh.gamedock.ui.widget.FadingScrollView(context, theme);
+        menuScroll = new ScrollView(context);
         menuScroll.setClipToPadding(false);
         menuScroll.setVerticalScrollBarEnabled(false);
         LinearLayout menuContent = Ui.column(context);
@@ -167,7 +167,7 @@ public final class SettingsPage extends FrameLayout {
         sectionContents = new LinearLayout[PAGE_COUNT];
         sectionBuilt = new boolean[PAGE_COUNT];
         for (int i = 0; i < PAGE_COUNT; i++) {
-            ScrollView sv = new com.dsh.gamedock.ui.widget.FadingScrollView(context, theme);
+            ScrollView sv = new ScrollView(context);
             sv.setClipToPadding(false);
             sv.setVerticalScrollBarEnabled(false);
             LinearLayout column = Ui.column(context);

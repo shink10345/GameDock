@@ -129,7 +129,7 @@ public final class NewsActivity extends Activity {
         refresh.setContentDescription("刷新资讯");
 
         // 全局 FadingScrollView 负责上下边缘渐隐，这里不再重复叠加遮罩。
-        ScrollView scroll = new com.dsh.gamedock.ui.widget.FadingScrollView(this, theme);
+        ScrollView scroll = new ScrollView(this);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -198,25 +198,15 @@ public final class NewsActivity extends Activity {
         openRow.addView(openSeg, segLp);
         settings.addView(openRow);
 
-        FrameLayout chipsHost = new FrameLayout(this);
         android.widget.HorizontalScrollView chipsScroll = new android.widget.HorizontalScrollView(this);
         chipsScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout chips = Ui.row(this);
-        chips.setPadding(0, Ui.dp(this, 10), Ui.dp(this, 16), 0);
+        chips.setPadding(0, Ui.dp(this, 10), 0, 0);
         chipsScroll.addView(chips, new android.widget.HorizontalScrollView.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        chipsHost.addView(chipsScroll, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        // 横向滚动的两端也做渐隐，避免标签被屏幕边缘硬切。
-        View chipLeftFade = horizontalFade(true);
-        chipsHost.addView(chipLeftFade, new FrameLayout.LayoutParams(
-                Ui.dp(this, 14), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
-        View chipRightFade = horizontalFade(false);
-        chipsHost.addView(chipRightFade, new FrameLayout.LayoutParams(
-                Ui.dp(this, 18), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
         LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        content.addView(chipsHost, chipsLp);
+        content.addView(chipsScroll, chipsLp);
 
         chips.addView(gameChip("全部", selectedGame.isEmpty(), () -> {
             selectedGame = "";
@@ -291,21 +281,6 @@ public final class NewsActivity extends Activity {
                 }
             });
         }
-    }
-
-    /** 横向列表两端渐隐：left=true 时左边实、右边透明。 */
-    private View horizontalFade(boolean left) {
-        View view = new View(this);
-        android.graphics.drawable.GradientDrawable gradient =
-                new android.graphics.drawable.GradientDrawable(
-                        left ? android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT
-                                : android.graphics.drawable.GradientDrawable.Orientation.RIGHT_LEFT,
-                        new int[]{theme.surface, theme.surface & 0x00FFFFFF});
-        view.setBackground(gradient);
-        view.setClickable(false);
-        view.setFocusable(false);
-        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        return view;
     }
 
     private View gameChip(String label, boolean selected, Runnable onClick) {

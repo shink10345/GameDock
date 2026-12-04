@@ -158,7 +158,7 @@ public final class LibraryPage extends FrameLayout {
         recentLp.rightMargin = Ui.dp(context, 12);
         root.addView(recentBar, recentLp);
 
-        scroll = new com.dsh.gamedock.ui.widget.FadingScrollView(context, theme);
+        scroll = new ScrollView(context);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll, new LinearLayout.LayoutParams(
