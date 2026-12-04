@@ -128,11 +128,28 @@ public final class NewsActivity extends Activity {
         bar.addView(refresh, refreshLp);
         refresh.setContentDescription("刷新资讯");
 
+        // 信息流上下边缘做渐隐，滚动时内容不是被硬生生切断。
+        FrameLayout listHost = new FrameLayout(this);
+        root.addView(listHost, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
         ScrollView scroll = new ScrollView(this);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
-        root.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        listHost.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        View topFade = edgeFade(true);
+        FrameLayout.LayoutParams topFadeLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 18),
+                Gravity.TOP);
+        listHost.addView(topFade, topFadeLp);
+
+        View bottomFade = edgeFade(false);
+        FrameLayout.LayoutParams bottomFadeLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 22),
+                Gravity.BOTTOM);
+        listHost.addView(bottomFade, bottomFadeLp);
 
         content = Ui.column(this);
         content.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), Ui.dp(this, 28));
@@ -199,15 +216,25 @@ public final class NewsActivity extends Activity {
         openRow.addView(openSeg, segLp);
         settings.addView(openRow);
 
+        FrameLayout chipsHost = new FrameLayout(this);
         android.widget.HorizontalScrollView chipsScroll = new android.widget.HorizontalScrollView(this);
         chipsScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout chips = Ui.row(this);
-        chips.setPadding(0, Ui.dp(this, 10), 0, 0);
+        chips.setPadding(0, Ui.dp(this, 10), Ui.dp(this, 16), 0);
         chipsScroll.addView(chips, new android.widget.HorizontalScrollView.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        chipsHost.addView(chipsScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // 横向滚动的两端也做渐隐，避免标签被屏幕边缘硬切。
+        View chipLeftFade = horizontalFade(true);
+        chipsHost.addView(chipLeftFade, new FrameLayout.LayoutParams(
+                Ui.dp(this, 14), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+        View chipRightFade = horizontalFade(false);
+        chipsHost.addView(chipRightFade, new FrameLayout.LayoutParams(
+                Ui.dp(this, 18), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
         LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        content.addView(chipsScroll, chipsLp);
+        content.addView(chipsHost, chipsLp);
 
         chips.addView(gameChip("全部", selectedGame.isEmpty(), () -> {
             selectedGame = "";
@@ -282,6 +309,41 @@ public final class NewsActivity extends Activity {
                 }
             });
         }
+    }
+
+    /** 横向列表两端渐隐：left=true 时左边实、右边透明。 */
+    private View horizontalFade(boolean left) {
+        View view = new View(this);
+        android.graphics.drawable.GradientDrawable gradient =
+                new android.graphics.drawable.GradientDrawable(
+                        left ? android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT
+                                : android.graphics.drawable.GradientDrawable.Orientation.RIGHT_LEFT,
+                        new int[]{theme.surface, theme.surface & 0x00FFFFFF});
+        view.setBackground(gradient);
+        view.setClickable(false);
+        view.setFocusable(false);
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return view;
+    }
+
+    /** 信息流边缘渐隐：top=true 时从页面底色渐隐到透明，否则反过来。 */
+    private View edgeFade(boolean top) {
+        View view = new View(this);
+        android.graphics.drawable.GradientDrawable gradient =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{theme.surface,
+                                theme.surface & 0x00FFFFFF});
+        if (!top) {
+            gradient = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
+                    new int[]{theme.surface, theme.surface & 0x00FFFFFF});
+        }
+        view.setBackground(gradient);
+        view.setClickable(false);
+        view.setFocusable(false);
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return view;
     }
 
     private View gameChip(String label, boolean selected, Runnable onClick) {
