@@ -298,6 +298,62 @@ public final class DetailActivity extends Activity {
         });
     }
 
+    /** 该游戏匹配的资讯：详情页内一块可关闭的卡片。 */
+    private void addNewsCard(LinearLayout parent) {
+        if (!com.dsh.gamedock.data.Prefs.get().detailNews()) return;
+        Game game = detail.game;
+        java.util.List<com.dsh.gamedock.core.NewsItem> items =
+                com.dsh.gamedock.data.Db.get(this).latestNewsForPkg(game.pkg, 3);
+        if (items.isEmpty()) return;
+
+        LinearLayout card = Ui.column(this);
+        card.setBackground(Ui.card(this, theme));
+        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 12);
+        parent.addView(card, lp);
+
+        LinearLayout head = Ui.row(this);
+        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        head.addView(Ui.text(this, "资讯", 14f, theme.onSurface, Typeface.BOLD),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        View close = Ui.iconButton(this, theme, Icons.of("close"), 16,
+                theme.onSurfaceVariant, v -> {
+                    // 关掉后不再显示；可以在「设置 → 资讯推送」里重新打开。
+                    com.dsh.gamedock.data.Prefs.get().setDetailNews(false);
+                    parent.removeView(card);
+                });
+        close.setContentDescription("关闭资讯");
+        head.addView(close, new LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32)));
+        card.addView(head);
+
+        for (int i = 0; i < items.size(); i++) {
+            com.dsh.gamedock.core.NewsItem item = items.get(i);
+            if (i > 0) card.addView(Ui.divider(this, theme));
+            LinearLayout row = Ui.column(this);
+            row.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 10));
+            row.setClickable(true);
+            row.setFocusable(true);
+            Ui.setRipple(row, theme, com.dsh.gamedock.ui.M3E.SHAPE_M);
+            TextView title = Ui.text(this, item.title, 13.5f, theme.onSurface, Typeface.BOLD);
+            title.setMaxLines(2);
+            row.addView(title);
+            TextView meta = Ui.text(this,
+                    item.source + " · " + com.dsh.gamedock.track.NewsFetcher.timeText(item.publishedAt),
+                    10.5f, theme.onSurfaceVariant, Typeface.NORMAL);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            mlp.topMargin = Ui.dp(this, 4);
+            row.addView(meta, mlp);
+            row.setOnClickListener(v -> {
+                com.dsh.gamedock.data.Db.get(this).markNewsRead(item.id);
+                NewsLinker.open(this, item.game, item.title, item.url);
+            });
+            card.addView(row);
+        }
+    }
+
     private void render() {
         Game game = detail.game;
         titleBar.setText(game.title);
@@ -609,6 +665,8 @@ public final class DetailActivity extends Activity {
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             }
         }
+
+        addNewsCard(content);
 
         // 信息
         LinearLayout info = Ui.column(this);

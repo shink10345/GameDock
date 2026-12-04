@@ -163,7 +163,11 @@
   打开软件/资讯页时 6 小时节流刷新。
 - 通知：`NewsNotifier` 新建「游戏资讯」通道，首次抓取不打扰，之后新条目聚合成一条通知。
 - 界面：设置 → 资讯推送（未读数）→ `NewsActivity` 列表 → `NewsWebActivity` 内置 WebView；
-  可切换通知开关、全部已读。
+  可切换通知开关、全部已读；列表 `onResume` 重新渲染，点开即标记已读不用手动刷新；
+- 详情页资讯卡：`DetailActivity` 读取该 pkg 最近 3 条，右上角 × 关闭（`Prefs.detailNews`），
+  可在资讯页重新打开；
+- 跳转：`NewsLinker` 对 B 站视频优先 `com.example.piliplus`（PiliPlus），再 `tv.danmaku.bili`，
+  都不可用时才回落到内置 WebView；链接会先 trim，避免落到站点首页。
 - 已知限制：B 站匿名接口会返回反爬页（需 cookie/签名），终末地官网是 Next.js 应用，需单独适配接口。
 
 ### 系统进程（LSPosed 模块 / root 备用）

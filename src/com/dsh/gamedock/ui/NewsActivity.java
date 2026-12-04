@@ -47,6 +47,12 @@ public final class NewsActivity extends Activity {
         content.postDelayed(() -> com.dsh.gamedock.track.NewsFetcher.maybeRefresh(this), 400);
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (content != null) render();
+    }
+
     private void build() {
         FrameLayout window = new FrameLayout(this);
         window.setBackgroundColor(theme.surface);
@@ -144,6 +150,24 @@ public final class NewsActivity extends Activity {
             render();
         });
 
+        TextView detailChip = Ui.text(this,
+                Prefs.get().detailNews() ? "详情页资讯：开" : "详情页资讯：关",
+                11f, Prefs.get().detailNews() ? theme.primary : theme.onSurfaceVariant,
+                Typeface.BOLD);
+        detailChip.setPadding(Ui.dp(this, 10), Ui.dp(this, 5),
+                Ui.dp(this, 10), Ui.dp(this, 5));
+        detailChip.setBackground(Ui.rounded(this, theme.secondaryContainer,
+                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        detailChip.setClickable(true);
+        LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        detailLp.topMargin = Ui.dp(this, 8);
+        content.addView(detailChip, detailLp);
+        detailChip.setOnClickListener(v -> {
+            Prefs.get().setDetailNews(!Prefs.get().detailNews());
+            render();
+        });
+
         if (items.isEmpty()) {
             TextView empty = Ui.text(this, "还没有资讯\n联网后会自动收集官网公告与官方账号动态。",
                     12f, theme.onSurfaceVariant, Typeface.NORMAL);
@@ -198,7 +222,7 @@ public final class NewsActivity extends Activity {
 
             card.setOnClickListener(v -> {
                 Db.get(this).markNewsRead(item.id);
-                NewsWebActivity.open(this, item.game, item.title, item.url);
+                NewsLinker.open(this, item.game, item.title, item.url);
             });
         }
     }

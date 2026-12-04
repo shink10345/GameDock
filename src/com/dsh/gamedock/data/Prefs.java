@@ -153,6 +153,15 @@ public final class Prefs {
         sp.edit().putBoolean("news_notify", value).apply();
     }
 
+    /** 游戏详情页是否显示该游戏的资讯区块。 */
+    public boolean detailNews() {
+        return sp.getBoolean("detail_news", true);
+    }
+
+    public void setDetailNews(boolean value) {
+        sp.edit().putBoolean("detail_news", value).apply();
+    }
+
     public long newsLastCheck() {
         return sp.getLong("news_last_check", 0L);
     }

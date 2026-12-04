@@ -49,7 +49,7 @@ public final class NewsWebActivity extends Activity {
         String game = getIntent().getStringExtra(EXTRA_GAME);
         String title = getIntent().getStringExtra(EXTRA_TITLE);
         build(game, title);
-        if (url != null && !url.isEmpty()) web.loadUrl(url);
+        if (url != null && !url.trim().isEmpty()) web.loadUrl(url.trim());
     }
 
     private void build(String game, String title) {
@@ -87,10 +87,7 @@ public final class NewsWebActivity extends Activity {
         View open = Ui.iconButton(this, theme, Icons.of("open"), 20, theme.onSurfaceVariant,
                 v -> {
                     if (url != null && !url.isEmpty()) {
-                        try {
-                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                        } catch (Throwable ignored) {
-                        }
+                        NewsLinker.openExternal(NewsWebActivity.this, url);
                     }
                 });
         FrameLayout.LayoutParams openLp = new FrameLayout.LayoutParams(
@@ -101,7 +98,7 @@ public final class NewsWebActivity extends Activity {
 
         View refresh = Ui.iconButton(this, theme, Icons.of("refresh"), 20, theme.onSurfaceVariant,
                 v -> {
-                    if (url != null && !url.isEmpty()) web.loadUrl(url);
+                    if (url != null && !url.trim().isEmpty()) web.loadUrl(url.trim());
                 });
         FrameLayout.LayoutParams refreshLp = new FrameLayout.LayoutParams(
                 Ui.dp(this, 44), Ui.dp(this, 44), Gravity.END | Gravity.CENTER_VERTICAL);
@@ -117,7 +114,16 @@ public final class NewsWebActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         CookieManager.getInstance().setAcceptCookie(true);
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String target) {
+                if (target != null && (target.contains("bilibili.com/video/")
+                        || target.contains("b23.tv/"))) {
+                    return NewsLinker.openExternal(NewsWebActivity.this, target);
+                }
+                return false;
+            }
+        });
         root.addView(web, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 

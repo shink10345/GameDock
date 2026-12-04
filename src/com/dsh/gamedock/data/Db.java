@@ -1301,6 +1301,32 @@ public final class Db extends SQLiteOpenHelper {
         return out;
     }
 
+    /** 某款游戏最近几条资讯（详情页用）。 */
+    public synchronized java.util.List<com.dsh.gamedock.core.NewsItem> latestNewsForPkg(
+            String pkg, int limit) {
+        java.util.ArrayList<com.dsh.gamedock.core.NewsItem> out = new java.util.ArrayList<>();
+        if (pkg == null || pkg.isEmpty()) return out;
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id,pkg,game,source,title,url,published_at,fetched_at,read"
+                        + " FROM news WHERE pkg=? ORDER BY published_at DESC LIMIT ?",
+                new String[]{pkg, String.valueOf(Math.max(1, limit))})) {
+            while (c.moveToNext()) {
+                com.dsh.gamedock.core.NewsItem item = new com.dsh.gamedock.core.NewsItem();
+                item.id = c.getString(0);
+                item.pkg = c.getString(1);
+                item.game = c.getString(2);
+                item.source = c.getString(3);
+                item.title = c.getString(4);
+                item.url = c.getString(5);
+                item.publishedAt = c.getLong(6);
+                item.fetchedAt = c.getLong(7);
+                item.read = c.getInt(8) != 0;
+                out.add(item);
+            }
+        }
+        return out;
+    }
+
     public synchronized int unreadNews() {
         try (Cursor c = getReadableDatabase().rawQuery(
                 "SELECT COUNT(*) FROM news WHERE read=0", null)) {
