@@ -54,7 +54,13 @@ while IFS= read -r line; do
   echo "   $line"; hit
 done < <(scan '(setCornerRadius|cornerRadius\s*=|RADIUS_)[^;]*\b(11|14|18|26)\b')
 
-sec "7. 版本号一致性"
+sec "7. 纵向滚动页面统一用 FadingScrollView（禁止直接 new ScrollView）"
+while IFS= read -r line; do
+  [ -z "$line" ] && continue
+  echo "   $line"; hit
+done < <(scan 'new ScrollView\(' | grep -v 'FadingScrollView.java')
+
+sec "8. 版本号一致性"
 BV=$(grep -oE '^VERSION_NAME=[0-9.]+' "$ROOT/build.sh" | cut -d= -f2)
 BC=$(grep -oE '^VERSION_CODE=[0-9]+' "$ROOT/build.sh" | cut -d= -f2)
 CL=$(grep -oE 'new Entry\("([0-9.]+)"' "$ROOT/src/com/dsh/gamedock/core/Changelog.java" | head -1 | grep -oE '[0-9.]+')

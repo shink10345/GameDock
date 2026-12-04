@@ -156,7 +156,7 @@ public final class DetailActivity extends Activity {
         more.setContentDescription("更多操作");
         topBar.addView(more, moreLp);
 
-        scroll = new ScrollView(this);
+        scroll = new com.dsh.gamedock.ui.widget.FadingScrollView(this, theme);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll, new LinearLayout.LayoutParams(

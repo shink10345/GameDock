@@ -128,28 +128,10 @@ public final class NewsActivity extends Activity {
         bar.addView(refresh, refreshLp);
         refresh.setContentDescription("刷新资讯");
 
-        // 信息流上下边缘做渐隐，滚动时内容不是被硬生生切断。
-        FrameLayout listHost = new FrameLayout(this);
-        root.addView(listHost, new LinearLayout.LayoutParams(
+        // 全局 FadingScrollView 负责上下边缘渐隐，这里不再重复叠加遮罩。
+        ScrollView scroll = new com.dsh.gamedock.ui.widget.FadingScrollView(this, theme);
+        root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setClipToPadding(false);
-        scroll.setVerticalScrollBarEnabled(false);
-        listHost.addView(scroll, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        View topFade = edgeFade(true);
-        FrameLayout.LayoutParams topFadeLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 18),
-                Gravity.TOP);
-        listHost.addView(topFade, topFadeLp);
-
-        View bottomFade = edgeFade(false);
-        FrameLayout.LayoutParams bottomFadeLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 22),
-                Gravity.BOTTOM);
-        listHost.addView(bottomFade, bottomFadeLp);
 
         content = Ui.column(this);
         content.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), Ui.dp(this, 28));
@@ -319,26 +301,6 @@ public final class NewsActivity extends Activity {
                         left ? android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT
                                 : android.graphics.drawable.GradientDrawable.Orientation.RIGHT_LEFT,
                         new int[]{theme.surface, theme.surface & 0x00FFFFFF});
-        view.setBackground(gradient);
-        view.setClickable(false);
-        view.setFocusable(false);
-        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        return view;
-    }
-
-    /** 信息流边缘渐隐：top=true 时从页面底色渐隐到透明，否则反过来。 */
-    private View edgeFade(boolean top) {
-        View view = new View(this);
-        android.graphics.drawable.GradientDrawable gradient =
-                new android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{theme.surface,
-                                theme.surface & 0x00FFFFFF});
-        if (!top) {
-            gradient = new android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
-                    new int[]{theme.surface, theme.surface & 0x00FFFFFF});
-        }
         view.setBackground(gradient);
         view.setClickable(false);
         view.setFocusable(false);

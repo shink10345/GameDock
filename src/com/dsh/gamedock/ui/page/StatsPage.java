@@ -124,7 +124,7 @@ public final class StatsPage extends FrameLayout {
         root.addView(header, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        scroll = new ScrollView(context);
+        scroll = new com.dsh.gamedock.ui.widget.FadingScrollView(context, theme);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll, new LinearLayout.LayoutParams(
