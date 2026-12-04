@@ -2,12 +2,6 @@ package com.dsh.gamedock.ui.widget;
 
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.LinearGradient;
-import android.graphics.Paint;
-import android.graphics.Rect;
-import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
@@ -67,18 +61,7 @@ public final class GameCard extends FrameLayout {
     private int boundBgColor;
     private boolean bgApplied;
     private Bitmap boundIcon;
-    private boolean iconBound;
     private String boundChannel = "";
-
-    /** PC 卡片：整卡大图。 */
-    private ArtworkView artView;
-    /** PC 列表行：时长数字、上次游玩与占比条。 */
-    private TextView hoursView;
-    private TextView lastView;
-    private ShareBar shareBar;
-    private long pcTotalMs;
-    /** PC 封面的取色结果，用于给行卡片上同色系的底。 */
-    private Integer pcTint;
 
     public GameCard(Context context, Theme theme, Game game, boolean active,
                     OnGame onClick, OnGame onLongClick) {
@@ -90,7 +73,6 @@ public final class GameCard extends FrameLayout {
         super(context);
         this.theme = theme;
         this.style = style;
-        this.game = game;
         this.onClick = onClick;
         this.onLongClick = onLongClick;
 
@@ -111,10 +93,7 @@ public final class GameCard extends FrameLayout {
         });
         Ui.pressScale(this);
 
-        if (game != null && game.isPc()) {
-            iconSize = Ui.dp(context, compact ? 42 : 50);
-            buildPcCard(context);
-        } else if (compact) {
+        if (compact) {
             iconSize = Ui.dp(context, 42);
             buildCompact(context);
         } else if (style == STYLE_WIDE) {
@@ -127,69 +106,7 @@ public final class GameCard extends FrameLayout {
         setPadding(Ui.dp(context, compact ? 10 : 12), Ui.dp(context, compact ? 8 : 12),
                 Ui.dp(context, compact ? 12 : 12), Ui.dp(context, compact ? 8 : 11));
         setMinimumHeight(Ui.dp(context, compact ? 72 : (style == STYLE_WIDE ? 176 : 128)));
-        if (game != null && game.isPc()) {
-            // 大图铺满整张卡片，内边距交给内容列，卡片本身不再留边。
-            setPadding(0, 0, 0, 0);
-        }
         bind(game, active);
-    }
-
-    /**
-     * PC 列表行：封面（带来源角标）+ 标题 + 大号时长 + 上次游玩 + 占比细条。
-     * 信息层级：标题 > 时长 > 辅助信息，单位与次级文字降一号，避免整行一样重。
-     */
-    private void buildPcCard(Context context) {
-        LinearLayout row = Ui.row(context);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Ui.dp(context, 12), Ui.dp(context, 10),
-                Ui.dp(context, 14), Ui.dp(context, 10));
-        addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-        FrameLayout thumb = new FrameLayout(context);
-        thumb.setBackground(Ui.rounded(context, theme.surfaceContainerLowest,
-                com.dsh.gamedock.ui.M3E.SHAPE_M));
-        thumb.setClipToOutline(true);
-        artView = new ArtworkView(context, theme);
-        artView.setScrim(false);
-        artView.setBackground(Ui.rounded(context, theme.surfaceContainerLowest,
-                com.dsh.gamedock.ui.M3E.SHAPE_M));
-        artView.setClipToOutline(true);
-        thumb.addView(artView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        // 平台不放在卡片上：Steam 作为来源标签只出现在详情页的标签行。
-        row.addView(thumb, new LinearLayout.LayoutParams(
-                Ui.dp(context, 108), Ui.dp(context, 62)));
-
-        LinearLayout texts = Ui.column(context);
-        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        textsLp.leftMargin = Ui.dp(context, 12);
-        row.addView(texts, textsLp);
-
-        LinearLayout titleRow = titleRow(context, true);
-        texts.addView(titleRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        LinearLayout hoursRow = Ui.row(context);
-        hoursRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams hoursRowLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hoursRowLp.topMargin = Ui.dp(context, 7);
-        texts.addView(hoursRow, hoursRowLp);
-
-        hoursView = Ui.text(context, "", 13f, theme.onSurface, Typeface.BOLD);
-        hoursRow.addView(hoursView);
-        View spacer = new View(context);
-        hoursRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        lastView = Ui.text(context, "", 11f, theme.onSurfaceVariant, Typeface.NORMAL);
-        lastView.setGravity(Gravity.END);
-        hoursRow.addView(lastView);
-
-        shareBar = new ShareBar(context, theme);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 4));
-        barLp.topMargin = Ui.dp(context, 8);
-        texts.addView(shareBar, barLp);
     }
 
     /** 标准 2 列：图标 + 渠道徽标一行，下面是名称与状态。 */
@@ -200,7 +117,7 @@ public final class GameCard extends FrameLayout {
 
         LinearLayout top = Ui.row(context);
         top.setGravity(Gravity.TOP);
-        top.addView(iconBox(context), new LinearLayout.LayoutParams(iconWidth(), iconSize));
+        top.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
         View spacer = new View(context);
         top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         chip = buildChip(context);
@@ -236,7 +153,7 @@ public final class GameCard extends FrameLayout {
         column.setGravity(Gravity.CENTER_HORIZONTAL);
         addView(column, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        column.addView(iconBox(context), new LinearLayout.LayoutParams(iconWidth(), iconSize));
+        column.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
 
         LinearLayout titleRow = titleRow(context, false);
         titleRow.setGravity(Gravity.CENTER);
@@ -273,7 +190,7 @@ public final class GameCard extends FrameLayout {
         row.setGravity(Gravity.CENTER_VERTICAL);
         addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        row.addView(iconBox(context), new LinearLayout.LayoutParams(iconWidth(), iconSize));
+        row.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
 
         LinearLayout texts = Ui.column(context);
         LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(
@@ -317,10 +234,6 @@ public final class GameCard extends FrameLayout {
         letterView.setGravity(Gravity.CENTER);
         box.addView(letterView, new FrameLayout.LayoutParams(iconSize, iconSize));
         return box;
-    }
-
-    private int iconWidth() {
-        return iconSize;
     }
 
     /** stretch=true 时标题占满剩余宽度；false 时按内容宽度，便于整组居中。 */
@@ -402,9 +315,7 @@ public final class GameCard extends FrameLayout {
      */
     private void applyCardBackground() {
         int color = theme.surfaceContainerHigh;
-        if (game != null && game.isPc() && pcTint != null) {
-            color = com.dsh.gamedock.ui.theme.Tint.of(pcTint, theme);
-        } else if (com.dsh.gamedock.data.Prefs.get().cardTint() == 0 && game != null && !game.isPc()) {
+        if (com.dsh.gamedock.data.Prefs.get().cardTint() == 0 && game != null) {
             int[] icon = com.dsh.gamedock.util.IconColors.of(getContext(), game.pkg,
                     game.versionCode, theme);
             if (icon != null && icon.length > 0) {
@@ -417,112 +328,6 @@ public final class GameCard extends FrameLayout {
         setBackground(Ui.rounded(getContext(), color, com.dsh.gamedock.ui.M3E.SHAPE_M));
     }
 
-    /** PC 图标位的宽幅大图：横向铺满、居中裁切，右侧渐隐到图标盒底色。 */
-    private static final class ArtworkView extends View {
-        private final Theme theme;
-        private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-        private final Paint fade = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private Bitmap bitmap;
-        private String appId;
-        private String pkg;
-        private boolean requested;
-        private int fadeColor = 0;
-        private boolean scrim = true;
-        private TintListener listener;
-
-        ArtworkView(Context context, Theme theme) {
-            super(context);
-            this.theme = theme;
-        }
-
-        interface TintListener {
-            void onArtwork(Bitmap bitmap);
-        }
-
-        void setListener(TintListener value) {
-            listener = value;
-        }
-
-        void setScrim(boolean value) {
-            scrim = value;
-            invalidate();
-        }
-
-        void setFadeColor(int color) {
-            if (color == fadeColor) return;
-            fadeColor = color;
-            invalidate();
-        }
-
-        void forceReload() {
-            bitmap = null;
-            requested = false;
-            invalidate();
-        }
-
-        void setSource(Game game) {
-            String id = com.dsh.gamedock.util.SteamCovers.appId(game);
-            if (id == null ? appId == null : id.equals(appId)) return;
-            appId = id;
-            pkg = game.pkg;
-            bitmap = null;
-            requested = false;
-            invalidate();
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            if (bitmap == null) {
-                if (!requested && appId != null) {
-                    requested = true;
-                    String expected = pkg;
-                    com.dsh.gamedock.util.SteamCovers.loadHeader(getContext(), appId, 200, b -> {
-                        if (b == null || expected == null || !expected.equals(pkg)) return;
-                        bitmap = b;
-                        if (listener != null) listener.onArtwork(b);
-                        invalidate();
-                    });
-                }
-                // 图还没到：整卡铺一层淡色，底部同样压暗。
-                paint.setColor(Theme.alpha(theme.onSurfaceVariant, 0.12f));
-                canvas.drawRect(0, 0, w, h, paint);
-                int target = fadeColor != 0 ? fadeColor : theme.surfaceContainerHigh;
-                fade.setShader(new LinearGradient(0, 0, 0, h,
-                        new int[]{target & 0x00FFFFFF, Theme.alpha(target, 0.88f), target},
-                        new float[]{0.08f, 0.52f, 0.78f}, Shader.TileMode.CLAMP));
-                canvas.drawRect(0, 0, w, h, fade);
-                return;
-            }
-            float bw = bitmap.getWidth();
-            float bh = bitmap.getHeight();
-            float scale = Math.max(w / bw, h / bh);
-            float sw = w / scale;
-            float sh = h / scale;
-            float sx = (bw - sw) / 2f;
-            float sy = (bh - sh) / 2f;
-            paint.setAlpha(255);
-            canvas.drawBitmap(bitmap,
-                    new Rect((int) sx, (int) sy, (int) (sx + sw), (int) (sy + sh)),
-                    new RectF(0, 0, w, h), paint);
-            if (!scrim) return;
-            // 整卡先压一层暗色，再从上往下加深：标题与时长压在图上也能读清。
-            paint.setAlpha(255);
-            paint.setColor(0x33000000);
-            canvas.drawRect(0, 0, w, h, paint);
-            int target = fadeColor != 0 ? fadeColor : theme.surfaceContainerHigh;
-            fade.setShader(new LinearGradient(0, 0, 0, h,
-                    new int[]{target & 0x00FFFFFF,
-                            Theme.alpha(target, 0.88f),
-                            target},
-                    new float[]{0.08f, 0.52f, 0.78f}, Shader.TileMode.CLAMP));
-            canvas.drawRect(0, 0, w, h, fade);
-        }
-    }
-
     public Game game() {
         return game;
     }
@@ -533,11 +338,6 @@ public final class GameCard extends FrameLayout {
     }
 
     /** totalMs：历史累计游玩时长，用于卡片上的“累计 …”。 */
-    public void bind(Game game, boolean active, long totalMs, long pcTotalMs) {
-        this.pcTotalMs = Math.max(0, pcTotalMs);
-        bind(game, active, totalMs);
-    }
-
     public void bind(Game game, boolean active, long totalMs) {
         this.game = game;
         this.active = active;
@@ -547,31 +347,13 @@ public final class GameCard extends FrameLayout {
                 + (game.channelName.isEmpty() ? "未知渠道" : game.channelName));
 
         // 图标没变就不重设：setImageBitmap 会新建 BitmapDrawable 并触发重绘。
-        // PC 记录没有应用图标：直接走占位分支，别让 PackageManager 为每个 pkg 抛一次名找不到。
-        if (game.isPc()) {
-            if (artView != null) {
-                artView.setFadeColor(boundBgColor);
-                artView.setListener(bitmap -> {
-                    if (game == null || !game.isPc()) return;
-                    String id = com.dsh.gamedock.util.SteamCovers.appId(game);
-                    if (id == null) return;
-                    pcTint = com.dsh.gamedock.util.SteamCovers.colorOf(id, bitmap);
-                    applyCardBackground();
-                    artView.setFadeColor(boundBgColor);
-                });
-                artView.setSource(game);
-            }
-        }
-        Bitmap bitmap = game.isPc() ? null : AppIcons.load(getContext(), game.pkg, iconSize);
-        if (!iconBound || bitmap != boundIcon) {
-            iconBound = true;
+        Bitmap bitmap = AppIcons.load(getContext(), game.pkg, iconSize);
+        if (bitmap != boundIcon) {
             boundIcon = bitmap;
             if (bitmap != null) {
                 iconView.setImageBitmap(bitmap);
                 iconView.setVisibility(View.VISIBLE);
                 letterView.setVisibility(View.GONE);
-            } else if (game.isPc()) {
-                // PC 图标位由 ArtworkView 负责，这里不再放占位图。
             } else {
                 iconView.setImageDrawable(null);
                 iconView.setVisibility(View.GONE);
@@ -580,10 +362,9 @@ public final class GameCard extends FrameLayout {
             }
         }
 
-
         // 渠道徽标只在渠道变化时重建 Spannable 与背景。
         String channel = game.channelName.isEmpty() ? "未知渠道" : game.channelName;
-        if (chip != null && !channel.equals(boundChannel)) {
+        if (!channel.equals(boundChannel)) {
             boundChannel = channel;
             // 渠道标志：前导色点用渠道品牌色 + 渠道名，比纯文字更易扫读。
             android.text.SpannableString label = new android.text.SpannableString("● " + channel);
@@ -618,11 +399,6 @@ public final class GameCard extends FrameLayout {
         }
         infoView.setText(text);
         infoView.setVisibility(text.length() == 0 ? View.GONE : View.VISIBLE);
-    }
-
-    /** 重新向 Steam 拉一次封面（清掉内存里的旧图与请求标记）。 */
-    public void retryArtwork() {
-        if (artView != null) artView.forceReload();
     }
 
     /** 只切换“正在游玩”状态，用于前台游戏变化时避免整页重建。 */
@@ -673,10 +449,7 @@ public final class GameCard extends FrameLayout {
         long now = System.currentTimeMillis();
         String meta;
         int metaColor = theme.onSurfaceVariant;
-        if (game.isPc()) {
-            updatePcRow(now);
-            return;
-        } else if (active) {
+        if (active) {
             meta = "正在游玩";
             metaColor = theme.success;
         } else if (com.dsh.gamedock.data.Prefs.get().isNoTrack(game.pkg)) {
@@ -695,71 +468,8 @@ public final class GameCard extends FrameLayout {
         } else {
             meta = "上次 " + TimeText.relative(game.lastPlayed, now);
         }
-        if (metaView != null) {
-            metaView.setText(meta);
-            metaView.setTextColor(metaColor);
-        }
-    }
-
-    /** PC 行的三个数据：累计时长、上次游玩、占总时长比例。 */
-    private void updatePcRow(long now) {
-        if (hoursView == null) return;
-        long ms = Math.max(0L, game.externalMs);
-        double hours = ms / 3_600_000.0;
-        String number = ms >= 3_600_000L
-                ? String.format(java.util.Locale.US, "%.1f", hours)
-                : (ms > 0 ? String.valueOf(Math.max(1, Math.round(ms / 60_000.0))) : null);
-        if (number == null) {
-            hoursView.setText("—");
-        } else {
-            String unit = ms >= 3_600_000L ? " 小时" : " 分钟";
-            android.text.SpannableString value = new android.text.SpannableString(number + unit);
-            int bigPx = (int) android.util.TypedValue.applyDimension(
-                    android.util.TypedValue.COMPLEX_UNIT_SP, 20,
-                    getResources().getDisplayMetrics());
-            value.setSpan(new android.text.style.AbsoluteSizeSpan(bigPx), 0, number.length(),
-                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            value.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, number.length(),
-                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            value.setSpan(new android.text.style.ForegroundColorSpan(theme.onSurfaceVariant),
-                    number.length(), value.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            hoursView.setText(value);
-        }
-        lastView.setText(game.lastPlayed > 0
-                ? "上次 " + TimeText.relative(game.lastPlayed, now) : "");
-        float fraction = pcTotalMs > 0 ? (float) (hours / (pcTotalMs / 3_600_000.0)) : 0f;
-        shareBar.setFraction(fraction);
-    }
-
-    /** 细长的占比条：轨道 + 主题色填充，两端圆角。 */
-    private static final class ShareBar extends View {
-        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private float fraction;
-
-        ShareBar(Context context, Theme theme) {
-            super(context);
-            trackPaint.setColor(Theme.alpha(theme.onSurfaceVariant, 0.18f));
-            fillPaint.setColor(theme.primary);
-        }
-
-        void setFraction(float value) {
-            fraction = Math.max(0f, Math.min(1f, value));
-            invalidate();
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float h = getHeight();
-            float w = getWidth();
-            float r = h / 2f;
-            canvas.drawRoundRect(0, 0, w, h, r, r, trackPaint);
-            if (fraction > 0) {
-                // 占比很小时也给一个圆点，看得见“有数据”，不至于整条空着。
-                float fill = Math.max(h, w * fraction);
-                canvas.drawRoundRect(0, 0, fill, h, r, r, fillPaint);
-            }
-        }
+        metaView.setText(meta);
+        metaView.setTextColor(metaColor);
     }
 
     private static String firstLetter(String title) {

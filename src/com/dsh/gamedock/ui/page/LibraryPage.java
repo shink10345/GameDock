@@ -20,7 +20,6 @@ import android.widget.TextView;
 
 import com.dsh.gamedock.core.Features;
 import com.dsh.gamedock.core.Game;
-import com.dsh.gamedock.core.TimeText;
 import com.dsh.gamedock.core.GameStat;
 import com.dsh.gamedock.data.Prefs;
 import com.dsh.gamedock.ui.BatchSheet;
@@ -70,7 +69,6 @@ public final class LibraryPage extends FrameLayout {
     private final View styleButton;
     private final View tagButton;
     private final TextView gridCount;
-    private final TextView gridTitle;
     private final LinearLayout filterBar;
     private final GridLayout grid;
     private final View emptyState;
@@ -78,8 +76,6 @@ public final class LibraryPage extends FrameLayout {
     private TextView emptyBody;
     private M3Button emptyScan;
     private M3Button emptyClear;
-    /** 空态第二个按钮的自定义动作；为 null 时回到「查看全部」。 */
-    private Runnable emptySecondary;
     private final View addLink;
     private ScrollView scroll;
     private LinearLayout content;
@@ -104,12 +100,6 @@ public final class LibraryPage extends FrameLayout {
     private int storeUpdateCount;
     private boolean usageGranted;
     private TextView[] filterChips = new TextView[0];
-    /** 平台范围：0=全部，1=手机，2=PC；只有存在 PC 游戏时才显示切换。 */
-    /** 游戏库板块：0=移动，1=PC；两个板块独立显示，各自筛选。 */
-    private com.dsh.gamedock.ui.widget.SegmentedControl boardSeg;
-    private int board = Prefs.get().libBoard();
-    private View pcOverview;
-    private TextView pcOverviewText;
     private int topInset;
     private int bottomInset;
     private int savedScroll;
@@ -138,10 +128,6 @@ public final class LibraryPage extends FrameLayout {
                 theme.onSurfaceVariant, v -> BatchSheet.show((Activity) getContext(), theme, host));
         View scanButton = Ui.iconButton(context, theme, Icons.of("refresh"), 22,
                 theme.primary, v -> {
-                    if (board == 1) {
-                        host.openPcData();   // PC 板块：右上角进「PC 数据」
-                        return;
-                    }
                     spinRefreshIcon();
                     host.requestScan();
                 });
@@ -159,20 +145,6 @@ public final class LibraryPage extends FrameLayout {
         header.addView(subtitle, slp);
         root.addView(header, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        // 板块切换：移动 / PC 两个独立板块，不再是同一列表的平台筛选。
-        boardSeg = new com.dsh.gamedock.ui.widget.SegmentedControl(context, theme,
-                new String[]{"移动", "PC"}, board, index -> {
-                    board = index;
-                    Prefs.get().setLibBoard(index);
-                    applyBoard();
-                });
-        LinearLayout.LayoutParams boardLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 42));
-        boardLp.leftMargin = Ui.dp(context, 16);
-        boardLp.rightMargin = Ui.dp(context, 16);
-        boardLp.topMargin = Ui.dp(context, 4);
-        root.addView(boardSeg, boardLp);
 
         // 搜索栏（默认隐藏）
         searchWrap = buildSearchBar(context);
@@ -208,16 +180,9 @@ public final class LibraryPage extends FrameLayout {
         heroSection = buildHero(context);
         content.addView(heroSection);
 
-        pcOverview = buildPcOverview(context);
-        pcOverview.setVisibility(GONE);
-        LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        pcLp.topMargin = Ui.dp(context, 10);
-        content.addView(pcOverview, pcLp);
-
         // 「全部游戏 N 款」+ 标签/样式入口
         LinearLayout gridHeader = Ui.row(context);
-        gridTitle = Ui.text(context, "移动游戏", M3E.TITLE_MEDIUM,
+        TextView gridTitle = Ui.text(context, "全部游戏", M3E.TITLE_MEDIUM,
                 theme.onSurface, Typeface.BOLD);
         gridHeader.addView(gridTitle);
         gridCount = Ui.text(context, "0 款", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
@@ -270,7 +235,6 @@ public final class LibraryPage extends FrameLayout {
         content.addView(addLink);
 
         updateStyleButton();
-        applyBoard();
     }
 
     // ------------------------------------------------------------------
@@ -351,15 +315,14 @@ public final class LibraryPage extends FrameLayout {
 
     public void setUsageGranted(boolean granted) {
         usageGranted = granted;
-        banner.setVisibility(board == 0 && !granted ? VISIBLE : GONE);
+        banner.setVisibility(granted ? GONE : VISIBLE);
         updateSubtitle();
     }
 
     public void setUpdateInfo(int installedCount, int availableCount) {
         updateCount = Math.max(0, installedCount);
         storeUpdateCount = Math.max(0, availableCount);
-        boolean visible = board == 0 && Features.UPDATES
-                && (storeUpdateCount > 0 || updateCount > 0);
+        boolean visible = Features.UPDATES && (storeUpdateCount > 0 || updateCount > 0);
         updateBanner.setVisibility(visible ? VISIBLE : GONE);
         if (visible) {
             TextView title = (TextView) ((ViewGroup) ((LinearLayout) updateBanner).getChildAt(1)).getChildAt(0);
@@ -434,10 +397,6 @@ public final class LibraryPage extends FrameLayout {
             }
             grid.removeAllViews();
         }
-        long pcTotalMs = 0;
-        for (Game g : filtered) {
-            if (g.isPc()) pcTotalMs += Math.max(0L, g.externalMs);
-        }
         for (int i = 0; i < filtered.size(); i++) {
             Game game = filtered.get(i);
             boolean isActive = game.pkg.equals(activePkg);
@@ -449,7 +408,7 @@ public final class LibraryPage extends FrameLayout {
                         this::openDetail, this::showGameActions, cardStyle);
                 cards.put(game.pkg, card);
             }
-            card.bind(game, isActive, totalMs, pcTotalMs);
+            card.bind(game, isActive, totalMs);
             if (!sameOrder) grid.addView(card, cardParams());
             if (animate && created) {
                 card.setAlpha(0f);
@@ -466,8 +425,7 @@ public final class LibraryPage extends FrameLayout {
         boolean empty = filtered.isEmpty();
         if (empty) updateEmptyState();
         emptyState.setVisibility(empty ? VISIBLE : GONE);
-        addLink.setVisibility(board == 0 && !empty ? VISIBLE : GONE);
-        refreshPcOverview();
+        addLink.setVisibility(empty ? GONE : VISIBLE);
         updateSubtitle();
     }
 
@@ -509,87 +467,10 @@ public final class LibraryPage extends FrameLayout {
         }
     }
 
-    /** 切换移动 / PC 板块：更新标题、入口、空态与列表。 */
-    private void applyBoard() {
-        if (boardSeg != null) boardSeg.setSelected(board);
-        if (gridTitle != null) gridTitle.setText(board == 1 ? "PC 游戏" : "移动游戏");
-        if (banner != null) banner.setVisibility(board == 0 && !usageGranted ? VISIBLE : GONE);
-        boolean upd = board == 0 && Features.UPDATES
-                && (storeUpdateCount > 0 || updateCount > 0);
-        if (updateBanner != null) updateBanner.setVisibility(upd ? VISIBLE : GONE);
-        applyHeroVisibility();
-        applyScanEntry();
-        if (grid != null) {
-            grid.setColumnCount(columns());
-            for (GameCard c : cards.values()) c.setLayoutParams(cardParams());
-        }
-        refreshPcOverview();
-        rebuildFilterChips();
-        renderFilterChange();
-    }
-
-    /** 右上角入口：移动板块是「重新扫描」，PC 板块是「PC 数据」。 */
-    private void applyScanEntry() {
-        if (scanIcon == null) return;
-        boolean pc = board == 1;
-        scanIcon.setImageResource(Icons.of(pc ? "download" : "refresh"));
-        if (scanIcon.getParent() instanceof android.view.View) {
-            ((android.view.View) scanIcon.getParent())
-                    .setContentDescription(pc ? "PC 数据" : "重新扫描游戏");
-        }
-        scanIcon.setRotation(0f);
-    }
-
-    /** PC 板块顶部的概览卡：累计与入口。 */
-    private View buildPcOverview(Context context) {
-        LinearLayout card = Ui.row(context);
-        card.setBackground(Ui.card(context, theme));
-        card.setPadding(Ui.dp(context, 16), Ui.dp(context, 14),
-                Ui.dp(context, 16), Ui.dp(context, 14));
-        card.setClickable(true);
-        card.setFocusable(true);
-        card.setForeground(Ui.circleRipple(theme, theme.onSurface));
-        card.setOnClickListener(v -> host.openPcData());
-        card.addView(Ui.icon(context, Icons.of("apps"), 22, theme.primary));
-        LinearLayout texts = Ui.column(context);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tlp.leftMargin = Ui.dp(context, 12);
-        pcOverviewText = Ui.text(context, "PC 数据", 12f,
-                theme.onSurfaceVariant, Typeface.NORMAL);
-        texts.addView(Ui.text(context, "Steam 导入 / 手动添加 / 管理", 13f,
-                theme.onSurface, Typeface.BOLD));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = Ui.dp(context, 3);
-        texts.addView(pcOverviewText, slp);
-        card.addView(texts, tlp);
-        card.addView(Ui.icon(context, Icons.of("open"), 18, theme.onSurfaceVariant));
-        return card;
-    }
-
-    private void refreshPcOverview() {
-        if (pcOverview == null) return;
-        long count = 0, total = 0;
-        for (Game g : games) {
-            if (!g.isPc()) continue;
-            count++;
-            total += Math.max(0L, g.externalMs);
-        }
-        if (count <= 0) {
-            pcOverviewText.setText("还没有 PC 记录，点这里导入 Steam 或手动添加");
-        } else {
-            pcOverviewText.setText("累计 " + TimeText.compact(total)
-                    + " · " + count + " 款（聚合值，不计入每日趋势）");
-        }
-        pcOverview.setVisibility(board == 1 ? VISIBLE : GONE);
-    }
-
     private List<Game> filterGames() {
         List<Game> out = new ArrayList<>();
         String q = query.trim().toLowerCase(Locale.ROOT);
         for (Game g : games) {
-            if (board == 1 ? !g.isPc() : g.isPc()) continue;
             if (filterMode == 1 && !g.favorite) continue;
             if (Features.UPDATES && filterMode == 2
                     && !g.hasStoreUpdate() && !g.hasPendingUpdate()) continue;
@@ -692,7 +573,7 @@ public final class LibraryPage extends FrameLayout {
     private void applyHeroVisibility() {
         if (heroSection == null) return;
         boolean show = heroEnabled && heroHasData && !query.trim().isEmpty() == false;
-        boolean visible = board == 0 && heroEnabled && heroHasData && query.trim().isEmpty();
+        boolean visible = heroEnabled && heroHasData && query.trim().isEmpty();
         heroSection.setVisibility(visible ? VISIBLE : GONE);
     }
 
@@ -767,12 +648,6 @@ public final class LibraryPage extends FrameLayout {
 
         emptyClear = new M3Button(context, theme, "查看全部", 0, M3Button.TONAL);
         emptyClear.setOnClickListener(v -> {
-            if (emptySecondary != null) {
-                Runnable action = emptySecondary;
-                emptySecondary = null;
-                action.run();
-                return;
-            }
             resetFilterForScan();
             renderFilterChange();
         });
@@ -786,19 +661,8 @@ public final class LibraryPage extends FrameLayout {
 
     /** 空态不是一种情况：没识别到游戏 / 搜索无结果 / 收藏为空 要说不同的话、给不同的出口。 */
     private void updateEmptyState() {
-        emptySecondary = null;
         String q = query == null ? "" : query.trim();
-        int pcCount = 0;
-        for (Game g : games) {
-            if (g.isPc()) pcCount++;
-        }
-        boolean boardEmpty = board == 1 ? pcCount == 0 : games.size() - pcCount == 0;
-        if (boardEmpty && board == 1) {
-            emptyTitle.setText("PC 板块还没有游戏");
-            emptyBody.setText("导入 Steam 库，或手动添加一条 PC 记录；\n聚合时长只计入「累计」。");
-            setEmptyAction("导入 Steam", false);
-            emptySecondary = host::openPcData;
-        } else if (boardEmpty) {
+        if (games.isEmpty()) {
             emptyTitle.setText("还没有识别到游戏");
             emptyBody.setText("点右上角的刷新按钮重新扫描已安装的应用，\n识别出的游戏会出现在这里。");
             setEmptyAction("重新扫描", true);
@@ -846,7 +710,6 @@ public final class LibraryPage extends FrameLayout {
         if (Features.UPDATES) labels.add("可更新");
         List<String> tags = new ArrayList<>();
         for (Game g : games) {
-            if (board == 1 ? !g.isPc() : g.isPc()) continue;
             for (String t : splitTags(g.tags)) {
                 if (!tags.contains(t)) tags.add(t);
             }
@@ -941,12 +804,11 @@ public final class LibraryPage extends FrameLayout {
     }
 
     private int columns() {
-        if (board == 1) return 1;   // PC 板块是单列信息行
         return cardStyle == GameCard.STYLE_COMPACT ? 1 : 2;
     }
 
     private GridLayout.LayoutParams cardParams() {
-        int margin = Ui.dp(getContext(), board == 1 ? 6 : 5);
+        int margin = Ui.dp(getContext(), 5);
         int width = getResources().getDisplayMetrics().widthPixels
                 - Ui.dp(getContext(), 32) - margin * 2 * columns();
         width /= columns();
@@ -954,7 +816,7 @@ public final class LibraryPage extends FrameLayout {
         lp.width = width;
         lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED);
-        lp.setMargins(margin, 0, margin, Ui.dp(getContext(), board == 1 ? 8 : 10));
+        lp.setMargins(margin, 0, margin, Ui.dp(getContext(), 10));
         return lp;
     }
 
@@ -995,7 +857,6 @@ public final class LibraryPage extends FrameLayout {
     private void showTagFilter() {
         List<String> tags = new ArrayList<>();
         for (Game g : games) {
-            if (board == 1 ? !g.isPc() : g.isPc()) continue;
             for (String t : splitTags(g.tags)) {
                 if (!tags.contains(t)) tags.add(t);
             }
@@ -1025,39 +886,6 @@ public final class LibraryPage extends FrameLayout {
 
     private void showGameActions(Game game) {
         Sheet sheet = new Sheet(getContext(), theme, game.title);
-        if (game.isPc()) {
-            sheet.addAction(Icons.of("star"), game.favorite ? "取消收藏" : "收藏",
-                    "收藏后可在「收藏」里快速找到", () -> {
-                        host.repo().setFavorite(game.pkg, !game.favorite);
-                        host.reloadLibrary();
-                    });
-            sheet.addAction(Icons.of("pin"), game.pinned ? "取消置顶" : "置顶",
-                    "置顶的游戏排在游戏库最前", () -> {
-                        host.repo().setPinned(game.pkg, !game.pinned);
-                        host.reloadLibrary();
-                    });
-            sheet.addAction(Icons.of("refresh"), "重新获取封面",
-                    "清掉本地图片后重新向 Steam 拉取", () -> {
-                        com.dsh.gamedock.util.SteamCovers.evictByPkg(getContext(), game.pkg);
-                        GameCard card = cards.get(game.pkg);
-                        if (card != null) card.retryArtwork();
-                    });
-            sheet.addAction(Icons.of("edit"), "编辑信息", "修改名称、标签与备注",
-                    () -> GameEditSheet.show((Activity) getContext(), theme, game,
-                            host::reloadLibrary));
-            sheet.addAction(Icons.of("delete"), "删除这条记录",
-                    "只删本机的聚合记录，不影响 Steam", () -> new M3Dialog(getContext(), theme,
-                            "删除这条记录？",
-                            "只删除本机的这条 PC 聚合记录，不会影响 Steam 或其它设备。",
-                            "取消", "删除", theme.error, () -> {
-                        host.repo().deletePcGame(game.pkg);
-                        com.dsh.gamedock.util.SteamCovers.evictByPkg(getContext(), game.pkg);
-                        host.snack("已删除 PC 记录");
-                        host.reloadLibrary();
-                    }).show());
-            sheet.show();
-            return;
-        }
         sheet.addAction(Icons.of("play"), "启动游戏",
                 game.channelName.isEmpty() ? "未知渠道" : game.channelName,
                 () -> host.launchGame(game));
@@ -1149,19 +977,8 @@ public final class LibraryPage extends FrameLayout {
             subtitle.setText("正在扫描已安装应用…");
             return;
         }
-        int pc = 0;
-        for (Game g : games) {
-            if (g.isPc()) pc++;
-        }
-        int phone = games.size() - pc;
-        String base;
-        if (board == 1) {
-            base = pc == 0 ? "导入 Steam 库开始" : "PC · " + pc + " 款游戏";
-        } else if (phone == 0) {
-            base = "自动识别手机游戏与渠道";
-        } else {
-            base = "手机 · " + phone + " 款游戏";
-        }
+        String base = games.isEmpty() ? "自动识别手机游戏与渠道"
+                : "手机 · " + games.size() + " 款游戏";
         if (Features.UPDATES && storeUpdateCount > 0) {
             base += " · " + storeUpdateCount + " 可更新";
         }

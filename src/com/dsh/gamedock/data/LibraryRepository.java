@@ -73,7 +73,8 @@ public final class LibraryRepository {
     public List<Game> visibleGames(int sortMode, Map<String, Long> totals) {
         ArrayList<Game> out = new ArrayList<>();
         for (Game g : db.allGames()) {
-            if (g.installed && !g.hidden) out.add(g);
+            // PC 板块已回撤：库里保留的 PC 聚合记录不进入移动板块列表。
+            if (g.installed && !g.hidden && !g.isPc()) out.add(g);
         }
         if (sortMode == 1) {
             Collator collator = Collator.getInstance(Locale.CHINA);

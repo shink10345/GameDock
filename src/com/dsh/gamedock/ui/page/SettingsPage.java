@@ -1177,7 +1177,7 @@ public final class SettingsPage extends FrameLayout {
                 "", true, host::openChangelog);
         addDivider(card);
         statusRow(card, Icons.of("phone"), "全平台架构",
-                "手机 / PC 板块已实现，共用领域层；主机板块后续", "", false, this::onArchTap);
+                "专注移动板块；PC 板块暂未启用", "", false, this::onArchTap);
         addDivider(card);
         statusRow(card, Icons.of("verified"), "Material Symbols", "Apache License 2.0 · Google LLC", "", false, null);
 

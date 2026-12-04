@@ -308,32 +308,12 @@ public final class DetailActivity extends Activity {
         iconBox.setBackground(Ui.rounded(this, theme.surfaceContainerLowest, 20));
         iconBox.setClipToOutline(true);
         int iconSize = Ui.dp(this, 84);
-        // PC 记录没有安装包图标，直接显示统一的 PC 图形，别去查 PackageManager。
-        android.graphics.Bitmap bitmap = game.isPc() ? null
-                : com.dsh.gamedock.util.AppIcons.load(this, game.pkg, iconSize);
+        android.graphics.Bitmap bitmap = com.dsh.gamedock.util.AppIcons.load(this, game.pkg, iconSize);
         if (bitmap != null) {
             android.widget.ImageView image = new android.widget.ImageView(this);
             image.setImageBitmap(bitmap);
             image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
             iconBox.addView(image, new FrameLayout.LayoutParams(iconSize, iconSize));
-        } else if (game.isPc()) {
-            android.widget.ImageView pc = new android.widget.ImageView(this);
-            pc.setImageResource(Icons.of("apps"));
-            pc.setColorFilter(theme.onSurfaceVariant);
-            int pad = Ui.dp(this, 22);
-            pc.setPadding(pad, pad, pad, pad);
-            iconBox.addView(pc, new FrameLayout.LayoutParams(iconSize, iconSize));
-            String appId = com.dsh.gamedock.util.SteamCovers.appId(game);
-            if (appId != null) {
-                com.dsh.gamedock.util.SteamCovers.load(this, appId, iconSize, bmp -> {
-                    if (bmp == null || isFinishing()) return;
-                    android.widget.ImageView cover = new android.widget.ImageView(this);
-                    cover.setImageBitmap(bmp);
-                    cover.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-                    iconBox.removeAllViews();
-                    iconBox.addView(cover, new FrameLayout.LayoutParams(iconSize, iconSize));
-                });
-            }
         } else {
             TextView letter = Ui.text(this, game.title.isEmpty() ? "?" : game.title.substring(0, 1),
                     32f, theme.onSurfaceVariant, Typeface.BOLD);
@@ -425,72 +405,38 @@ public final class DetailActivity extends Activity {
         manageLp.topMargin = Ui.dp(this, 8);
         content.addView(manage, manageLp);
 
-        if (game.isPc()) {
-            // PC 记录来自 Steam 导入：没有可启动的入口，只展示来源与聚合时长。
-            LinearLayout pcCard = Ui.row(this);
-            pcCard.setBackground(Ui.rounded(this, theme.surfaceContainerHigh, 16));
-            pcCard.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
-            pcCard.setGravity(Gravity.CENTER_VERTICAL);
-            pcCard.addView(Ui.icon(this, Icons.of("grid"), 20, theme.primary));
-            LinearLayout texts = Ui.column(this);
-            TextView title = Ui.text(this,
-                    (game.sourceDevice.isEmpty() ? "Steam" : game.sourceDevice) + " 记录",
-                    13f, theme.onSurface, Typeface.BOLD);
-            TextView sub = Ui.text(this,
-                    "累计 " + TimeText.steam(game.externalMs)
-                            + (game.lastPlayed > 0
-                            ? " · 上次 " + TimeText.relative(game.lastPlayed, System.currentTimeMillis())
-                            : "")
-                            + "\n聚合时长只计入「累计」，不参与每日趋势。",
-                    11f, theme.onSurfaceVariant, Typeface.NORMAL);
-            sub.setLineSpacing(Ui.dp(this, 2), 1f);
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            tlp.leftMargin = Ui.dp(this, 12);
-            texts.addView(title);
-            LinearLayout.LayoutParams slp2 = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            slp2.topMargin = Ui.dp(this, 3);
-            texts.addView(sub, slp2);
-            pcCard.addView(texts, tlp);
-            LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            pcLp.topMargin = Ui.dp(this, 20);
-            content.addView(pcCard, pcLp);
-        } else {
-            // 启动按钮（M3E 分裂按钮：主操作 + 右侧更多操作）
-            // 游戏已经在计时时，主操作变成「回到游戏」：切回去而不是重新 startActivity（会重启游戏）。
-            final boolean playing = game.pkg.equals(LibraryRepository.get(this).activePackage());
-            String launchLabel = !game.launchable ? "无法启动" : (playing ? "回到游戏" : "启动游戏");
-            com.dsh.gamedock.ui.widget.SplitButton launch = new com.dsh.gamedock.ui.widget.SplitButton(
-                    this, theme, launchLabel, game.launchable);
-            if (game.launchable) {
-                launch.setOnPrimary(v -> {
-                    if (playing) {
-                        moveTaskToBack(true);
-                    } else {
-                        launchGame(game);
-                    }
-                });
-            }
-            launch.setOnMenu(v -> showSecondary());
-            LinearLayout.LayoutParams launchLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 54));
-            launchLp.topMargin = Ui.dp(this, 20);
-            content.addView(launch, launchLp);
+        // 启动按钮（M3E 分裂按钮：主操作 + 右侧更多操作）
+        // 游戏已经在计时时，主操作变成「回到游戏」：切回去而不是重新 startActivity（会重启游戏）。
+        final boolean playing = game.pkg.equals(LibraryRepository.get(this).activePackage());
+        String launchLabel = !game.launchable ? "无法启动" : (playing ? "回到游戏" : "启动游戏");
+        com.dsh.gamedock.ui.widget.SplitButton launch = new com.dsh.gamedock.ui.widget.SplitButton(
+                this, theme, launchLabel, game.launchable);
+        if (game.launchable) {
+            launch.setOnPrimary(v -> {
+                if (playing) {
+                    moveTaskToBack(true);
+                } else {
+                    launchGame(game);
+                }
+            });
+        }
+        launch.setOnMenu(v -> showSecondary());
+        LinearLayout.LayoutParams launchLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 54));
+        launchLp.topMargin = Ui.dp(this, 20);
+        content.addView(launch, launchLp);
 
-            TextView live = Ui.text(this, "", 12f, theme.success, Typeface.BOLD);
-            live.setGravity(Gravity.CENTER);
-            String active = LibraryRepository.get(this).activePackage();
-            if (game.pkg.equals(active)) {
-                live.setText("正在游玩中，记录服务正在计时");
-            }
-            if (live.getText().length() > 0) {
-                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                llp.topMargin = Ui.dp(this, 8);
-                content.addView(live, llp);
-            }
+        TextView live = Ui.text(this, "", 12f, theme.success, Typeface.BOLD);
+        live.setGravity(Gravity.CENTER);
+        String active = LibraryRepository.get(this).activePackage();
+        if (game.pkg.equals(active)) {
+            live.setText("正在游玩中，记录服务正在计时");
+        }
+        if (live.getText().length() > 0) {
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            llp.topMargin = Ui.dp(this, 8);
+            content.addView(live, llp);
         }
 
         // 商店可更新：商店版本高于已安装版本。
@@ -601,8 +547,7 @@ public final class DetailActivity extends Activity {
         chartHead.addView(Ui.text(this, "最近 7 天", 14f, theme.onSurface, Typeface.BOLD),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         long weekTotal = sum(detail.week);
-        chartHead.addView(Ui.text(this, game.isPc() ? "聚合数据没有每日曲线"
-                        : weekTotal <= 0 ? "暂无游玩记录"
+        chartHead.addView(Ui.text(this, weekTotal <= 0 ? "暂无游玩记录"
                         : "合计 " + TimeText.compact(weekTotal), 11f,
                 theme.onSurfaceVariant, Typeface.NORMAL));
         chartCard.addView(chartHead, new LinearLayout.LayoutParams(
@@ -625,8 +570,7 @@ public final class DetailActivity extends Activity {
         content.addView(sessions, slp);
         sessions.addView(Ui.text(this, "最近游玩", 14f, theme.onSurface, Typeface.BOLD));
         if (detail.recent.isEmpty()) {
-            TextView none = Ui.text(this, game.isPc() ? "聚合数据没有逐局记录" : "还没有游玩记录",
-                    12f, theme.onSurfaceVariant, Typeface.NORMAL);
+            TextView none = Ui.text(this, "还没有游玩记录", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
             LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             nlp.topMargin = Ui.dp(this, 10);
@@ -674,23 +618,14 @@ public final class DetailActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ilp.topMargin = Ui.dp(this, 12);
         content.addView(info, ilp);
-        if (game.isPc()) {
-            // PC 记录没有安装包：不显示包名/安装时间这些手机字段。
-            info.addView(infoRow("来源", game.sourceDevice.isEmpty() ? "Steam" : game.sourceDevice));
-            if (!game.externalId.isEmpty()) {
-                info.addView(infoRow("AppID", game.externalId));
-            }
-            info.addView(infoRow("统计口径", "聚合时长，只计入累计"));
-        } else {
-            info.addView(infoRow("包名", game.pkg));
-            info.addView(infoRow("渠道", (game.channelName.isEmpty() ? "未知渠道" : game.channelName)
-                    + (game.channelSource.isEmpty() ? "" : " · " + game.channelSource)));
-            info.addView(infoRow("版本", game.versionName.isEmpty() ? "—" : game.versionName));
-            info.addView(infoRow("安装时间", game.installTime > 0 ? TimeText.fullDate(game.installTime) : "—"));
-            info.addView(infoRow("安装大小", TimeText.bytes(game.sizeBytes)));
-            if (detail.storageBytes >= 0) {
-                info.addView(infoRow("储存容量", TimeText.bytes(detail.storageBytes)));
-            }
+        info.addView(infoRow("包名", game.pkg));
+        info.addView(infoRow("渠道", (game.channelName.isEmpty() ? "未知渠道" : game.channelName)
+                + (game.channelSource.isEmpty() ? "" : " · " + game.channelSource)));
+        info.addView(infoRow("版本", game.versionName.isEmpty() ? "—" : game.versionName));
+        info.addView(infoRow("安装时间", game.installTime > 0 ? TimeText.fullDate(game.installTime) : "—"));
+        info.addView(infoRow("安装大小", TimeText.bytes(game.sizeBytes)));
+        if (detail.storageBytes >= 0) {
+            info.addView(infoRow("储存容量", TimeText.bytes(detail.storageBytes)));
         }
         if (!game.tags.isEmpty()) info.addView(infoRow("标签", game.tags));
         if (!game.note.isEmpty()) info.addView(infoRow("备注", game.note));
@@ -708,25 +643,12 @@ public final class DetailActivity extends Activity {
             content.addView(store, storeLp);
         }
 
-        TextView hide = Ui.text(this, game.isPc() ? "删除这条记录" : "从游戏库隐藏",
-                13f, theme.error, Typeface.BOLD);
+        TextView hide = Ui.text(this, "从游戏库隐藏", 13f, theme.error, Typeface.BOLD);
         hide.setGravity(Gravity.CENTER);
         hide.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 8));
         hide.setClickable(true);
         hide.setFocusable(true);
-        hide.setOnClickListener(v -> {
-            if (!game.isPc()) {
-                confirmHide(game);
-                return;
-            }
-            new com.dsh.gamedock.ui.widget.M3Dialog(this, theme, "删除这条记录？",
-                    "只删除本机的这条 PC 聚合记录，不会影响 Steam 或其它设备。",
-                    "取消", "删除", theme.error, () -> {
-                LibraryRepository.get(this).deletePcGame(game.pkg);
-                com.dsh.gamedock.util.SteamCovers.evictByPkg(this, game.pkg);
-                finish();
-            }).show();
-        });
+        hide.setOnClickListener(v -> confirmHide(game));
         content.addView(hide, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 

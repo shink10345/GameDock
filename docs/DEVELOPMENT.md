@@ -7,12 +7,12 @@
 > 接手开发先看 [`docs/开始这里.md`](docs/开始这里.md)：当前状态、五分钟上手、硬性规则、已知取舍与待办。
 
 - 包名：`com.dsh.gamedock`
-- 版本：`0.46.0 (205)`
+- 版本：`0.46.0 (224)`
 - 最低系统：Android 8.0（API 26）
 - 目标系统：Android 15（API 35），已在 Android 17 / SDK 37 实机验证启动
 - 安装包：[`dist/GameDock.apk`](dist/GameDock.apk)
 - 设计基准：[Material 3](https://m3.material.io/)
-- SHA-256：`3e4dbe9d09ac99b0a8e9353418644835b7cac00d25fcbf59397894f3911bbb3e`
+- SHA-256：`978cb736c93b21e2b8c812cd2f2f7b2d5ed8cf355a2d7ad2ace9d0efcd572d79`
 
 ### 验证状态（2026-11-30）
 
@@ -152,29 +152,6 @@
 - 编辑元数据：标题、渠道、标签、备注、收藏、置顶；标题/渠道修改后扫描不再覆盖。
 - 手动纠错：标记“不是游戏”后阻止自动识别再次加入；详情页可恢复自动标题/渠道。
 - 识别诊断：查看每款游戏的置信度、命中证据与渠道来源，方便调整规则。
-
-### PC 板块（0.46.0）
-
-- 数据模型：`games` 增加 `platform / external_id / source_device / external_ms / duration_source`（库版本 v6，
-  只加列）；PC 记录 `pkg = "pc:steam:<appid>"` 或 `"pc:manual:<hash>"`，不写 `sessions`。
-- 导入：`core/SteamImport` 走 Steam Web API `GetOwnedGames`（只读，0 分钟游戏跳过），
-  `Preview`/`Db.upsertExternalGame` 按 pkg 去重更新，保留用户的收藏/置顶/标签/标题覆盖。
-- 口径：聚合时长只在 `Db.totalsByPkg` 与详情 `totalMs` 里并入「累计」，不进周期统计；
-  统计页用独立一行说明「PC 累计（聚合值，不计入周期）」。
-- 界面：游戏库拆成「移动 / PC」两个独立板块（`Prefs.libBoard()` 记忆），各有空态/标签/搜索；
-  PC 板块顶部是 Steam 导入/手动添加/管理入口（设置 → 数据不再放 PC 数据）；
-  PC 卡片（PC 图标 + Steam 徽标 + 上次游玩 + 累计）、详情页禁用启动并显示来源/AppID/口径；
-  长按菜单按平台分支（PC 为收藏/置顶/编辑/删除）。
-- 数据链路：`markMissing` 只处理 Android 平台，重新扫描不会把 PC 记录标为已卸载；
-  更新检查、桌面快捷方式、小组件「最近游戏」全部跳过 PC。
-- 备份 schema 6 带平台字段，旧备份缺字段按 Android 处理；PC 数据面板支持清除手动记录与全部 PC 数据。
-- 图片：`util/SteamCovers` 按 AppID 取两种规格——卡片用宽幅 `header.jpg`，详情用竖版
-  `library_600x900.jpg`（Steam 官方 CDN）；内存 6MB LRU + 私有目录 30MB 上限，解码按显示尺寸缩小；
-  卡片由 `GameCard.ArtworkView` 在首次绘制时按需请求（屏幕外不取图）；
-  PC 板块为单列信息行：左侧 108×62dp 圆角封面，右侧标题、大号时长、上次游玩与
-  「占 PC 总时长」细条；行卡片按封面平均色取色（`SteamCovers.colorOf`），卡片不显示平台；
-  素材按 header → capsule → library 依次回退，找不到记 24h 空标记，长按可手动重取；
-  404 记 7 天空标记；删除记录/清除 PC 数据时清缓存。
 
 ### 系统进程（LSPosed 模块 / root 备用）
 

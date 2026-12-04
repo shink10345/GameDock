@@ -40,9 +40,6 @@ public final class StatsPage extends FrameLayout {
     private TextView launchText;
     private TextView averageText;
     private final TextView topText;
-    /** 全平台总览：手机（本期会话）与 PC（累计聚合）分开展示。 */
-    private final TextView allPhoneText;
-    private final TextView allPcText;
     private final TextView chartCaption;
     private final TextView bucketText;
     private final TextView listCount;
@@ -224,29 +221,6 @@ public final class StatsPage extends FrameLayout {
 
         content.addView(summary, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        // 全平台总览：两边口径不同，只并列展示，不做一个会误导的“相加总数”。
-        LinearLayout allCard = Ui.column(context);
-        allCard.setBackground(Ui.card(context, theme));
-        allCard.setPadding(Ui.dp(context, 20), Ui.dp(context, 16),
-                Ui.dp(context, 20), Ui.dp(context, 16));
-        LinearLayout.LayoutParams allLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        allLp.topMargin = Ui.dp(context, 12);
-        content.addView(allCard, allLp);
-
-        allCard.addView(Ui.text(context, "全平台", 14f, theme.onSurface, Typeface.BOLD));
-        allPhoneText = allPlatformRow(allCard, "手机 · 本期（会话）");
-        allPcText = allPlatformRow(allCard, "PC · 累计（聚合）");
-        TextView allHint = Ui.text(context,
-                "手机按本期的实际会话统计；PC 是 Steam / 手动导入的累计值，"
-                        + "两者口径不同，不合并相加。PC 明细见游戏库「PC」。",
-                10.5f, theme.onSurfaceVariant, Typeface.NORMAL);
-        allHint.setLineSpacing(Ui.dp(context, 2), 1f);
-        LinearLayout.LayoutParams ahlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ahlp.topMargin = Ui.dp(context, 8);
-        allCard.addView(allHint, ahlp);
 
         // 洞察卡片
         insightCard = Ui.column(context);
@@ -706,25 +680,6 @@ public final class StatsPage extends FrameLayout {
         });
     }
 
-    /** 全平台总览的一行：左标签、右数值。 */
-    private TextView allPlatformRow(LinearLayout card, String label) {
-        LinearLayout row = Ui.row(getContext());
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        TextView labelView = Ui.text(getContext(), label, 11.5f,
-                theme.onSurfaceVariant, Typeface.NORMAL);
-        row.addView(labelView, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView value = Ui.text(getContext(), "—", 13f, theme.onSurface, Typeface.BOLD);
-        value.setGravity(Gravity.END);
-        row.addView(value, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.topMargin = Ui.dp(getContext(), 8);
-        card.addView(row, rlp);
-        return value;
-    }
-
     /** 对比行的数值：右对齐、固定宽度，两行数字不会左右乱跳。 */
     private TextView compareValue(Context context) {
         TextView value = Ui.text(context, "", 11f, theme.onSurface, Typeface.BOLD);
@@ -778,9 +733,6 @@ public final class StatsPage extends FrameLayout {
         } else {
             topText.setVisibility(View.GONE);
         }
-        allPhoneText.setText(stats.totalMs <= 0 ? "—" : TimeText.precise(stats.totalMs));
-        allPcText.setText(stats.pcCount <= 0 ? "未导入"
-                : TimeText.compact(stats.pcTotalMs) + " · " + stats.pcCount + " 款");
 
         streakText.setText(stats.currentStreak + " 天");
         longestText.setText(stats.longestSessionMs <= 0 ? "—" : TimeText.precise(stats.longestSessionMs));
