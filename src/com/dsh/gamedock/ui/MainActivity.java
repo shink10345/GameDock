@@ -118,6 +118,7 @@ public final class MainActivity extends Activity implements Host {
         }
         buildScene(tab, -1, -1, -1, null, 0f, 0f);
         registerActiveReceiver();
+        com.dsh.gamedock.track.NewsFetcher.maybeRefresh(this);
     }
 
     private void registerActiveReceiver() {
@@ -1352,6 +1353,11 @@ public final class MainActivity extends Activity implements Host {
     @Override
     public void openSysProc() {
         SysProcActivity.open(this);
+    }
+
+    @Override
+    public void openNews() {
+        NewsActivity.open(this);
     }
 
     @Override

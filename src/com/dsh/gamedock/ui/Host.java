@@ -39,6 +39,9 @@ public interface Host {
     /** 打开「系统进程」面板（LSPosed 模块 / root 备用通道）。 */
     void openSysProc();
 
+    /** 打开「资讯」页（官网公告 + 官方账号动态）。 */
+    void openNews();
+
     void syncHistory();
 
     void checkUpdates();

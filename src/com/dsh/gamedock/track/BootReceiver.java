@@ -16,6 +16,7 @@ public final class BootReceiver extends BroadcastReceiver {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(action)) return;
         // 重启后补排一次周期备份任务（JobScheduler setPersisted 之外的兜底）。
         AutoBackup.schedule(context);
+        com.dsh.gamedock.track.NewsScheduler.ensure(context);
         if (!Prefs.get().autoTrack()) return;
         if (!UsageAccess.has(context)) return;
         GameWatchService.start(context);

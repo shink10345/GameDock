@@ -38,7 +38,7 @@ import java.util.Locale;
 public final class Db extends SQLiteOpenHelper {
 
     private static final String NAME = "gamedock.db";
-    private static final int VERSION = 6;
+    private static final int VERSION = 7;
     private static volatile Db instance;
 
     private static final String GAME_COLS =
@@ -128,10 +128,27 @@ public final class Db extends SQLiteOpenHelper {
                 + "ts INTEGER NOT NULL DEFAULT 0,"
                 + "seen INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX idx_updates_ts ON updates(ts)");
+        createNewsTable(db);
+    }
+
+    private static void createNewsTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS news ("
+                + "id TEXT PRIMARY KEY,"
+                + "pkg TEXT NOT NULL DEFAULT '',"
+                + "game TEXT NOT NULL DEFAULT '',"
+                + "source TEXT NOT NULL DEFAULT '',"
+                + "title TEXT NOT NULL DEFAULT '',"
+                + "url TEXT NOT NULL DEFAULT '',"
+                + "published_at INTEGER NOT NULL DEFAULT 0,"
+                + "fetched_at INTEGER NOT NULL DEFAULT 0,"
+                + "read INTEGER NOT NULL DEFAULT 0)");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 7) {
+            createNewsTable(db);
+        }
         if (oldVersion < 6) {
             // PC 板块：平台、外部来源、聚合时长。旧记录一律视为 Android 会话数据。
             db.execSQL("ALTER TABLE games ADD COLUMN platform TEXT NOT NULL DEFAULT 'android'");
@@ -1225,5 +1242,82 @@ public final class Db extends SQLiteOpenHelper {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT v FROM kv WHERE k=?", new String[]{key})) {
             return c.moveToFirst() ? c.getString(0) : null;
         }
+    }
+
+    // ------------------------------------------------------------------
+    // 资讯
+    // ------------------------------------------------------------------
+
+    /** 批量写入资讯；返回真正新增（先前没有）的条数。 */
+    public synchronized int insertNews(java.util.List<com.dsh.gamedock.core.NewsItem> items) {
+        SQLiteDatabase db = getWritableDatabase();
+        int added = 0;
+        db.beginTransaction();
+        try {
+            for (com.dsh.gamedock.core.NewsItem item : items) {
+                if (item.id == null || item.id.isEmpty()) continue;
+                android.content.ContentValues cv = new android.content.ContentValues();
+                cv.put("id", item.id);
+                cv.put("pkg", item.pkg);
+                cv.put("game", item.game);
+                cv.put("source", item.source);
+                cv.put("title", item.title);
+                cv.put("url", item.url);
+                cv.put("published_at", item.publishedAt);
+                cv.put("fetched_at", item.fetchedAt);
+                cv.put("read", item.read ? 1 : 0);
+                long row = db.insertWithOnConflict("news", null, cv,
+                        SQLiteDatabase.CONFLICT_IGNORE);
+                if (row > 0) added++;
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        pruneNews(System.currentTimeMillis() - 60L * 24 * 3600 * 1000);
+        return added;
+    }
+
+    public synchronized java.util.List<com.dsh.gamedock.core.NewsItem> latestNews(int limit) {
+        java.util.ArrayList<com.dsh.gamedock.core.NewsItem> out = new java.util.ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id,pkg,game,source,title,url,published_at,fetched_at,read"
+                        + " FROM news ORDER BY published_at DESC, fetched_at DESC LIMIT ?",
+                new String[]{String.valueOf(Math.max(1, limit))})) {
+            while (c.moveToNext()) {
+                com.dsh.gamedock.core.NewsItem item = new com.dsh.gamedock.core.NewsItem();
+                item.id = c.getString(0);
+                item.pkg = c.getString(1);
+                item.game = c.getString(2);
+                item.source = c.getString(3);
+                item.title = c.getString(4);
+                item.url = c.getString(5);
+                item.publishedAt = c.getLong(6);
+                item.fetchedAt = c.getLong(7);
+                item.read = c.getInt(8) != 0;
+                out.add(item);
+            }
+        }
+        return out;
+    }
+
+    public synchronized int unreadNews() {
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM news WHERE read=0", null)) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
+
+    public synchronized void markNewsRead(String id) {
+        getWritableDatabase().execSQL("UPDATE news SET read=1 WHERE id=?", new Object[]{id});
+    }
+
+    public synchronized void markAllNewsRead() {
+        getWritableDatabase().execSQL("UPDATE news SET read=1");
+    }
+
+    public synchronized void pruneNews(long before) {
+        getWritableDatabase().execSQL("DELETE FROM news WHERE published_at>0 AND published_at<?",
+                new Object[]{before});
     }
 }

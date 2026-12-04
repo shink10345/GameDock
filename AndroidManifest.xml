@@ -158,6 +158,21 @@
         </activity-alias>
 
         <activity
+            android:name=".ui.NewsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.GameDock" />
+
+        <activity
+            android:name=".ui.NewsWebActivity"
+            android:exported="false"
+            android:theme="@style/Theme.GameDock" />
+
+        <service
+            android:name=".track.NewsJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <activity
             android:name=".ui.DetailActivity"
             android:exported="false"
             android:parentActivityName=".ui.MainActivity"

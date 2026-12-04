@@ -32,6 +32,8 @@ public final class App extends Application {
         Db.init(this);
         createNotificationChannel();
         UpdateCenter.createChannel(this);
+        com.dsh.gamedock.track.NewsNotifier.createChannel(this);
+        com.dsh.gamedock.track.NewsScheduler.ensure(this);
         AutoBackup.schedule(this);
         // 记录服务如果已开启，会在 MainActivity 获得前台时再次确认启动，
         // 避免在 Application 中触发后台启动前台服务的限制。

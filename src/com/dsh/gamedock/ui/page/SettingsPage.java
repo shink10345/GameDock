@@ -238,6 +238,11 @@ public final class SettingsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         moreLp.topMargin = Ui.dp(getContext(), 12);
         parent.addView(more, moreLp);
+        int unreadNews = com.dsh.gamedock.data.Db.get(getContext()).unreadNews();
+        statusRow(more, Icons.of("bell"), "资讯推送",
+                "官网公告与官方账号动态",
+                unreadNews > 0 ? unreadNews + " 条未读" : "", true, host::openNews);
+        addDivider(more);
         statusRow(more, icons[4], PAGE_TITLES[4], PAGE_SUBS[4], "", true, () -> showPage(4));
 
         // Root 增强：暂时隐藏（功能未完成，避免误导）

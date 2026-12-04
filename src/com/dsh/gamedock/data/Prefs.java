@@ -136,6 +136,31 @@ public final class Prefs {
         sp.edit().putString("steam_key", value == null ? "" : value).apply();
     }
 
+    /** 游戏资讯：总开关、上次检查时间、通知开关。 */
+    public boolean newsEnabled() {
+        return sp.getBoolean("news_enabled", true);
+    }
+
+    public void setNewsEnabled(boolean value) {
+        sp.edit().putBoolean("news_enabled", value).apply();
+    }
+
+    public boolean newsNotify() {
+        return sp.getBoolean("news_notify", true);
+    }
+
+    public void setNewsNotify(boolean value) {
+        sp.edit().putBoolean("news_notify", value).apply();
+    }
+
+    public long newsLastCheck() {
+        return sp.getLong("news_last_check", 0L);
+    }
+
+    public void setNewsLastCheck(long at) {
+        sp.edit().putLong("news_last_check", at).apply();
+    }
+
     /** 最近一次 Steam 导入完成的时间（0=从未导入）。 */
     public long steamLastImport() {
         return sp.getLong("steam_last_import", 0L);
