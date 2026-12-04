@@ -36,9 +36,9 @@ public final class FadingScrollView extends ScrollView {
     public FadingScrollView(Context context, Theme theme) {
         super(context);
         this.surface = theme.surface;
-        this.topFull = Ui.dp(context, 20);
-        this.bottomFull = Ui.dp(context, 24);
-        this.edgeIdle = Ui.dp(context, 8);
+        this.topFull = Ui.dp(context, 28);
+        this.bottomFull = Ui.dp(context, 30);
+        this.edgeIdle = Ui.dp(context, 18);
         setVerticalScrollBarEnabled(false);
         setClipToPadding(false);
     }
