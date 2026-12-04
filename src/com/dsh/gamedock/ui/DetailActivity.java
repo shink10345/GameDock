@@ -320,20 +320,17 @@ public final class DetailActivity extends Activity {
         head.setGravity(android.view.Gravity.CENTER_VERTICAL);
         head.addView(Ui.text(this, "资讯", 14f, theme.onSurface, Typeface.BOLD),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView close = Ui.text(this, "关闭", 10.5f, theme.onSurfaceVariant, Typeface.BOLD);
-        close.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
-        close.setBackground(Ui.rounded(this, theme.secondaryContainer,
-                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
-        close.setClickable(true);
-        close.setOnClickListener(v -> {
-            com.dsh.gamedock.data.Prefs.get().setDetailNews(false);
-            parent.removeView(card);
-        });
+        View close = Ui.iconButton(this, theme, Icons.of("close"), 18,
+                theme.onSurfaceVariant, v -> {
+                    com.dsh.gamedock.data.Prefs.get().setDetailNews(false);
+                    card.animate().alpha(0f).scaleX(0.98f).scaleY(0.98f)
+                            .translationY(-Ui.dp(this, 6))
+                            .setDuration(Motion.duration(180))
+                            .withEndAction(() -> parent.removeView(card))
+                            .start();
+                });
         close.setContentDescription("关闭资讯");
-        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        closeLp.rightMargin = Ui.dp(this, 4);
-        head.addView(close, closeLp);
+        head.addView(close, new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)));
         card.addView(head);
 
         int shown = Math.min(3, groups.size());

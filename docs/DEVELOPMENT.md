@@ -155,9 +155,10 @@
 
 ### 资讯推送（0.47.x）
 
-- `track/NewsFetcher`：抓取官方公开页面/公开接口——明日方舟官网公告（页面内嵌列表 JSON，
-  按 `cid` 生成 `/news/<cid>`，不再用跨对象的「标题…链接」正则，避免标题错位），
-  B 站官方账号 `x/space/arc/search`（匿名接口有反爬，失败静默跳过）；来源表在 `sources()` 中扩展。
+- `track/NewsFetcher`：来源表按「游戏 + 包名列表」配置。明日方舟官网解析内嵌列表 JSON
+  （`cid` → `/news/<cid>`）；B 站官号同时抓视频 `x/space/arc/search` 与专栏
+  `x/space/article`（图文也能进资讯并跳 B 站）；明日方舟的官服/B 服两个包名共用同一份抓取结果。
+  已接：明日方舟（官网 + B站）、终末地（B站）、异环（B站）；失败静默跳过。
 - 存储：数据库 v7 新增 `news` 表（id/pkg/game/source/title/url/published_at/fetched_at/read），
   按 `id` 去重，保留 60 天；备份 schema 仍为 6（资讯不进备份）。
 - 调度：`NewsJobService` 每 6 小时一次（联网触发），`App` 启动与开机时确保任务存在；
@@ -168,10 +169,12 @@
 - 聚合：`track/NewsDigest` 优先用标题里「」/《》括起来的事件名作为聚合键（跳过游戏名），
   同一活动在官网和 B 站的不同措辞也能合并，来源显示「官网 · B站」；点开按 `Prefs.newsOpenBili()`
   选择官网或 B 站，单渠道自然只有该渠道；
-- 资讯页顶部是设置卡：新资讯通知、详情页资讯两个开关 + 「默认打开」官网/B站分段控制；
-- 详情页资讯卡：`DetailActivity` 按 pkg 读取并聚合，显示前 3 条 + 「查看全部 N 条资讯」
+- 资讯页顶部是设置卡：新资讯通知、详情页资讯两个开关 + 「默认打开」官网/B站分段控制（高度 44dp，
+  避免滑块底部被裁）；下面一行是游戏筛选 chips（全部/各游戏），从已入库资讯的游戏动态生成；
+- 详情页资讯卡：`DetailActivity` 按 pkg 读取并聚合，显示前 3 条 + 「查看全部 N 条资讯」；
+  右上角是主题图标按钮，关闭时 alpha/缩放/上移 180ms 动画后移除
   （打开按游戏过滤的资讯页），右上角 × 关闭（`Prefs.detailNews`），可在资讯页重新打开；
-- 跳转：`NewsLinker` 对 B 站视频优先 `com.example.piliplus`（PiliPlus），再 `tv.danmaku.bili`，
+- 跳转：`NewsLinker` 对 B 站视频/专栏/动态均优先 `com.example.piliplus`（PiliPlus），再 `tv.danmaku.bili`，
   都不可用时才回落到内置 WebView；链接会先 trim，避免落到站点首页。
 - 已知限制：B 站匿名接口会返回反爬页（需 cookie/签名），终末地官网是 Next.js 应用，需单独适配接口。
 

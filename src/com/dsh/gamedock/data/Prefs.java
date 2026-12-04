@@ -155,7 +155,7 @@ public final class Prefs {
 
     /** 多渠道同一条资讯时，默认打开官网还是 B 站。 */
     public boolean newsOpenBili() {
-        return sp.getBoolean("news_open_bili", false);
+        return sp.getBoolean("news_open_bili", true);
     }
 
     public void setNewsOpenBili(boolean value) {

@@ -34,6 +34,7 @@ public final class NewsActivity extends Activity {
     private TextView subtitle;
     private String filterPkg = "";
     private String filterGame = "";
+    private String selectedGame = "";
 
     public static void open(Context context) {
         Intent intent = new Intent(context, NewsActivity.class);
@@ -62,6 +63,7 @@ public final class NewsActivity extends Activity {
         if (filterPkg == null) filterPkg = "";
         filterGame = getIntent().getStringExtra(EXTRA_GAME);
         if (filterGame == null) filterGame = "";
+        selectedGame = filterGame;
         build();
         content.post(this::render);
         // 打开页面只在超过节流时间时联网；手动刷新按钮才强制拉取。
@@ -95,7 +97,7 @@ public final class NewsActivity extends Activity {
         backLp.leftMargin = Ui.dp(this, 8);
         bar.addView(back, backLp);
 
-        TextView title = Ui.text(this, filterGame.isEmpty() ? "资讯" : filterGame,
+        TextView title = Ui.text(this, selectedGame.isEmpty() ? "资讯" : selectedGame,
                 18f, theme.onSurface, Typeface.BOLD);
         FrameLayout.LayoutParams titleLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -147,9 +149,15 @@ public final class NewsActivity extends Activity {
 
     private void render() {
         content.removeAllViews();
-        List<NewsItem> items = filterPkg.isEmpty()
-                ? Db.get(this).latestNews(60)
-                : Db.get(this).latestNewsForPkg(filterPkg, 100);
+        List<NewsItem> all = Db.get(this).latestNews(300);
+        java.util.LinkedHashSet<String> gameSet = new java.util.LinkedHashSet<>();
+        for (NewsItem item : all) {
+            if (item.game != null && !item.game.isEmpty()) gameSet.add(item.game);
+        }
+        List<NewsItem> items = new java.util.ArrayList<>();
+        for (NewsItem item : all) {
+            if (selectedGame.isEmpty() || selectedGame.equals(item.game)) items.add(item);
+        }
         List<NewsDigest.Group> groups = NewsDigest.group(items);
         int unread = groupUnreadCount(groups);
         subtitle = Ui.text(this, items.isEmpty() ? "正在收集官方公告与账号动态"
@@ -162,7 +170,7 @@ public final class NewsActivity extends Activity {
         LinearLayout settings = Ui.column(this);
         settings.setBackground(Ui.card(this, theme));
         settings.setPadding(Ui.dp(this, 16), Ui.dp(this, 4),
-                Ui.dp(this, 16), Ui.dp(this, 4));
+                Ui.dp(this, 16), Ui.dp(this, 14));
         LinearLayout.LayoutParams setLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         setLp.topMargin = Ui.dp(this, 10);
@@ -187,14 +195,35 @@ public final class NewsActivity extends Activity {
                         new String[]{"官网", "B站"}, Prefs.get().newsOpenBili() ? 1 : 0,
                         index -> Prefs.get().setNewsOpenBili(index == 1));
         LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
-                Ui.dp(this, 150), Ui.dp(this, 36));
+                Ui.dp(this, 150), Ui.dp(this, 44));
         openRow.addView(openSeg, segLp);
         settings.addView(openRow);
+
+        android.widget.HorizontalScrollView chipsScroll = new android.widget.HorizontalScrollView(this);
+        chipsScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = Ui.row(this);
+        chips.setPadding(0, Ui.dp(this, 10), 0, 0);
+        chipsScroll.addView(chips, new android.widget.HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        content.addView(chipsScroll, chipsLp);
+
+        chips.addView(gameChip("全部", selectedGame.isEmpty(), () -> {
+            selectedGame = "";
+            render();
+        }));
+        for (String game : gameSet) {
+            chips.addView(gameChip(game, game.equals(selectedGame), () -> {
+                selectedGame = game;
+                render();
+            }));
+        }
 
         if (items.isEmpty()) {
             TextView empty = Ui.text(this, filterGame.isEmpty()
                             ? "还没有资讯\n联网后会自动收集官网公告与官方账号动态。"
-                            : "这款游戏还没有资讯\n联网后会自动收集官网公告与官方账号动态。",
+                            : "「" + selectedGame + "」还没有资讯\n换一个游戏或稍后再试。",
                     12f, theme.onSurfaceVariant, Typeface.NORMAL);
             empty.setGravity(Gravity.CENTER);
             empty.setLineSpacing(Ui.dp(this, 3), 1f);
@@ -254,6 +283,21 @@ public final class NewsActivity extends Activity {
                 }
             });
         }
+    }
+
+    private View gameChip(String label, boolean selected, Runnable onClick) {
+        TextView chip = Ui.text(this, label, 11f,
+                selected ? theme.onPrimary : theme.onSurfaceVariant, Typeface.BOLD);
+        chip.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        chip.setBackground(Ui.rounded(this, selected ? theme.primary : theme.secondaryContainer,
+                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        chip.setClickable(true);
+        chip.setOnClickListener(v -> onClick.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = Ui.dp(this, 8);
+        chip.setLayoutParams(lp);
+        return chip;
     }
 
     private View toggleRow(String label, boolean checked,

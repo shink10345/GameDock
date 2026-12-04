@@ -40,7 +40,8 @@ public final class NewsLinker {
     }
 
     private static boolean isBilibiliVideo(String url) {
-        return url.contains("bilibili.com/video/") || url.contains("b23.tv/");
+        return url.contains("bilibili.com/video/") || url.contains("b23.tv/")
+                || url.contains("bilibili.com/read/") || url.contains("bilibili.com/opus/");
     }
 
     private static boolean openBilibili(Context context, String url) {

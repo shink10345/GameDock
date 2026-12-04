@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
 /**
  * 游戏资讯抓取。直接读官方公开页面 / 官方账号的公开接口，不登录、不碰用户账号。
  *
- * <p>目前接入：明日方舟官网公告、明日方舟 B 站官号、终末地 B 站官号。
+ * <p>来源：明日方舟官网公告、明日方舟（含 B 服）/终末地/异环的 B 站官号视频与专栏。
  * 每个来源失败都静默跳过，不影响其它来源，也不阻塞界面。</p>
  */
 public final class NewsFetcher {
@@ -32,14 +32,14 @@ public final class NewsFetcher {
 
     private static final class Source {
         final String game;
-        final String pkg;
+        final String[] pkgs;
         final String kind;
         final String url;
         final long uid;
 
-        Source(String game, String pkg, String kind, String url, long uid) {
+        Source(String game, String[] pkgs, String kind, String url, long uid) {
             this.game = game;
-            this.pkg = pkg;
+            this.pkgs = pkgs;
             this.kind = kind;
             this.url = url;
             this.uid = uid;
@@ -51,12 +51,18 @@ public final class NewsFetcher {
 
     private static List<Source> sources() {
         ArrayList<Source> list = new ArrayList<>();
-        list.add(new Source("明日方舟", "com.hypergryph.arknights", "ak",
+        String[] arknights = {"com.hypergryph.arknights", "com.hypergryph.arknights.bilibili"};
+        String[] endfield = {"com.hypergryph.endfield"};
+        String[] neverness = {"com.hottagames.yh.laohu"};
+
+        list.add(new Source("明日方舟", arknights, "ak",
                 "https://ak.hypergryph.com/news", 0));
-        list.add(new Source("明日方舟", "com.hypergryph.arknights", "bili",
-                "", 161775300L));
-        list.add(new Source("明日方舟：终末地", "com.hypergryph.endfield", "bili",
-                "", 1265652806L));
+        list.add(new Source("明日方舟", arknights, "bili", "", 161775300L));
+        list.add(new Source("明日方舟", arknights, "biliArticle", "", 161775300L));
+        list.add(new Source("明日方舟：终末地", endfield, "bili", "", 1265652806L));
+        list.add(new Source("明日方舟：终末地", endfield, "biliArticle", "", 1265652806L));
+        list.add(new Source("异环", neverness, "bili", "", 3546636978489848L));
+        list.add(new Source("异环", neverness, "biliArticle", "", 3546636978489848L));
         return list;
     }
 
@@ -75,11 +81,24 @@ public final class NewsFetcher {
         ArrayList<NewsItem> items = new ArrayList<>();
         for (Source source : sources()) {
             try {
+                ArrayList<NewsItem> fetched = new ArrayList<>();
                 if ("ak".equals(source.kind)) {
-                    items.addAll(fromHypergryph(source));
+                    fetched.addAll(fromHypergryph(source));
                 } else if ("bili".equals(source.kind)) {
-                    items.addAll(fromBilibili(source));
-                    Thread.sleep(1200);   // 匿名接口有限流，串行并留间隔
+                    fetched.addAll(fromBilibili(source));
+                    Thread.sleep(900);
+                } else if ("biliArticle".equals(source.kind)) {
+                    fetched.addAll(fromBilibiliArticle(source));
+                    Thread.sleep(900);
+                }
+                // 同一份内容关联多个包名（官服 / B 服），让各游戏详情页都能看到。
+                for (NewsItem item : fetched) {
+                    for (String pkg : source.pkgs) {
+                        NewsItem copy = copy(item);
+                        copy.pkg = pkg;
+                        copy.id = item.id + "@" + pkg;
+                        items.add(copy);
+                    }
                 }
             } catch (Throwable ignored) {
             }
@@ -94,14 +113,24 @@ public final class NewsFetcher {
         return added;
     }
 
+    private static NewsItem copy(NewsItem src) {
+        NewsItem item = new NewsItem();
+        item.id = src.id;
+        item.pkg = src.pkg;
+        item.game = src.game;
+        item.source = src.source;
+        item.title = src.title;
+        item.url = src.url;
+        item.publishedAt = src.publishedAt;
+        item.fetchedAt = src.fetchedAt;
+        item.read = src.read;
+        return item;
+    }
+
     // ------------------------------------------------------------------
     // 官方站点
     // ------------------------------------------------------------------
 
-    /**
-     * 官网页面把列表塞在一段转义过的 JSON 里。按单个对象解析（对象是扁平的、没有嵌套花括号），
-     * 避免用「标题…链接」跨对象匹配导致标题和链接错位（之前「制作组通讯」会跳到别的公告）。
-     */
     /**
      * 列表项结构：{"cid":"8560","tab":"0","sticky":false,"title":"…","author":"…",
      * "displayTime":1796184000,...}。详情页地址固定为 /news/<cid>。
@@ -116,15 +145,14 @@ public final class NewsFetcher {
         ArrayList<NewsItem> out = new ArrayList<>();
         String html = httpGet(source.url, null);
         if (html == null) return out;
-        // 先把页面里的 \" 还原成普通引号，再按对象解析。
         String json = html.replace("\\\"", "\"");
         Matcher m = AK_ITEM.matcher(json);
         int count = 0;
         while (m.find() && count < 12) {
-            NewsItem item = new NewsItem();
             String cid = m.group(1);
+            NewsItem item = new NewsItem();
             item.id = "ak:" + cid;
-            item.pkg = source.pkg;
+            item.pkg = source.pkgs[0];
             item.game = source.game;
             item.source = "官网";
             item.title = unescape(m.group(2));
@@ -137,15 +165,14 @@ public final class NewsFetcher {
     }
 
     // ------------------------------------------------------------------
-    // B 站官方账号
+    // B 站官方账号：视频 + 专栏（图文）
     // ------------------------------------------------------------------
 
     private static List<NewsItem> fromBilibili(Source source) {
         ArrayList<NewsItem> out = new ArrayList<>();
         String url = "https://api.bilibili.com/x/space/arc/search?mid=" + source.uid
                 + "&ps=12&pn=1&order=pubdate";
-        String cookie = "buvid3=" + UUID.randomUUID().toString().replace("-", "") + "infoc";
-        String json = httpGet(url, cookie);
+        String json = httpGet(url, cookie());
         if (json == null) return out;
         try {
             org.json.JSONObject root = new org.json.JSONObject(json);
@@ -162,7 +189,7 @@ public final class NewsFetcher {
                 if (bvid.isEmpty()) continue;
                 NewsItem item = new NewsItem();
                 item.id = "bili:" + bvid;
-                item.pkg = source.pkg;
+                item.pkg = source.pkgs[0];
                 item.game = source.game;
                 item.source = "B站";
                 item.title = stripTags(v.optString("title", ""));
@@ -175,9 +202,46 @@ public final class NewsFetcher {
         return out;
     }
 
+    /** B 站专栏/图文：官方账号发布的非视频公告也能进资讯并跳转 B 站。 */
+    private static List<NewsItem> fromBilibiliArticle(Source source) {
+        ArrayList<NewsItem> out = new ArrayList<>();
+        String url = "https://api.bilibili.com/x/space/article?mid=" + source.uid
+                + "&ps=10&pn=1&sort=publish_time";
+        String json = httpGet(url, cookie());
+        if (json == null) return out;
+        try {
+            org.json.JSONObject root = new org.json.JSONObject(json);
+            if (root.optInt("code", -1) != 0) return out;
+            org.json.JSONArray list = root.optJSONObject("data") == null ? null
+                    : root.optJSONObject("data").optJSONArray("articles");
+            if (list == null) return out;
+            for (int i = 0; i < Math.min(list.length(), 10); i++) {
+                org.json.JSONObject v = list.optJSONObject(i);
+                if (v == null) continue;
+                long id = v.optLong("id", 0);
+                if (id <= 0) continue;
+                NewsItem item = new NewsItem();
+                item.id = "cv:" + id;
+                item.pkg = source.pkgs[0];
+                item.game = source.game;
+                item.source = "B站";
+                item.title = stripTags(v.optString("title", ""));
+                item.url = "https://www.bilibili.com/read/cv" + id;
+                item.publishedAt = v.optLong("publish_time", 0) * 1000L;
+                out.add(item);
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
     // ------------------------------------------------------------------
     // 工具
     // ------------------------------------------------------------------
+
+    private static String cookie() {
+        return "buvid3=" + UUID.randomUUID().toString().replace("-", "") + "infoc";
+    }
 
     private static String httpGet(String url, String cookie) {
         HttpURLConnection conn = null;
@@ -190,6 +254,7 @@ public final class NewsFetcher {
                     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 "
                             + "(KHTML, like Gecko) Chrome/122.0 Mobile Safari/537.36");
             conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
+            conn.setRequestProperty("Referer", "https://space.bilibili.com/");
             if (cookie != null) conn.setRequestProperty("Cookie", cookie);
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) return null;
