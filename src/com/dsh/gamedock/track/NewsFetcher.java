@@ -98,26 +98,38 @@ public final class NewsFetcher {
     // 官方站点
     // ------------------------------------------------------------------
 
+    /**
+     * 官网页面把列表塞在一段转义过的 JSON 里。按单个对象解析（对象是扁平的、没有嵌套花括号），
+     * 避免用「标题…链接」跨对象匹配导致标题和链接错位（之前「制作组通讯」会跳到别的公告）。
+     */
+    /**
+     * 列表项结构：{"cid":"8560","tab":"0","sticky":false,"title":"…","author":"…",
+     * "displayTime":1796184000,...}。详情页地址固定为 /news/<cid>。
+     * 之前抓的是页面里另一段带 link 的横幅数据，标题和链接会错位（「制作组通讯」跳到活动页）。
+     */
     private static final Pattern AK_ITEM = Pattern.compile(
-            "\\\\\"title\\\\\":\\\\\"([^\\\\\"]{2,120})\\\\\"[\\s\\S]{0,700}?"
-                    + "\\\\\"link\\\\\":\\\\\"(https://ak\\.hypergryph\\.com/news/(\\d+))\\\\\","
-                    + "\\\\\"ts\\\\\":(\\d+)");
+            "\\{\"cid\":\"(\\d+)\",\"tab\":\"\\d+\",\"sticky\":(?:true|false),"
+                    + "\"title\":\"([^\"]{2,200})\",\"author\":\"[^\"]*\","
+                    + "\"displayTime\":(\\d+)");
 
     private static List<NewsItem> fromHypergryph(Source source) {
         ArrayList<NewsItem> out = new ArrayList<>();
         String html = httpGet(source.url, null);
         if (html == null) return out;
-        Matcher m = AK_ITEM.matcher(html);
+        // 先把页面里的 \" 还原成普通引号，再按对象解析。
+        String json = html.replace("\\\"", "\"");
+        Matcher m = AK_ITEM.matcher(json);
         int count = 0;
         while (m.find() && count < 12) {
             NewsItem item = new NewsItem();
-            item.id = "ak:" + m.group(3);
+            String cid = m.group(1);
+            item.id = "ak:" + cid;
             item.pkg = source.pkg;
             item.game = source.game;
             item.source = "官网";
-            item.title = unescape(m.group(1));
-            item.url = m.group(2);
-            item.publishedAt = Long.parseLong(m.group(4)) * 1000L;
+            item.title = unescape(m.group(2));
+            item.url = "https://ak.hypergryph.com/news/" + cid;
+            item.publishedAt = Long.parseLong(m.group(3)) * 1000L;
             out.add(item);
             count++;
         }

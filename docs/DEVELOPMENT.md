@@ -155,7 +155,8 @@
 
 ### 资讯推送（0.47.x）
 
-- `track/NewsFetcher`：抓取官方公开页面/公开接口——明日方舟官网公告（内嵌 JSON），
+- `track/NewsFetcher`：抓取官方公开页面/公开接口——明日方舟官网公告（页面内嵌列表 JSON，
+  按 `cid` 生成 `/news/<cid>`，不再用跨对象的「标题…链接」正则，避免标题错位），
   B 站官方账号 `x/space/arc/search`（匿名接口有反爬，失败静默跳过）；来源表在 `sources()` 中扩展。
 - 存储：数据库 v7 新增 `news` 表（id/pkg/game/source/title/url/published_at/fetched_at/read），
   按 `id` 去重，保留 60 天；备份 schema 仍为 6（资讯不进备份）。
@@ -164,8 +165,10 @@
 - 通知：`NewsNotifier` 新建「游戏资讯」通道，首次抓取不打扰，之后新条目聚合成一条通知。
 - 界面：设置 → 资讯推送（未读数）→ `NewsActivity` 列表 → `NewsWebActivity` 内置 WebView；
   可切换通知开关、全部已读；列表 `onResume` 重新渲染，点开即标记已读不用手动刷新；
-- 详情页资讯卡：`DetailActivity` 读取该 pkg 最近 3 条，右上角 × 关闭（`Prefs.detailNews`），
-  可在资讯页重新打开；
+- 聚合：`track/NewsDigest` 按标题归一化合并多渠道同一条资讯，显示「官网 · B站」，
+  点开优先官网原文；只有单一渠道时显示该渠道；
+- 详情页资讯卡：`DetailActivity` 按 pkg 读取并聚合，显示前 3 条 + 「查看全部 N 条资讯」
+  （打开按游戏过滤的资讯页），右上角 × 关闭（`Prefs.detailNews`），可在资讯页重新打开；
 - 跳转：`NewsLinker` 对 B 站视频优先 `com.example.piliplus`（PiliPlus），再 `tv.danmaku.bili`，
   都不可用时才回落到内置 WebView；链接会先 trim，避免落到站点首页。
 - 已知限制：B 站匿名接口会返回反爬页（需 cookie/签名），终末地官网是 Next.js 应用，需单独适配接口。

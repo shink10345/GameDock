@@ -1268,7 +1268,20 @@ public final class Db extends SQLiteOpenHelper {
                 cv.put("read", item.read ? 1 : 0);
                 long row = db.insertWithOnConflict("news", null, cv,
                         SQLiteDatabase.CONFLICT_IGNORE);
-                if (row > 0) added++;
+                if (row > 0) {
+                    added++;
+                } else {
+                    // 已有条目：更正标题/链接/时间（例如旧解析把标题和链接配错），保留已读状态。
+                    android.content.ContentValues fix = new android.content.ContentValues();
+                    fix.put("pkg", item.pkg);
+                    fix.put("game", item.game);
+                    fix.put("source", item.source);
+                    fix.put("title", item.title);
+                    fix.put("url", item.url);
+                    fix.put("published_at", item.publishedAt);
+                    fix.put("fetched_at", item.fetchedAt);
+                    db.update("news", fix, "id=?", new String[]{item.id});
+                }
             }
             db.setTransactionSuccessful();
         } finally {

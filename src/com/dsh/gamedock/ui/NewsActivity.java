@@ -16,6 +16,7 @@ import android.widget.TextView;
 import com.dsh.gamedock.core.NewsItem;
 import com.dsh.gamedock.data.Db;
 import com.dsh.gamedock.data.Prefs;
+import com.dsh.gamedock.track.NewsDigest;
 import com.dsh.gamedock.track.NewsFetcher;
 import com.dsh.gamedock.track.NewsNotifier;
 import com.dsh.gamedock.ui.theme.Theme;
@@ -25,12 +26,28 @@ import java.util.List;
 /** 游戏资讯页：官网公告 + 官方账号动态，点开用内置 WebView 看详情。 */
 public final class NewsActivity extends Activity {
 
+    private static final String EXTRA_PKG = "pkg";
+    private static final String EXTRA_GAME = "game";
+
     private Theme theme;
     private LinearLayout content;
     private TextView subtitle;
+    private String filterPkg = "";
+    private String filterGame = "";
 
     public static void open(Context context) {
         Intent intent = new Intent(context, NewsActivity.class);
+        if (!(context instanceof Activity)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        context.startActivity(intent);
+    }
+
+    /** 从游戏详情页进入：只看这款游戏的资讯。 */
+    public static void openForGame(Context context, String pkg, String game) {
+        Intent intent = new Intent(context, NewsActivity.class)
+                .putExtra(EXTRA_PKG, pkg)
+                .putExtra(EXTRA_GAME, game);
         if (!(context instanceof Activity)) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         }
@@ -41,6 +58,10 @@ public final class NewsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         theme = Theme.get(this);
+        filterPkg = getIntent().getStringExtra(EXTRA_PKG);
+        if (filterPkg == null) filterPkg = "";
+        filterGame = getIntent().getStringExtra(EXTRA_GAME);
+        if (filterGame == null) filterGame = "";
         build();
         content.post(this::render);
         // 打开页面只在超过节流时间时联网；手动刷新按钮才强制拉取。
@@ -74,7 +95,8 @@ public final class NewsActivity extends Activity {
         backLp.leftMargin = Ui.dp(this, 8);
         bar.addView(back, backLp);
 
-        TextView title = Ui.text(this, "资讯", 18f, theme.onSurface, Typeface.BOLD);
+        TextView title = Ui.text(this, filterGame.isEmpty() ? "资讯" : filterGame,
+                18f, theme.onSurface, Typeface.BOLD);
         FrameLayout.LayoutParams titleLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.START | Gravity.CENTER_VERTICAL);
@@ -125,8 +147,11 @@ public final class NewsActivity extends Activity {
 
     private void render() {
         content.removeAllViews();
-        List<NewsItem> items = Db.get(this).latestNews(60);
-        int unread = Db.get(this).unreadNews();
+        List<NewsItem> items = filterPkg.isEmpty()
+                ? Db.get(this).latestNews(60)
+                : Db.get(this).latestNewsForPkg(filterPkg, 100);
+        List<NewsDigest.Group> groups = NewsDigest.group(items);
+        int unread = groupUnreadCount(groups);
         subtitle = Ui.text(this, items.isEmpty() ? "正在收集官方公告与账号动态"
                         : (unread > 0 ? unread + " 条未读 · 共 " + items.size() + " 条"
                         : "共 " + items.size() + " 条 · 已全部已读"),
@@ -169,7 +194,9 @@ public final class NewsActivity extends Activity {
         });
 
         if (items.isEmpty()) {
-            TextView empty = Ui.text(this, "还没有资讯\n联网后会自动收集官网公告与官方账号动态。",
+            TextView empty = Ui.text(this, filterGame.isEmpty()
+                            ? "还没有资讯\n联网后会自动收集官网公告与官方账号动态。"
+                            : "这款游戏还没有资讯\n联网后会自动收集官网公告与官方账号动态。",
                     12f, theme.onSurfaceVariant, Typeface.NORMAL);
             empty.setGravity(Gravity.CENTER);
             empty.setLineSpacing(Ui.dp(this, 3), 1f);
@@ -180,7 +207,7 @@ public final class NewsActivity extends Activity {
             return;
         }
 
-        for (NewsItem item : items) {
+        for (NewsDigest.Group group : groups) {
             LinearLayout card = Ui.column(this);
             card.setBackground(Ui.card(this, theme));
             card.setPadding(Ui.dp(this, 16), Ui.dp(this, 12),
@@ -195,15 +222,16 @@ public final class NewsActivity extends Activity {
 
             LinearLayout meta = Ui.row(this);
             meta.setGravity(Gravity.CENTER_VERTICAL);
-            TextView game = Ui.text(this, item.game, 11f, theme.primary, Typeface.BOLD);
+            TextView game = Ui.text(this, filterGame.isEmpty() ? group.game : filterGame,
+                    11f, theme.primary, Typeface.BOLD);
             meta.addView(game);
-            TextView source = Ui.text(this, " · " + item.source + " · "
-                            + NewsFetcher.timeText(item.publishedAt),
+            TextView source = Ui.text(this, " · " + group.sources + " · "
+                            + NewsFetcher.timeText(group.publishedAt),
                     10.5f, theme.onSurfaceVariant, Typeface.NORMAL);
             meta.addView(source);
             View spacer = new View(this);
             meta.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-            if (!item.read) {
+            if (groupUnread(group)) {
                 TextView dot = Ui.text(this, "未读", 10f, theme.onPrimary,
                         Typeface.BOLD);
                 dot.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
@@ -212,7 +240,7 @@ public final class NewsActivity extends Activity {
             }
             card.addView(meta);
 
-            TextView title = Ui.text(this, item.title, 14.5f, theme.onSurface, Typeface.BOLD);
+            TextView title = Ui.text(this, group.title, 14.5f, theme.onSurface, Typeface.BOLD);
             title.setLineSpacing(Ui.dp(this, 2), 1f);
             title.setMaxLines(3);
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
@@ -221,10 +249,28 @@ public final class NewsActivity extends Activity {
             card.addView(title, tlp);
 
             card.setOnClickListener(v -> {
-                Db.get(this).markNewsRead(item.id);
-                NewsLinker.open(this, item.game, item.title, item.url);
+                for (NewsItem item : group.items) Db.get(this).markNewsRead(item.id);
+                NewsItem primary = group.primary();
+                if (primary != null) {
+                    NewsLinker.open(this, primary.game, primary.title, primary.url);
+                }
             });
         }
+    }
+
+    private boolean groupUnread(NewsDigest.Group group) {
+        for (NewsItem item : group.items) {
+            if (!item.read) return true;
+        }
+        return false;
+    }
+
+    private int groupUnreadCount(List<NewsDigest.Group> groups) {
+        int count = 0;
+        for (NewsDigest.Group group : groups) {
+            if (groupUnread(group)) count++;
+        }
+        return count;
     }
 
     private void refreshOnline() {
