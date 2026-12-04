@@ -45,7 +45,8 @@ public final class NewsDigest {
     public static List<Group> group(List<NewsItem> items) {
         LinkedHashMap<String, Group> map = new LinkedHashMap<>();
         for (NewsItem item : items) {
-            String key = key(item.title, item.game);
+            // 游戏名也进聚合键：不同游戏的事件名可能撞车，绝不能合到同一张卡上。
+            String key = (item.game == null ? "" : item.game) + "|" + key(item.title, item.game);
             if (key.isEmpty()) key = item.id;
             Group group = map.get(key);
             if (group == null) {

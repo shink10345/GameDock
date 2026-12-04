@@ -249,8 +249,7 @@ public final class NewsActivity extends Activity {
 
             LinearLayout meta = Ui.row(this);
             meta.setGravity(Gravity.CENTER_VERTICAL);
-            TextView game = Ui.text(this, filterGame.isEmpty() ? group.game : filterGame,
-                    11f, theme.primary, Typeface.BOLD);
+            TextView game = Ui.text(this, group.game, 11f, theme.primary, Typeface.BOLD);
             meta.addView(game);
             TextView source = Ui.text(this, " · " + group.sources + " · "
                             + NewsFetcher.timeText(group.publishedAt),
