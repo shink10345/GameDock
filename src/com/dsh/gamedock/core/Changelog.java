@@ -27,6 +27,9 @@ public final class Changelog {
     /** 新版本在最前。 */
     public static List<Entry> all() {
         List<Entry> list = new ArrayList<>();
+        list.add(new Entry("0.47.0", "2026-12-04", 224,
+                "回撤 PC 板块与 Steam 导入，界面回到单纯的移动板块；本机已有的 PC 聚合记录保留在数据库里，但不再显示",
+                "版本节奏回到移动板块（0.47.0 起）"));
         list.add(new Entry("0.46.0", "2026-12-03", 205,
                 "游戏库加入 PC 板块：可导入 Steam 或手动添加 PC 游戏，支持平台筛选，聚合时长只进累计",
                 "统计页显示 PC 累计（聚合值），并注明不计入周期趋势",
