@@ -392,7 +392,7 @@ public final class GameCard extends FrameLayout {
                 : com.dsh.gamedock.util.AppIcons.load(context, game.pkg, Ui.dp(context, 240));
         if (cover != null) applyCoverBitmap(cover);
         if (photo == null && !url.isEmpty()) {
-            com.dsh.gamedock.util.ImageCache.load(context, url, Ui.dp(context, 320), bmp -> {
+            com.dsh.gamedock.util.ImageCache.load(context, url, Ui.dp(context, 480), bmp -> {
                 if (bmp != null) applyCoverBitmap(bmp);
             });
         }

@@ -128,7 +128,7 @@ public final class HeroCarousel extends FrameLayout {
                 holder.cover.setAlpha(1f);
                 holder.cover.setCover(cached);
             } else {
-                com.dsh.gamedock.util.ImageCache.load(context, url, Ui.dp(context, 480),
+                com.dsh.gamedock.util.ImageCache.load(context, url, Ui.dp(context, 720),
                         bmp -> {
                             if (bmp == null || holder.cover.getParent() == null) return;
                             holder.cover.setAlpha(0f);
@@ -400,7 +400,7 @@ public final class HeroCarousel extends FrameLayout {
             final TextView t = title;
             final TextView st = subText;
             final View f = fade;
-            com.dsh.gamedock.util.ImageCache.load(context, imageUrl, Ui.dp(context, 480),
+            com.dsh.gamedock.util.ImageCache.load(context, imageUrl, Ui.dp(context, 720),
                     bmp -> {
                         if (bmp == null || coverView.getParent() == null) return;
                         boolean bright = CoverImageView.isBright(bmp);
