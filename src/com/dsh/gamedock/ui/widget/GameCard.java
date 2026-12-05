@@ -429,6 +429,7 @@ public final class GameCard extends FrameLayout {
         }
         if (infoView != null) infoView.setTextColor(onCardMuted);
         if (durationView != null) durationView.setTextColor(onCardTitle);
+        if (chip != null) chip.setTextColor(onCardMuted);
         if (metaView != null) updateMeta();
     }
 
@@ -489,11 +490,20 @@ public final class GameCard extends FrameLayout {
             label.setSpan(new android.text.style.ForegroundColorSpan(channelColor(channel)),
                     0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             chip.setText(label);
-            chip.setBackground(Ui.rounded(getContext(), theme.secondaryContainer,
-                    com.dsh.gamedock.ui.M3E.SHAPE_FULL));
-            chip.setPadding(Ui.dp(getContext(), 8), Ui.dp(getContext(), 4),
-                    Ui.dp(getContext(), 10), Ui.dp(getContext(), 4));
-            chip.setTextColor(theme.onSecondaryContainer);
+            if (coverStyle) {
+                // 封面图上不挂胶囊：只留品牌色圆点 + 半透明文字，像水印一样不抢图。
+                chip.setBackground(null);
+                chip.setPadding(0, 0, 0, 0);
+                chip.setTextColor(onCardMuted);
+                chip.setShadowLayer(Ui.dp(getContext(), 4), 0, Ui.dp(getContext(), 1),
+                        0xCC000000);
+            } else {
+                chip.setBackground(Ui.rounded(getContext(), theme.secondaryContainer,
+                        com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+                chip.setPadding(Ui.dp(getContext(), 8), Ui.dp(getContext(), 4),
+                        Ui.dp(getContext(), 10), Ui.dp(getContext(), 4));
+                chip.setTextColor(theme.onSecondaryContainer);
+            }
         }
 
         titleView.setText(game.title);
