@@ -750,25 +750,6 @@ public final class MainActivity extends Activity implements Host {
         });
     }
 
-    private static final int REQ_PICK_COVER = 7412;
-    private String coverPkgPending;
-
-    @Override
-    public void pickCover(com.dsh.gamedock.core.Game game) {
-        coverPkgPending = game.pkg;
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.setType("image/*");
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        try {
-            startActivityForResult(intent, REQ_PICK_COVER);
-            android.widget.Toast.makeText(this, "正在打开相册…", android.widget.Toast.LENGTH_SHORT)
-                    .show();
-        } catch (Throwable t) {
-            coverPkgPending = null;
-            snack("无法打开相册：" + t.getMessage());
-        }
-    }
-
     @Override
     public void refreshHeroCoverIfNeeded() {
         if (libraryPage == null) return;
@@ -1034,19 +1015,6 @@ public final class MainActivity extends Activity implements Host {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
-        if (requestCode == REQ_PICK_COVER) {
-            if (coverPkgPending == null) return;
-            final String pkg = coverPkgPending;
-            coverPkgPending = null;
-            io.execute(() -> {
-                boolean ok = com.dsh.gamedock.util.CoverStore.save(this, pkg, uri);
-                runOnUiThread(() -> {
-                    snack(ok ? "已更新封面" : "封面保存失败");
-                    if (ok) reloadLibrary();
-                });
-            });
-            return;
-        }
         if (requestCode == REQ_TREE) {
             try {
                 getContentResolver().takePersistableUriPermission(uri,

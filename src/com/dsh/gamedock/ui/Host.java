@@ -89,9 +89,6 @@ public interface Host {
     /** 「封面图与模糊」切换后：缺封面就抓一次，已有图则刷新头版。 */
     void refreshHeroCoverIfNeeded();
 
-    /** 从相册为某款游戏手动指定封面。 */
-    void pickCover(com.dsh.gamedock.core.Game game);
-
     /** 外观设置里的“悬浮底栏”开关。 */
     void setFloatingNav(boolean enabled);
 
