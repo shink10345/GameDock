@@ -230,20 +230,12 @@ public final class HeroCarousel extends FrameLayout {
         if (cover != null) coverView.setImageBitmap(cover);
         card.addView(coverView, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        // 下半区域整块模糊，交界处用一层渐变把清晰/模糊的硬边压软，
-        // 文字叠在模糊层上，图里的字不会再和标题撞在一起。
+        // 三段模糊叠出「从下往上」的渐变：底部最糊、往上逐级变轻，
+        // 比单层一刀切自然，也不会糊成色块。先加高的（轻），后加低的（重）。
         if (cover != null && android.os.Build.VERSION.SDK_INT >= 31) {
-            addBlurZone(card, context, cover, 118, 34f);
-            View seam = new View(context);
-            android.graphics.drawable.GradientDrawable seamDrawable =
-                    new android.graphics.drawable.GradientDrawable(
-                            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                            new int[]{0x00000000, 0x33000000});
-            seam.setBackground(seamDrawable);
-            FrameLayout.LayoutParams seamLp = new FrameLayout.LayoutParams(
-                    LayoutParams.MATCH_PARENT, Ui.dp(context, 30), Gravity.BOTTOM);
-            seamLp.bottomMargin = Ui.dp(context, 118);
-            card.addView(seam, seamLp);
+            addBlurZone(card, context, cover, 118, 6f);
+            addBlurZone(card, context, cover, 80, 14f);
+            addBlurZone(card, context, cover, 46, 24f);
         }
         if (photo == null && !imageUrl.isEmpty()) {
             com.dsh.gamedock.util.ImageCache.load(context, imageUrl, Ui.dp(context, 480), bmp -> {
@@ -259,7 +251,7 @@ public final class HeroCarousel extends FrameLayout {
         android.graphics.drawable.GradientDrawable fadeDrawable =
                 new android.graphics.drawable.GradientDrawable(
                         android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{0x00000000, 0x70000000});
+                        new int[]{0x00000000, 0x5C000000});
         fade.setBackground(fadeDrawable);
         card.addView(fade, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, Ui.dp(context, 120), Gravity.BOTTOM));
