@@ -28,7 +28,13 @@ public final class GameEditSheet {
     private GameEditSheet() {
     }
 
+    /** 没有封面参数时的简单入口（详情页等）。 */
     public static void show(Activity activity, Theme theme, Game game, OnSaved onSaved) {
+        show(activity, theme, game, onSaved, null, false, null);
+    }
+
+    public static void show(Activity activity, Theme theme, Game game, OnSaved onSaved,
+                            Runnable onPickCover, boolean hasCover, Runnable onClearCover) {
         Sheet sheet = new Sheet(activity, theme, "编辑游戏信息");
         LinearLayout content = sheet.content();
 
@@ -89,6 +95,30 @@ public final class GameEditSheet {
             if (onSaved != null) onSaved.onSaved();
         });
 
+        // 封面也属于"编辑游戏信息"：手动指定或恢复自动。
+        com.dsh.gamedock.ui.widget.ListRow coverRow =
+                new com.dsh.gamedock.ui.widget.ListRow(activity, theme)
+                        .title("指定封面")
+                        .subtitle(hasCover ? "当前使用手动指定的封面" : "当前使用自动选取的封面")
+                        .chevron()
+                        .clickable(() -> {
+                            sheet.dismiss();
+                            if (onPickCover != null) onPickCover.run();
+                        });
+        content.addView(coverRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (hasCover) {
+            com.dsh.gamedock.ui.widget.ListRow clearRow =
+                    new com.dsh.gamedock.ui.widget.ListRow(activity, theme)
+                            .title("清除指定封面")
+                            .subtitle("恢复自动选取的封面")
+                            .clickable(() -> {
+                                sheet.dismiss();
+                                if (onClearCover != null) onClearCover.run();
+                            });
+            content.addView(clearRow, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
         sheet.show();
     }
 
