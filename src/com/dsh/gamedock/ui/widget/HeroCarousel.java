@@ -275,8 +275,9 @@ public final class HeroCarousel extends FrameLayout {
 
         LinearLayout cta = Ui.row(context);
         cta.setGravity(Gravity.CENTER_VERTICAL);
-        cta.setBackground(Ui.rounded(context, 0xE6FFFFFF,
-                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        // 白色胶囊改成透明：半透明白底 + 细白描边 + 白字，和封面融合。
+        cta.setBackground(Ui.roundedStroke(context, 0x33FFFFFF,
+                com.dsh.gamedock.ui.M3E.SHAPE_FULL, 0x80FFFFFF, 1));
         cta.setPadding(Ui.dp(context, 14), 0, Ui.dp(context, 18), 0);
         cta.setClickable(true);
         cta.setFocusable(true);
@@ -285,8 +286,9 @@ public final class HeroCarousel extends FrameLayout {
         cta.setOnClickListener(v -> {
             if (onLaunch != null) onLaunch.run(game);
         });
-        cta.addView(Ui.icon(context, Icons.of("play"), 14, onBadge));
-        TextView ctaLabel = Ui.text(context, "继续游玩", 12f, onBadge, Typeface.BOLD);
+        cta.addView(Ui.icon(context, Icons.of("play"), 14, onColor));
+        TextView ctaLabel = Ui.text(context, "继续游玩", 12f, onColor, Typeface.BOLD);
+        ctaLabel.setShadowLayer(Ui.dp(context, 4), 0, Ui.dp(context, 1), 0x99000000);
         LinearLayout.LayoutParams ctlp = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         ctlp.leftMargin = Ui.dp(context, 5);
