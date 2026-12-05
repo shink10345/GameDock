@@ -133,7 +133,7 @@ public final class SettingsPage extends FrameLayout {
         LinearLayout titles = Ui.column(context);
         headerTitle = Ui.text(context, "设置",
                 com.dsh.gamedock.ui.M3E.HEADLINE_LARGE, theme.onSurface, Typeface.BOLD);
-        headerSubtitle = Ui.text(context, "记录、外观与数据", 12f,
+        headerSubtitle = Ui.text(context, "外观、记录与资讯", 12f,
                 theme.onSurfaceVariant, Typeface.NORMAL);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -220,16 +220,21 @@ public final class SettingsPage extends FrameLayout {
         parent.addView(card, menuLp);
         int[] icons = {Icons.of("bolt"), Icons.of("tune"), Icons.of("download"),
                 Icons.of("upload"), Icons.of("info")};
-        // 重要级：记录（核心）/ 外观（最常改）/ 数据（偶尔）/ 关于（最低，单独一张卡）
-        int[] primary = {0, 1, 3};
+        // 重要级：外观（最常改）/ 记录（核心功能）/ 资讯推送（高频入口）
+        int[] primary = {1, 0};
         boolean first = true;
         for (int index : primary) {
-            if (index == 2 && !com.dsh.gamedock.core.Features.UPDATES) continue;
             if (!first) addDivider(card);
             first = false;
             statusRow(card, icons[index], PAGE_TITLES[index], PAGE_SUBS[index], "", true,
                     () -> showPage(index));
         }
+        addDivider(card);
+        int unreadNews = com.dsh.gamedock.data.Db.get(getContext()).unreadNews();
+        statusRow(card, Icons.of("bell"), "资讯推送",
+                "官网公告与官方账号动态",
+                unreadNews > 0 ? unreadNews + " 条未读" : "", true, host::openNews);
+
         LinearLayout more = Ui.column(getContext());
         more.setBackground(Ui.card(getContext(), theme));
         more.setPadding(Ui.dp(getContext(), 6), Ui.dp(getContext(), 4),
@@ -238,10 +243,8 @@ public final class SettingsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         moreLp.topMargin = Ui.dp(getContext(), 12);
         parent.addView(more, moreLp);
-        int unreadNews = com.dsh.gamedock.data.Db.get(getContext()).unreadNews();
-        statusRow(more, Icons.of("bell"), "资讯推送",
-                "官网公告与官方账号动态",
-                unreadNews > 0 ? unreadNews + " 条未读" : "", true, host::openNews);
+        // 低频但重要：数据（备份/账号）；最低：关于
+        statusRow(more, icons[3], PAGE_TITLES[3], PAGE_SUBS[3], "", true, () -> showPage(3));
         addDivider(more);
         statusRow(more, icons[4], PAGE_TITLES[4], PAGE_SUBS[4], "", true, () -> showPage(4));
 
@@ -319,7 +322,7 @@ public final class SettingsPage extends FrameLayout {
         if (index >= 0) buildSection(index);
         headerTitle.setText(index < 0 ? "设置" : PAGE_TITLES[index]);
         headerTitle.setTextSize(com.dsh.gamedock.ui.M3E.HEADLINE_LARGE);
-        headerSubtitle.setText(index < 0 ? "记录、外观与数据" : PAGE_SUBS[index]);
+        headerSubtitle.setText(index < 0 ? "外观、记录与资讯" : PAGE_SUBS[index]);
         backButton.setVisibility(index < 0 ? View.GONE : View.VISIBLE);
         View target = index < 0 ? menuScroll : sectionScrolls[index];
         for (int i = 0; i < PAGE_COUNT; i++) {
