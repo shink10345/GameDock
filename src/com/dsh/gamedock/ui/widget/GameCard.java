@@ -47,6 +47,7 @@ public final class GameCard extends FrameLayout {
     private ImageView pinView;
     private TextView metaView;
     private TextView infoView;
+    private TextView durationView;
     private final OnGame onClick;
     private final OnGame onLongClick;
 
@@ -109,10 +110,9 @@ public final class GameCard extends FrameLayout {
         bind(game, active);
     }
 
-    /** 标准 2 列：图标 + 渠道徽标一行，下面是名称与状态。 */
+    /** 标准 2 列：图标 + 标记一行 → 名称 → 累计时长 / 状态 → 版本与渠道。 */
     private void buildStandard(Context context) {
         LinearLayout column = Ui.column(context);
-        // 高度用 WRAP_CONTENT：卡片跟着内容长，字体放大时最后一行不会被裁。
         addView(column, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         LinearLayout top = Ui.row(context);
@@ -120,34 +120,46 @@ public final class GameCard extends FrameLayout {
         top.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
         View spacer = new View(context);
         top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        chip = buildChip(context);
-        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        chipLp.topMargin = Ui.dp(context, 2);
-        top.addView(chip, chipLp);
+        top.addView(markRow(context));
         column.addView(top, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        LinearLayout titleRow = titleRow(context, true);
+        LinearLayout titleRow = Ui.row(context);
+        titleRow.addView(titleText(context), new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         titleLp.topMargin = Ui.dp(context, 9);
         column.addView(titleRow, titleLp);
 
-        metaView = metaText(context, Gravity.START);
-        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        metaLp.topMargin = Ui.dp(context, 4);
-        column.addView(metaView, metaLp);
+        LinearLayout stats = Ui.row(context);
+        stats.setGravity(Gravity.CENTER_VERTICAL);
+        stats.addView(durationText(context, 13f, Gravity.START), new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f));
+        metaView = metaText(context, Gravity.END);
+        stats.addView(metaView);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(context, 3);
+        column.addView(stats, slp);
 
+        LinearLayout foot = Ui.row(context);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
         infoView = infoText(context, Gravity.START);
-        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        infoLp.topMargin = Ui.dp(context, 2);
-        column.addView(infoView, infoLp);
+        foot.addView(infoView, new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f));
+        chip = buildChip(context);
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        chipLp.leftMargin = Ui.dp(context, 6);
+        foot.addView(chip, chipLp);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        flp.topMargin = Ui.dp(context, 4);
+        column.addView(foot, flp);
     }
 
-    /** 大图标 2 列：图标居中放大，名称与状态居中，信息一眼可辨。 */
+    /** 大图标 2 列：图标居中放大，名称 / 累计时长 / 状态 / 渠道逐层向下。 */
     private void buildWide(Context context) {
         LinearLayout column = Ui.column(context);
         column.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -155,36 +167,42 @@ public final class GameCard extends FrameLayout {
 
         column.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
 
-        LinearLayout titleRow = titleRow(context, false);
-        titleRow.setGravity(Gravity.CENTER);
-        // 名称连同收藏/置顶图标作为一组居中；超长名称先省略，不把卡片撑破。
+        LinearLayout titleRow = Ui.row(context);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleView = titleText(context);
+        titleView.setGravity(Gravity.CENTER);
         titleView.setMaxWidth(Ui.dp(context, 168));
+        titleRow.addView(titleView);
+        titleRow.addView(markRow(context));
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         titleLp.topMargin = Ui.dp(context, 10);
         column.addView(titleRow, titleLp);
 
-        chip = buildChip(context);
-        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        chipLp.topMargin = Ui.dp(context, 6);
-        chipLp.gravity = Gravity.CENTER_HORIZONTAL;
-        column.addView(chip, chipLp);
+        column.addView(durationText(context, 16f, Gravity.CENTER),
+                new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         metaView = metaText(context, Gravity.CENTER);
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        metaLp.topMargin = Ui.dp(context, 4);
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        metaLp.topMargin = Ui.dp(context, 2);
         column.addView(metaView, metaLp);
 
         infoView = infoText(context, Gravity.CENTER);
         LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         infoLp.topMargin = Ui.dp(context, 2);
         column.addView(infoView, infoLp);
+
+        chip = buildChip(context);
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        chipLp.topMargin = Ui.dp(context, 6);
+        chipLp.gravity = Gravity.CENTER_HORIZONTAL;
+        column.addView(chip, chipLp);
     }
 
-    /** 紧凑单列：一行放下图标、名称、状态与渠道，一屏能看更多游戏。 */
+    /** 紧凑单列：名称与累计时长同一行，第二行放状态与渠道，一屏看更多。 */
     private void buildCompact(Context context) {
         LinearLayout row = Ui.row(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -194,29 +212,46 @@ public final class GameCard extends FrameLayout {
 
         LinearLayout texts = Ui.column(context);
         LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                0, LayoutParams.WRAP_CONTENT, 1f);
         textsLp.leftMargin = Ui.dp(context, 12);
         row.addView(texts, textsLp);
 
-        texts.addView(titleRow(context, true), new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout titleRow = Ui.row(context);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.addView(titleText(context), new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f));
+        titleRow.addView(markRow(context));
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        texts.addView(titleRow, titleLp);
+
+        LinearLayout stats = Ui.row(context);
+        stats.setGravity(Gravity.CENTER_VERTICAL);
         metaView = metaText(context, Gravity.START);
-        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        metaLp.topMargin = Ui.dp(context, 3);
-        texts.addView(metaView, metaLp);
+        stats.addView(metaView, new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f));
+        chip = buildChip(context);
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        chipLp.leftMargin = Ui.dp(context, 6);
+        stats.addView(chip, chipLp);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(context, 3);
+        texts.addView(stats, slp);
 
         infoView = infoText(context, Gravity.START);
         LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         infoLp.topMargin = Ui.dp(context, 2);
         texts.addView(infoView, infoLp);
 
-        chip = buildChip(context);
-        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        chipLp.leftMargin = Ui.dp(context, 8);
-        row.addView(chip, chipLp);
+        // 累计时长右对齐、颜色偏主色：紧凑行里这是主数据。
+        TextView duration = durationText(context, 13f, Gravity.END);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        dlp.leftMargin = Ui.dp(context, 8);
+        row.addView(duration, dlp);
     }
 
     private FrameLayout iconBox(Context context) {
@@ -237,22 +272,30 @@ public final class GameCard extends FrameLayout {
         return box;
     }
 
-    /** stretch=true 时标题占满剩余宽度；false 时按内容宽度，便于整组居中。 */
-    private LinearLayout titleRow(Context context, boolean stretch) {
-        LinearLayout row = Ui.row(context);
+    private TextView titleText(Context context) {
         titleView = Ui.text(context, "", 15f, theme.onSurface, Typeface.BOLD);
         titleView.setSingleLine(true);
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        row.addView(titleView, stretch
-                ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        return titleView;
+    }
 
-        starView = smallIcon(context, Icons.of("star"), theme.primary, Ui.dp(context, 4));
+    /** 收藏 / 置顶标记：图标行（标准）或名称行（大图标、紧凑）的右侧。 */
+    private LinearLayout markRow(Context context) {
+        LinearLayout row = Ui.row(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        starView = smallIcon(context, Icons.of("star"), theme.primary, 0);
         row.addView(starView);
         pinView = smallIcon(context, Icons.of("pin"), theme.primary, Ui.dp(context, 3));
         row.addView(pinView);
         return row;
+    }
+
+    /** 累计游玩时长，卡片里的主数据；没有记录时显示「—」。 */
+    private TextView durationText(Context context, float sp, int gravity) {
+        durationView = Ui.text(context, "", sp, theme.primary, Typeface.BOLD);
+        durationView.setSingleLine(true);
+        durationView.setGravity(gravity);
+        return durationView;
     }
 
     private TextView metaText(Context context, int gravity) {
@@ -388,20 +431,23 @@ public final class GameCard extends FrameLayout {
         boundPinned = game.pinned;
         firstBind = false;
         updateMeta();
+        updateDuration();
         updateInfo();
     }
 
-    /** 基础信息：版本号 + 累计游玩时长；都没有时整行隐藏，不留空行。 */
+    /** 辅助信息：只放版本号，累计时长单独一行展示；没有版本时整行隐藏。 */
     private void updateInfo() {
         if (infoView == null) return;
-        StringBuilder text = new StringBuilder();
-        if (!game.versionName.isEmpty()) text.append("v").append(game.versionName);
-        if (totalMs > 0) {
-            if (text.length() > 0) text.append(" · ");
-            text.append("累计 ").append(TimeText.steam(totalMs));
-        }
+        String text = game.versionName.isEmpty() ? "" : "v" + game.versionName;
         infoView.setText(text);
-        infoView.setVisibility(text.length() == 0 ? View.GONE : View.VISIBLE);
+        infoView.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    /** 主数据：累计游玩时长；没有记录时用次要色显示「—」。 */
+    private void updateDuration() {
+        if (durationView == null) return;
+        durationView.setText(totalMs > 0 ? TimeText.steam(totalMs) : "—");
+        durationView.setTextColor(totalMs > 0 ? theme.primary : theme.onSurfaceVariant);
     }
 
     /** 只切换“正在游玩”状态，用于前台游戏变化时避免整页重建。 */
