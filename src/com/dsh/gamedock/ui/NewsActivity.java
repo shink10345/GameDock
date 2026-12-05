@@ -64,6 +64,9 @@ public final class NewsActivity extends Activity {
     private boolean loadedOnce;
     private boolean firstRender = true;
     private ValueAnimator skeletonAnim;
+    /** 等窗口真正可见再播的入场卡片。 */
+    private final List<View> enterQueue = new ArrayList<>();
+    private boolean enterPending;
 
     public static void open(Context context) {
         Intent intent = new Intent(context, NewsActivity.class);
@@ -212,6 +215,8 @@ public final class NewsActivity extends Activity {
         }
         boolean enter = firstRender;
         firstRender = false;
+        enterQueue.clear();
+        enterPending = false;
         list.removeAllViews();
         List<NewsItem> all = Db.get(this).latestNews(PAGE_LIMIT);
 
@@ -279,15 +284,47 @@ public final class NewsActivity extends Activity {
             // 首屏只给前 12 张做入场，后面的直接出现：上百张一起动画会掉帧。
             if (enter && entered < 12) {
                 card.setAlpha(0f);
-                card.setTranslationY(Ui.dp(this, 10));
-                card.animate().alpha(1f).translationY(0f)
-                        .setStartDelay(Motion.delay(entered * 14L))
-                        .setDuration(Motion.duration(200))
-                        .setInterpolator(Motion.STANDARD)
-                        .start();
+                card.setTranslationY(Ui.dp(this, 14));
+                enterQueue.add(card);
                 entered++;
             }
         }
+        scheduleEnter();
+    }
+
+    /**
+     * 等窗口拿到焦点再播：onCreate 里 post 的渲染常早于首帧可见，
+     * 直接 animate 会在窗口还没画出来时跑完，看起来就是「闪现」。
+     */
+    private void scheduleEnter() {
+        if (enterQueue.isEmpty()) return;
+        enterPending = true;
+        list.post(() -> {
+            if (enterPending && hasWindowFocus()) startEnter();
+        });
+        // 兜底：焦点回调没来时也不让卡片一直透明。
+        list.postDelayed(this::startEnter, 900);
+    }
+
+    private void startEnter() {
+        if (!enterPending) return;
+        enterPending = false;
+        int i = 0;
+        for (View card : enterQueue) {
+            card.animate().alpha(1f).translationY(0f)
+                    .setStartDelay(Motion.delay(i * 26L))
+                    .setDuration(Motion.duration(320))
+                    .setInterpolator(Motion.STANDARD)
+                    .start();
+            i++;
+        }
+        enterQueue.clear();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && enterPending) startEnter();
     }
 
     /** 筛选切换：重建列表后整块淡入 + 轻微上移，避免瞬间替换看起来像闪屏。 */

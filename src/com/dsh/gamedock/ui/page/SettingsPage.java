@@ -770,8 +770,7 @@ public final class SettingsPage extends FrameLayout {
         column4.setPadding(0, Ui.dp(context, 2.0f), 0, Ui.dp(context, 2.0f));
         M3Switch followSwitch = new M3Switch(context, this.theme, Prefs.get().animFollowSystem());
         followSwitch.setOnCheckedChange(checked -> Prefs.get().setAnimFollowSystem(checked));
-        column4.addView(toggleRow(context, Icons.of("bolt"), "跟随系统（自适应）",
-                "按系统动画缩放调整；系统关闭动画时，本应用也直接跳过", followSwitch));
+        column4.addView(toggleRow(context, Icons.of("bolt"), "跟随系统（自适应）", "", followSwitch));
         stat.addView(column4, new LinearLayout.LayoutParams(-1, -2));
     }
 
