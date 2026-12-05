@@ -39,8 +39,6 @@ public final class HeroCarousel extends FrameLayout {
     }
 
     private static final int CARD_HEIGHT_DP = 220;
-    /** 封面图高度：文字放在图片下方的纯色区，两者不叠加。 */
-    private static final int COVER_HEIGHT_DP = 122;
     private static final int DOTS_HEIGHT_DP = 20;
     private static final int GAP_DP = 10;
     private static final int PEEK_DP = 30;
@@ -231,7 +229,22 @@ public final class HeroCarousel extends FrameLayout {
         coverView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         if (cover != null) coverView.setImageBitmap(cover);
         card.addView(coverView, new FrameLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, Ui.dp(context, COVER_HEIGHT_DP), Gravity.TOP));
+                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        // 下半区域整块模糊，交界处用一层渐变把清晰/模糊的硬边压软，
+        // 文字叠在模糊层上，图里的字不会再和标题撞在一起。
+        if (cover != null && android.os.Build.VERSION.SDK_INT >= 31) {
+            addBlurZone(card, context, cover, 118, 34f);
+            View seam = new View(context);
+            android.graphics.drawable.GradientDrawable seamDrawable =
+                    new android.graphics.drawable.GradientDrawable(
+                            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                            new int[]{0x00000000, 0x33000000});
+            seam.setBackground(seamDrawable);
+            FrameLayout.LayoutParams seamLp = new FrameLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT, Ui.dp(context, 30), Gravity.BOTTOM);
+            seamLp.bottomMargin = Ui.dp(context, 118);
+            card.addView(seam, seamLp);
+        }
         if (photo == null && !imageUrl.isEmpty()) {
             com.dsh.gamedock.util.ImageCache.load(context, imageUrl, Ui.dp(context, 480), bmp -> {
                 if (bmp == null || coverView.getParent() == null) return;
@@ -240,6 +253,16 @@ public final class HeroCarousel extends FrameLayout {
                 coverView.animate().alpha(1f).setDuration(Motion.duration(240)).start();
             });
         }
+
+        // 文字底下再压一层轻渐变，模糊 + 渐变一起保证白字可读。
+        View fade = new View(context);
+        android.graphics.drawable.GradientDrawable fadeDrawable =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{0x00000000, 0x70000000});
+        fade.setBackground(fadeDrawable);
+        card.addView(fade, new FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, Ui.dp(context, 120), Gravity.BOTTOM));
 
         LinearLayout column = Ui.column(context);
         column.setPadding(Ui.dp(context, 16), Ui.dp(context, 9),
@@ -290,6 +313,25 @@ public final class HeroCarousel extends FrameLayout {
         holder.cta = cta;
         holders.add(holder);
         return card;
+    }
+
+    /** 在卡片底部叠一块「同图 + 指定模糊」的区域，用来做从下往上的渐变模糊。 */
+    private void addBlurZone(FrameLayout card, Context context, Bitmap cover,
+                             int heightDp, float radius) {
+        FrameLayout zone = new FrameLayout(context);
+        zone.setClipChildren(true);
+        card.addView(zone, new FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, Ui.dp(context, heightDp), Gravity.BOTTOM));
+        ImageView img = new ImageView(context);
+        img.setImageBitmap(cover);
+        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, cardHeight, Gravity.TOP);
+        lp.topMargin = -cardHeight + Ui.dp(context, heightDp);
+        zone.addView(img, lp);
+        android.graphics.RenderEffect effect = android.graphics.RenderEffect.createBlurEffect(
+                radius, radius, android.graphics.Shader.TileMode.CLAMP);
+        img.setRenderEffect(effect);
     }
 
     private String lastPlayedText(GameStat stat) {
