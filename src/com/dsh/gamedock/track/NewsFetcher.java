@@ -550,6 +550,9 @@ public final class NewsFetcher {
     }
 
     private static String cookie() {
+        // 登录过就用登录态（不受匿名风控限制），否则退回匿名 buvid3。
+        String saved = Prefs.get().biliCookie();
+        if (saved != null && !saved.isEmpty()) return saved;
         long now = System.currentTimeMillis() / 1000L;
         String buvid3 = UUID.randomUUID().toString().replace("-", "") + "infoc";
         String lsid = Long.toHexString(System.currentTimeMillis()).toUpperCase();

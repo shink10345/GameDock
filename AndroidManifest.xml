@@ -39,6 +39,11 @@
             android:exported="false"
             android:theme="@style/Theme.GameDock" />
 
+        <activity
+            android:name=".ui.BiliLoginActivity"
+            android:exported="false"
+            android:theme="@style/Theme.GameDock" />
+
         <activity-alias
             android:name=".ui.LauncherPurple"
             android:targetActivity=".ui.MainActivity"

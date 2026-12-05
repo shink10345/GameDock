@@ -491,6 +491,15 @@ public final class Prefs {
         sp.edit().putInt("hero_style", Math.max(0, Math.min(3, value))).apply();
     }
 
+    /** B 站登录态 cookie（含 SESSDATA），空表示未登录。 */
+    public String biliCookie() {
+        return sp.getString("bili_cookie", "");
+    }
+
+    public void setBiliCookie(String cookie) {
+        sp.edit().putString("bili_cookie", cookie == null ? "" : cookie).apply();
+    }
+
     /** 继续游玩卡片是否使用「封面图 + 模糊」这套样式；关闭后退回纯渐变卡片。 */
     public boolean heroCoverStyle() {
         return sp.getBoolean("hero_cover_style", true);
