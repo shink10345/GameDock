@@ -507,7 +507,13 @@ public final class GameCard extends FrameLayout {
         }
 
         titleView.setText(game.title);
-        titleView.setTextColor(onCardTitle == 0 ? theme.onSurface : onCardTitle);
+        if (coverStyle) {
+            // 封面样式下标题也走水印式：略小一号、半透明，不抢封面画面。
+            titleView.setTextColor(onCardMuted);
+            titleView.setTextSize(14f);
+        } else {
+            titleView.setTextColor(onCardTitle == 0 ? theme.onSurface : onCardTitle);
+        }
         transitionMark(starView, boundFavorite, game.favorite);
         transitionMark(pinView, boundPinned, game.pinned);
         boundFavorite = game.favorite;
