@@ -46,12 +46,16 @@ public final class NewsActivity extends Activity {
     private static final String EXTRA_PKG = "pkg";
     private static final String EXTRA_GAME = "game";
     private static final int PAGE_LIMIT = 300;
+    /** 手动刷新的冷却时间：连点不会重复抓取。 */
+    private static final long REFRESH_COOLDOWN_MS = 8000L;
 
     private Theme theme;
     private LinearLayout list;
     private LinearLayout chipsRow;
     private TextView subtitle;
     private ImageView refreshIcon;
+    private FrameLayout refreshBox;
+    private long lastRefreshAt;
 
     private String filterGame = "";
     private String selectedGame = "";
@@ -102,7 +106,9 @@ public final class NewsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (list != null) render();
+        // 首次进入由 onCreate 的 post(render) 负责播放入场动画；
+        // 之后每次从详情返回再刷新未读状态（否则会把首屏动画当场覆盖掉）。
+        if (list != null && !firstRender) render();
     }
 
     private static String nz(String s) {
@@ -148,7 +154,7 @@ public final class NewsActivity extends Activity {
         titleLp.rightMargin = Ui.dp(this, 104);
         bar.addView(titleBlock, titleLp);
 
-        FrameLayout refreshBox = Ui.iconButton(this, theme, Icons.of("refresh"), 20,
+        refreshBox = Ui.iconButton(this, theme, Icons.of("refresh"), 20,
                 theme.onSurfaceVariant, v -> refreshOnline());
         FrameLayout.LayoutParams refreshLp = new FrameLayout.LayoutParams(
                 Ui.dp(this, 44), Ui.dp(this, 44), Gravity.END | Gravity.CENTER_VERTICAL);
@@ -572,18 +578,42 @@ public final class NewsActivity extends Activity {
 
     private void refreshOnline() {
         if (refreshing) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastRefreshAt < REFRESH_COOLDOWN_MS) {
+            snackbar("刚刷新过，稍等几秒");
+            return;
+        }
+        lastRefreshAt = now;
         refreshing = true;
+        setRefreshEnabled(false);
         spinRefresh();
         snackbar("正在刷新资讯…");
         new Thread(() -> {
-            int added = NewsFetcher.fetchAll(getApplicationContext(), false);
+            int added;
+            try {
+                added = NewsFetcher.fetchAll(getApplicationContext(), false);
+            } catch (Throwable t) {
+                added = -1;
+            }
+            final int result = added;
             runOnUiThread(() -> {
                 refreshing = false;
+                setRefreshEnabled(true);
                 loadedOnce = true;
                 render();
-                snackbar(added > 0 ? "新增 " + added + " 条资讯" : "已是最新");
+                snackbar(result > 0 ? "新增 " + result + " 条资讯"
+                        : (result < 0 ? "刷新失败，稍后再试" : "已是最新"));
             });
         }, "news-refresh").start();
+    }
+
+    /** 刷新进行中把按钮置灰并禁用，避免连点。 */
+    private void setRefreshEnabled(boolean enabled) {
+        if (refreshBox == null) return;
+        refreshBox.setEnabled(enabled);
+        refreshBox.animate().cancel();
+        refreshBox.animate().alpha(enabled ? 1f : 0.45f)
+                .setDuration(Motion.duration(120)).start();
     }
 
     /** 刷新图标转一圈；仍在刷新就再转一圈，结束后自然停在 0°。 */

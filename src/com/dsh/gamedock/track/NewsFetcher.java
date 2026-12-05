@@ -120,13 +120,22 @@ public final class NewsFetcher {
         new Thread(() -> fetchAll(context.getApplicationContext(), true), "news-fetch").start();
     }
 
+    /** 同一时间只允许一次抓取：连点刷新/定时任务撞在一起时，后来的直接放弃。 */
+    private static final java.util.concurrent.atomic.AtomicBoolean FETCHING =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
     /** 抓取全部来源；返回新增条数。firstRun 时不发通知，避免第一次装完狂弹。 */
     public static int fetchAll(Context context, boolean notify) {
         if (!Prefs.get().newsEnabled()) return 0;
-        boolean firstRun = Prefs.get().newsLastCheck() == 0;
-        int added = fetchSources(context, sources(), notify && !firstRun);
-        Prefs.get().setNewsLastCheck(System.currentTimeMillis());
-        return added;
+        if (!FETCHING.compareAndSet(false, true)) return 0;
+        try {
+            boolean firstRun = Prefs.get().newsLastCheck() == 0;
+            int added = fetchSources(context, sources(), notify && !firstRun);
+            Prefs.get().setNewsLastCheck(System.currentTimeMillis());
+            return added;
+        } finally {
+            FETCHING.set(false);
+        }
     }
 
     private static int fetchSources(Context context, List<Source> sources, boolean notify) {
