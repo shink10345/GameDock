@@ -188,6 +188,7 @@ public final class NewsFetcher {
         item.source = src.source;
         item.title = src.title;
         item.url = src.url;
+        item.imageUrl = src.imageUrl;
         item.publishedAt = src.publishedAt;
         item.fetchedAt = src.fetchedAt;
         item.read = src.read;
@@ -261,6 +262,7 @@ public final class NewsFetcher {
                 item.source = "B站";
                 item.title = stripTags(v.optString("title", ""));
                 item.url = "https://www.bilibili.com/video/" + bvid;
+                item.imageUrl = biliImage(v.optString("pic", ""));
                 item.publishedAt = v.optLong("created", 0) * 1000L;
                 out.add(item);
             }
@@ -294,6 +296,7 @@ public final class NewsFetcher {
                 item.source = "B站";
                 item.title = stripTags(v.optString("title", ""));
                 item.url = "https://www.bilibili.com/read/cv" + id;
+                item.imageUrl = biliImage(v.optString("banner_url", ""));
                 item.publishedAt = v.optLong("publish_time", 0) * 1000L;
                 out.add(item);
             }
@@ -305,6 +308,14 @@ public final class NewsFetcher {
     // ------------------------------------------------------------------
     // 工具
     // ------------------------------------------------------------------
+
+    /** B 站图片地址以 // 开头，补全协议；没有时返回空串。 */
+    private static String biliImage(String url) {
+        if (url == null) return "";
+        String s = url.trim();
+        if (s.startsWith("//")) return "https:" + s;
+        return s;
+    }
 
     /** B 站匿名接口容易触发反爬：失败后间隔重试一次，仍失败就跳过该来源。 */
     private static String biliJson(String url) {

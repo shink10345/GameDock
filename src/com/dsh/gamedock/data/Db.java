@@ -38,7 +38,7 @@ import java.util.Locale;
 public final class Db extends SQLiteOpenHelper {
 
     private static final String NAME = "gamedock.db";
-    private static final int VERSION = 8;
+    private static final int VERSION = 9;
     private static volatile Db instance;
 
     private static final String GAME_COLS =
@@ -141,7 +141,8 @@ public final class Db extends SQLiteOpenHelper {
                 + "url TEXT NOT NULL DEFAULT '',"
                 + "published_at INTEGER NOT NULL DEFAULT 0,"
                 + "fetched_at INTEGER NOT NULL DEFAULT 0,"
-                + "read INTEGER NOT NULL DEFAULT 0)");
+                + "read INTEGER NOT NULL DEFAULT 0,"
+                + "image_url TEXT NOT NULL DEFAULT '')");
         // 资讯按时间倒序查询是热路径，给排序键和包名建索引。
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_published ON news(published_at)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_pkg ON news(pkg)");
@@ -153,6 +154,10 @@ public final class Db extends SQLiteOpenHelper {
             // v8：资讯表补索引（旧库升级路径）。
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_published ON news(published_at)");
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_pkg ON news(pkg)");
+        }
+        if (oldVersion < 9) {
+            // v9：资讯配图地址（头版封面用）。
+            db.execSQL("ALTER TABLE news ADD COLUMN image_url TEXT NOT NULL DEFAULT ''");
         }
         if (oldVersion < 7) {
             createNewsTable(db);
@@ -1243,6 +1248,17 @@ public final class Db extends SQLiteOpenHelper {
     // 资讯
     // ------------------------------------------------------------------
 
+    /** 该游戏最近一条带配图的资讯图片地址；没有返回空串。 */
+    public String latestNewsImageForPkg(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return "";
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT image_url FROM news WHERE pkg=? AND image_url<>''"
+                        + " ORDER BY published_at DESC, fetched_at DESC LIMIT 1",
+                new String[]{pkg})) {
+            return c.moveToFirst() ? c.getString(0) : "";
+        }
+    }
+
     /** 未读资讯条数（未按游戏/筛选区分）。 */
     public int unreadNewsCount() {
         try (Cursor c = getReadableDatabase().rawQuery(
@@ -1278,6 +1294,7 @@ public final class Db extends SQLiteOpenHelper {
                 cv.put("published_at", item.publishedAt);
                 cv.put("fetched_at", item.fetchedAt);
                 cv.put("read", item.read ? 1 : 0);
+                cv.put("image_url", item.imageUrl);
                 long row = db.insertWithOnConflict("news", null, cv,
                         SQLiteDatabase.CONFLICT_IGNORE);
                 if (row > 0) {

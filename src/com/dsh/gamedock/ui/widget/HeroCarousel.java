@@ -211,19 +211,30 @@ public final class HeroCarousel extends FrameLayout {
         card.setContentDescription("继续游玩：" + game.title + "，近 7 天 "
                 + TimeText.steam(stat.totalMs) + "，点按查看详情");
 
-        // 封面：直接取系统里这款游戏「最新版本」的图标放大铺满，
-        // 叠一层暗化保证白字可读；系统更新图标后会跟着变。没有图标时退回渐变色。
-        Bitmap cover = AppIcons.load(context, game.pkg, Ui.dp(context, 240));
-        if (cover != null) {
-            ImageView coverView = new ImageView(context);
-            coverView.setImageBitmap(cover);
-            coverView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            card.addView(coverView, new FrameLayout.LayoutParams(
-                    LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-            View scrim = new View(context);
-            scrim.setBackgroundColor(0x5C000000);
-            card.addView(scrim, new FrameLayout.LayoutParams(
-                    LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        // 封面优先级：官方资讯配图（B站宣传图 / 公告长图）> 游戏图标 > 渐变色。
+        // 配图来自该游戏最近一条带图的资讯，离线时用游戏图标顶上，下载完成再淡入替换。
+        String imageUrl = com.dsh.gamedock.data.Db.get(context)
+                .latestNewsImageForPkg(game.pkg);
+        Bitmap photo = imageUrl.isEmpty() ? null
+                : com.dsh.gamedock.util.ImageCache.cached(context, imageUrl);
+        Bitmap cover = photo != null ? photo
+                : AppIcons.load(context, game.pkg, Ui.dp(context, 240));
+        ImageView coverView = new ImageView(context);
+        coverView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        if (cover != null) coverView.setImageBitmap(cover);
+        card.addView(coverView, new FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        View scrim = new View(context);
+        scrim.setBackgroundColor(0x5C000000);
+        card.addView(scrim, new FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        if (photo == null && !imageUrl.isEmpty()) {
+            com.dsh.gamedock.util.ImageCache.load(context, imageUrl, Ui.dp(context, 480), bmp -> {
+                if (bmp == null || coverView.getParent() == null) return;
+                coverView.setAlpha(0f);
+                coverView.setImageBitmap(bmp);
+                coverView.animate().alpha(1f).setDuration(Motion.duration(240)).start();
+            });
         }
         Ui.pressScale(card);
         card.setOnClickListener(v -> {

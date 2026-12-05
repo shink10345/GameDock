@@ -11,6 +11,8 @@ public final class NewsItem {
     public String source = "";
     public String title = "";
     public String url = "";
+    /** 官方配图（宣传图 / 公告长图）地址，没有时为空串。 */
+    public String imageUrl = "";
     public long publishedAt;
     public long fetchedAt;
     public boolean read;
