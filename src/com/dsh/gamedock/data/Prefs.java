@@ -482,13 +482,13 @@ public final class Prefs {
         sp.edit().putLong("last_auto_backup", value).apply();
     }
 
-    /** 头版背景：0 图标取色，1 跟随主题。 */
+    /** 头版背景：0 图标取色，1 跟随主题，2 描边，3 渐变（与全部游戏卡片同一套四档）。 */
     public int heroStyle() {
-        return sp.getInt("hero_style", 0);
+        return Math.max(0, Math.min(3, sp.getInt("hero_style", 0)));
     }
 
     public void setHeroStyle(int value) {
-        sp.edit().putInt("hero_style", value).apply();
+        sp.edit().putInt("hero_style", Math.max(0, Math.min(3, value))).apply();
     }
 
     /** 页面切换动效：0 滑动，1 淡入，2 缩放，3 扩散。 */

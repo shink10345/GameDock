@@ -783,7 +783,7 @@ public final class SettingsPage extends FrameLayout {
         TextView heroLabel = Ui.text(context, "继续游玩卡片背景", 15.0f, this.theme.onSurface, 1);
         block.addView(heroLabel);
         SegmentedControl hero = new SegmentedControl(context, this.theme,
-                new String[]{"图标取色", "跟随主题"}, Prefs.get().heroStyle(),
+                new String[]{"图标取色", "跟随主题", "描边", "渐变"}, Prefs.get().heroStyle(),
                 index -> {
                     host.setHeroStyle(index);
                     host.reloadLibrary();

@@ -178,20 +178,33 @@ public final class HeroCarousel extends FrameLayout {
     private View card(GameStat stat) {
         final Game game = stat.game;
         Context context = getContext();
-        // 头版背景：0 用图标取色给色块染一层极淡的主色，1 完全跟随主题。
-        // 两种模式都是实心色块（无描边、无渐变），只改变底色倾向。
-        final int cardBg;
+        // 头版背景与「全部游戏卡片背景」同一套四档：图标取色 / 跟随主题 / 描边 / 渐变。
+        int[] iconColors = IconColors.of(context, game.pkg, game.versionCode, theme);
+        // 把图标主色规整到 M3 色调范围（保留色相、压低饱和、按明暗定亮度），
+        // 再和容器色混合，避免直接用原色导致卡片发脏或过艳。
+        int tonal = com.dsh.gamedock.ui.theme.Tint.of(iconColors[0], theme);
         final int orbColor;
+        final android.graphics.drawable.Drawable cardBackground;
         if (style == 1) {
-            cardBg = theme.surfaceContainerHigh;
+            cardBackground = Ui.rounded(context, theme.surfaceContainerHigh, Ui.RADIUS_SECTION);
             orbColor = Theme.alpha(theme.primary, 0.06f);
+        } else if (style == 2) {
+            cardBackground = Ui.roundedStroke(context, theme.surfaceContainerLow,
+                    Ui.RADIUS_SECTION,
+                    Theme.alpha(theme.outline, theme.dark ? 0.5f : 0.36f), 1);
+            orbColor = Theme.alpha(theme.primary, 0.04f);
+        } else if (style == 3) {
+            int mid = Theme.blend(tonal, theme.surfaceContainerHigh, 0.5f);
+            android.graphics.drawable.GradientDrawable grad =
+                    new android.graphics.drawable.GradientDrawable(
+                            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                            new int[]{tonal, mid, theme.surfaceContainerHigh});
+            grad.setCornerRadius(Ui.dpF(context, Ui.RADIUS_SECTION));
+            cardBackground = grad;
+            orbColor = Theme.alpha(Theme.blend(tonal, theme.onSurface, 0.10f),
+                    theme.dark ? 0.22f : 0.14f);
         } else {
-            int[] icon = IconColors.of(context, game.pkg, game.versionCode, theme);
-            // 把图标主色规整到 M3 色调范围（保留色相、压低饱和、按明暗定亮度），
-            // 再和容器色混合，避免直接用原色导致卡片发脏或过艳。
-            // 与「全部游戏卡片背景」完全同一套取色规则
-            int tonal = com.dsh.gamedock.ui.theme.Tint.of(icon[0], theme);
-            cardBg = tonal;
+            cardBackground = Ui.rounded(context, tonal, Ui.RADIUS_SECTION);
             orbColor = Theme.alpha(Theme.blend(tonal, theme.onSurface, 0.10f),
                     theme.dark ? 0.22f : 0.14f);
         }
@@ -202,7 +215,7 @@ public final class HeroCarousel extends FrameLayout {
         final int ctaText = theme.onPrimary;
         final int dividerColor = Theme.alpha(theme.outlineVariant, 0.35f);
         FrameLayout card = new FrameLayout(context);
-        card.setBackground(Ui.rounded(context, cardBg, Ui.RADIUS_SECTION));
+        card.setBackground(cardBackground);
         card.setClipToOutline(true);
         card.setClickable(true);
         card.setFocusable(true);

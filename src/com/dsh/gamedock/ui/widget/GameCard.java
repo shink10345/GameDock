@@ -320,7 +320,7 @@ public final class GameCard extends FrameLayout {
             bgApplied = true;
             boundTint = tint;
             setBackground(Ui.roundedStroke(getContext(), theme.surfaceContainerLow,
-                    radius, theme.outlineVariant, 1));
+                    radius, Theme.alpha(theme.outline, theme.dark ? 0.5f : 0.36f), 1));
             return;
         }
         int color = theme.surfaceContainerHigh;
@@ -341,10 +341,11 @@ public final class GameCard extends FrameLayout {
             bgApplied = true;
             boundTint = tint;
             boundBgColor = top;
+            int mid = Theme.blend(top, theme.surfaceContainerHigh, 0.5f);
             android.graphics.drawable.GradientDrawable g =
                     new android.graphics.drawable.GradientDrawable(
-                            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                            new int[]{top, theme.surfaceContainerHigh});
+                            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                            new int[]{top, mid, theme.surfaceContainerHigh});
             g.setCornerRadius(Ui.dpF(getContext(), radius));
             setBackground(g);
             return;
