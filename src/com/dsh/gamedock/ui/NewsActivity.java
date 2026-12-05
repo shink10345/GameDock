@@ -64,6 +64,7 @@ public final class NewsActivity extends Activity {
     private final List<View> headerViews = new ArrayList<>();
     private final List<TextView> chipViews = new ArrayList<>();
     private final List<String> chipKeys = new ArrayList<>();
+    private final LinkedHashSet<String> lastGameSet = new LinkedHashSet<>();
     private TextView emptyFilterMain;
     private boolean animateFilter;
     private TextView emptyFilterSub;
@@ -462,10 +463,13 @@ public final class NewsActivity extends Activity {
     }
 
     private void buildChips(LinkedHashSet<String> gameSet, int unreadTotal) {
+        lastGameSet.clear();
+        lastGameSet.addAll(gameSet);
         List<String> keys = new ArrayList<>();
         keys.add("ALL");
         if (unreadTotal > 0) keys.add("UNREAD");
-        keys.addAll(gameSet);
+        // 游戏多的时候横向滑动找不动：游戏选择收进「按游戏」面板。
+        keys.add("PICK");
         lastUnreadTotal = unreadTotal;
         if (!keys.equals(chipKeys)) {
             chipKeys.clear();
@@ -494,8 +498,8 @@ public final class NewsActivity extends Activity {
                 label = "未读 " + lastUnreadTotal;
                 selected = unreadOnly;
             } else {
-                label = key;
-                selected = key.equals(selectedGame);
+                label = selectedGame.isEmpty() ? "按游戏" : selectedGame;
+                selected = !selectedGame.isEmpty();
             }
             TextView chip = chipViews.get(i);
             chip.setText(label);
@@ -505,6 +509,37 @@ public final class NewsActivity extends Activity {
                     com.dsh.gamedock.ui.M3E.SHAPE_FULL));
             chip.setSelected(selected);
         }
+    }
+
+    /** 游戏多了以后横向 chips 滑不完：点「按游戏」弹出可滚动的选择面板。 */
+    private void openGameFilter() {
+        com.dsh.gamedock.ui.widget.Sheet sheet =
+                new com.dsh.gamedock.ui.widget.Sheet(this, theme, "选择游戏");
+        LinearLayout content = sheet.content();
+        addGameFilterRow(content, "全部游戏", selectedGame.isEmpty(), sheet);
+        for (String game : lastGameSet) {
+            addGameFilterRow(content, game, game.equals(selectedGame), sheet);
+        }
+        sheet.show();
+    }
+
+    private void addGameFilterRow(LinearLayout content, String label, boolean current,
+                                  com.dsh.gamedock.ui.widget.Sheet sheet) {
+        boolean all = "全部游戏".equals(label);
+        com.dsh.gamedock.ui.widget.ListRow row =
+                new com.dsh.gamedock.ui.widget.ListRow(this, theme)
+                        .title(label)
+                        .clickable(() -> {
+                            selectedGame = all ? "" : label;
+                            unreadOnly = false;
+                            animateFilter = true;
+                            applyFilter();
+                            updateChips();
+                            sheet.dismiss();
+                        });
+        if (current) row.status("当前", theme.primary);
+        content.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private TextView makeChip(String key) {
@@ -519,7 +554,8 @@ public final class NewsActivity extends Activity {
             } else if ("UNREAD".equals(key)) {
                 unreadOnly = !unreadOnly;
             } else {
-                selectedGame = key;
+                openGameFilter();
+                return;
             }
             // 只在已有卡片上切可见性：不重建列表，也就不会闪；
             // 新出现的卡片做一次轻淡入。
