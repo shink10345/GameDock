@@ -345,14 +345,24 @@ public final class DetailActivity extends Activity {
             TextView title = Ui.text(this, group.title, 13.5f, theme.onSurface, Typeface.BOLD);
             title.setMaxLines(2);
             row.addView(title);
-            TextView meta = Ui.text(this,
-                    group.sources + " · "
+            LinearLayout metaRow = Ui.row(this);
+            metaRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            int badgeIndex = 0;
+            for (String source : newsSources(group)) {
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (badgeIndex++ > 0) slp.leftMargin = Ui.dp(this, 6);
+                metaRow.addView(newsSourceBadge(source), slp);
+            }
+            metaRow.addView(Ui.text(this, "  "
                             + com.dsh.gamedock.track.NewsFetcher.timeText(group.publishedAt),
-                    10.5f, theme.onSurfaceVariant, Typeface.NORMAL);
+                    10.5f, theme.onSurfaceVariant, Typeface.NORMAL));
+            metaRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+            if (newsUnread(group)) metaRow.addView(newsUnreadDot());
             LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             mlp.topMargin = Ui.dp(this, 4);
-            row.addView(meta, mlp);
+            row.addView(metaRow, mlp);
             row.setOnClickListener(v -> {
                 for (com.dsh.gamedock.core.NewsItem item : group.items) {
                     com.dsh.gamedock.data.Db.get(this).markNewsRead(item.id);
@@ -375,6 +385,40 @@ public final class DetailActivity extends Activity {
             more.setOnClickListener(v -> NewsActivity.openForGame(this, game.pkg, game.title));
             card.addView(more);
         }
+    }
+
+    private java.util.List<String> newsSources(com.dsh.gamedock.track.NewsDigest.Group group) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (com.dsh.gamedock.core.NewsItem item : group.items) {
+            if (item.source != null && !item.source.isEmpty() && !out.contains(item.source)) {
+                out.add(item.source);
+            }
+        }
+        return out;
+    }
+
+    private TextView newsSourceBadge(String source) {
+        boolean official = "官网".equals(source);
+        int bg = official ? theme.secondaryContainer : theme.tertiaryContainer;
+        int fg = official ? theme.onSecondaryContainer : theme.onTertiaryContainer;
+        TextView tv = Ui.text(this, source, 9.5f, fg, Typeface.BOLD);
+        tv.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
+        tv.setBackground(Ui.rounded(this, bg, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        return tv;
+    }
+
+    private TextView newsUnreadDot() {
+        TextView dot = Ui.text(this, "未读", 9.5f, theme.onPrimary, Typeface.BOLD);
+        dot.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
+        dot.setBackground(Ui.rounded(this, theme.primary, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        return dot;
+    }
+
+    private boolean newsUnread(com.dsh.gamedock.track.NewsDigest.Group group) {
+        for (com.dsh.gamedock.core.NewsItem item : group.items) {
+            if (!item.read) return true;
+        }
+        return false;
     }
 
     private void render() {

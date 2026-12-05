@@ -9,6 +9,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -18,23 +20,43 @@ import com.dsh.gamedock.data.Db;
 import com.dsh.gamedock.data.Prefs;
 import com.dsh.gamedock.track.NewsDigest;
 import com.dsh.gamedock.track.NewsFetcher;
-import com.dsh.gamedock.track.NewsNotifier;
 import com.dsh.gamedock.ui.theme.Theme;
+import com.dsh.gamedock.ui.widget.M3Button;
+import com.dsh.gamedock.ui.widget.M3Switch;
+import com.dsh.gamedock.ui.widget.SegmentedControl;
+import com.dsh.gamedock.ui.widget.Sheet;
 
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 
-/** 游戏资讯页：官网公告 + 官方账号动态，点开用内置 WebView 看详情。 */
+/**
+ * 游戏资讯页：官网公告 + 官方账号动态。
+ *
+ * <p>信息流结构：顶栏（标题/未读统计/刷新/设置）→ 游戏与未读筛选 → 按日期分组的卡片。
+ * 设置项收进底部面板，不再占据列表顶部。
+ */
 public final class NewsActivity extends Activity {
 
     private static final String EXTRA_PKG = "pkg";
     private static final String EXTRA_GAME = "game";
+    private static final int PAGE_LIMIT = 300;
 
     private Theme theme;
-    private LinearLayout content;
+    private LinearLayout list;
+    private LinearLayout chipsRow;
     private TextView subtitle;
-    private String filterPkg = "";
+    private ImageView refreshIcon;
+
     private String filterGame = "";
     private String selectedGame = "";
+    private boolean unreadOnly;
+    private boolean refreshing;
+    private boolean loadedOnce;
 
     public static void open(Context context) {
         Intent intent = new Intent(context, NewsActivity.class);
@@ -59,22 +81,34 @@ public final class NewsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         theme = Theme.get(this);
-        filterPkg = getIntent().getStringExtra(EXTRA_PKG);
-        if (filterPkg == null) filterPkg = "";
-        filterGame = getIntent().getStringExtra(EXTRA_GAME);
-        if (filterGame == null) filterGame = "";
+        filterGame = nz(getIntent().getStringExtra(EXTRA_GAME));
         selectedGame = filterGame;
         build();
-        content.post(this::render);
+        list.post(this::render);
+        // 首次自动抓取没有回调：2.5 秒后若仍空，从骨架切到空态，避免一直转圈。
+        list.postDelayed(() -> {
+            if (!loadedOnce) {
+                loadedOnce = true;
+                render();
+            }
+        }, 2500);
         // 打开页面只在超过节流时间时联网；手动刷新按钮才强制拉取。
-        content.postDelayed(() -> com.dsh.gamedock.track.NewsFetcher.maybeRefresh(this), 400);
+        list.postDelayed(() -> NewsFetcher.maybeRefresh(this), 400);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (content != null) render();
+        if (list != null) render();
     }
+
+    private static String nz(String s) {
+        return s == null ? "" : s;
+    }
+
+    // ------------------------------------------------------------------
+    // 骨架
+    // ------------------------------------------------------------------
 
     private void build() {
         FrameLayout window = new FrameLayout(this);
@@ -97,197 +131,445 @@ public final class NewsActivity extends Activity {
         backLp.leftMargin = Ui.dp(this, 8);
         bar.addView(back, backLp);
 
-        TextView title = Ui.text(this, selectedGame.isEmpty() ? "资讯" : selectedGame,
-                18f, theme.onSurface, Typeface.BOLD);
+        // 标题 + 副标题（未读/总数），右侧给两个 44dp 按钮留位。
+        LinearLayout titleBlock = Ui.column(this);
+        titleBlock.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = Ui.text(this, "资讯", 18f, theme.onSurface, Typeface.BOLD);
+        titleBlock.addView(title);
+        subtitle = Ui.text(this, "", 11f, theme.onSurfaceVariant, Typeface.NORMAL);
+        titleBlock.addView(subtitle);
         FrameLayout.LayoutParams titleLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.START | Gravity.CENTER_VERTICAL);
         titleLp.leftMargin = Ui.dp(this, 60);
-        bar.addView(title, titleLp);
+        titleLp.rightMargin = Ui.dp(this, 104);
+        bar.addView(titleBlock, titleLp);
 
-        View readAll = Ui.iconButton(this, theme, Icons.of("check"), 20,
-                theme.onSurfaceVariant, v -> {
-                    Db.get(this).markAllNewsRead();
-                    render();
-                    snackbar("已全部标记为已读");
-                });
-        FrameLayout.LayoutParams readLp = new FrameLayout.LayoutParams(
-                Ui.dp(this, 44), Ui.dp(this, 44), Gravity.END | Gravity.CENTER_VERTICAL);
-        readLp.rightMargin = Ui.dp(this, 52);
-        bar.addView(readAll, readLp);
-        readAll.setContentDescription("全部已读");
-
-        View refresh = Ui.iconButton(this, theme, Icons.of("refresh"), 20,
-                theme.onSurfaceVariant, v -> {
-                    snackbar("正在刷新资讯…");
-                    refreshOnline();
-                });
+        FrameLayout refreshBox = Ui.iconButton(this, theme, Icons.of("refresh"), 20,
+                theme.onSurfaceVariant, v -> refreshOnline());
         FrameLayout.LayoutParams refreshLp = new FrameLayout.LayoutParams(
                 Ui.dp(this, 44), Ui.dp(this, 44), Gravity.END | Gravity.CENTER_VERTICAL);
-        refreshLp.rightMargin = Ui.dp(this, 8);
-        bar.addView(refresh, refreshLp);
-        refresh.setContentDescription("刷新资讯");
+        refreshLp.rightMargin = Ui.dp(this, 52);
+        bar.addView(refreshBox, refreshLp);
+        refreshBox.setContentDescription("刷新资讯");
+        refreshIcon = (ImageView) ((ViewGroup) refreshBox).getChildAt(0);
 
-        // 全局 FadingScrollView 负责上下边缘渐隐，这里不再重复叠加遮罩。
+        FrameLayout moreBox = Ui.iconButton(this, theme, Icons.of("more"), 20,
+                theme.onSurfaceVariant, v -> openSettings());
+        FrameLayout.LayoutParams moreLp = new FrameLayout.LayoutParams(
+                Ui.dp(this, 44), Ui.dp(this, 44), Gravity.END | Gravity.CENTER_VERTICAL);
+        moreLp.rightMargin = Ui.dp(this, 8);
+        bar.addView(moreBox, moreLp);
+        moreBox.setContentDescription("资讯设置");
+
+        // 筛选行固定在顶栏下，不随列表滚走。
+        HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
+        chipsScroll.setHorizontalScrollBarEnabled(false);
+        chipsScroll.setClipToPadding(false);
+        chipsRow = Ui.row(this);
+        chipsRow.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), Ui.dp(this, 8));
+        chipsScroll.addView(chipsRow, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(chipsScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         ScrollView scroll = new ScrollView(this);
+        scroll.setClipToPadding(false);
+        scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        content = Ui.column(this);
-        content.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), Ui.dp(this, 28));
-        scroll.addView(content, new FrameLayout.LayoutParams(
+        list = Ui.column(this);
+        list.setPadding(Ui.dp(this, 20), Ui.dp(this, 2), Ui.dp(this, 20), Ui.dp(this, 32));
+        scroll.addView(list, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         Ui.listenInsets(root, (top, bottom) -> {
             bar.setPadding(0, top, 0, 0);
             bar.getLayoutParams().height = Ui.dp(this, 56) + top;
-            content.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20),
-                    bottom + Ui.dp(this, 28));
+            list.setPadding(Ui.dp(this, 20), Ui.dp(this, 2), Ui.dp(this, 20),
+                    bottom + Ui.dp(this, 32));
         });
     }
 
+    // ------------------------------------------------------------------
+    // 渲染
+    // ------------------------------------------------------------------
+
     private void render() {
-        content.removeAllViews();
-        List<NewsItem> all = Db.get(this).latestNews(300);
-        java.util.LinkedHashSet<String> gameSet = new java.util.LinkedHashSet<>();
+        list.removeAllViews();
+        List<NewsItem> all = Db.get(this).latestNews(PAGE_LIMIT);
+
+        LinkedHashSet<String> gameSet = new LinkedHashSet<>();
         for (NewsItem item : all) {
             if (item.game != null && !item.game.isEmpty()) gameSet.add(item.game);
         }
-        List<NewsItem> items = new java.util.ArrayList<>();
+
+        List<NewsItem> items = new ArrayList<>();
         for (NewsItem item : all) {
-            if (selectedGame.isEmpty() || selectedGame.equals(item.game)) items.add(item);
+            if (!selectedGame.isEmpty() && !selectedGame.equals(item.game)) continue;
+            items.add(item);
         }
-        List<NewsDigest.Group> groups = NewsDigest.group(items);
-        int unread = groupUnreadCount(groups);
-        subtitle = Ui.text(this, items.isEmpty() ? "正在收集官方公告与账号动态"
-                        : (unread > 0 ? unread + " 条未读 · 共 " + items.size() + " 条"
-                        : "共 " + items.size() + " 条 · 已全部已读"),
-                11f, theme.onSurfaceVariant, Typeface.NORMAL);
-        content.addView(subtitle);
 
-        // 资讯设置：两个开关 + 默认打开渠道，一条卡片内排好，不再堆两个胶囊。
-        LinearLayout settings = Ui.column(this);
-        settings.setBackground(Ui.card(this, theme));
-        settings.setPadding(Ui.dp(this, 16), Ui.dp(this, 4),
-                Ui.dp(this, 16), Ui.dp(this, 14));
-        LinearLayout.LayoutParams setLp = new LinearLayout.LayoutParams(
+        int unreadTotal = 0;
+        for (NewsDigest.Group g : NewsDigest.group(all)) {
+            if (groupUnread(g)) unreadTotal++;
+        }
+
+        List<NewsDigest.Group> groups = new ArrayList<>();
+        for (NewsDigest.Group g : NewsDigest.group(items)) {
+            if (unreadOnly && !groupUnread(g)) continue;
+            groups.add(g);
+        }
+        int unreadShown = 0;
+        for (NewsDigest.Group g : groups) {
+            if (groupUnread(g)) unreadShown++;
+        }
+
+        boolean empty = groups.isEmpty();
+        if (empty) {
+            subtitle.setText(!loadedOnce ? "正在收集官方公告与账号动态"
+                    : (items.isEmpty() ? "暂无资讯" : (unreadOnly ? "没有未读资讯" : "暂无资讯")));
+        } else if (unreadShown > 0) {
+            subtitle.setText(unreadShown + " 条未读 · 共 " + groups.size() + " 条");
+        } else {
+            subtitle.setText("共 " + groups.size() + " 条 · 已全部已读");
+        }
+
+        renderChips(gameSet, unreadTotal);
+
+        if (empty) {
+            if (!loadedOnce && all.isEmpty()) {
+                renderSkeleton();
+            } else {
+                renderEmpty(items.isEmpty(), unreadOnly);
+            }
+            return;
+        }
+
+        // 按日期分组：今天 / 昨天 / 更早，组内按时间倒序（NewsDigest 保序）。
+        String lastDay = null;
+        for (NewsDigest.Group group : groups) {
+            String day = dayLabel(group.publishedAt);
+            if (!day.equals(lastDay)) {
+                list.addView(dayHeader(day));
+                lastDay = day;
+            }
+            LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cardLp.topMargin = Ui.dp(this, 10);
+            list.addView(newsCard(group), cardLp);
+        }
+    }
+
+    private void renderChips(LinkedHashSet<String> gameSet, int unreadTotal) {
+        chipsRow.removeAllViews();
+        chipsRow.addView(chip("全部", selectedGame.isEmpty(), () -> {
+            selectedGame = "";
+            render();
+        }));
+        if (unreadTotal > 0 || unreadOnly) {
+            chipsRow.addView(chip("未读 " + unreadTotal, unreadOnly, () -> {
+                unreadOnly = !unreadOnly;
+                render();
+            }));
+        }
+        for (String game : gameSet) {
+            chipsRow.addView(chip(game, game.equals(selectedGame), () -> {
+                selectedGame = game;
+                render();
+            }));
+        }
+    }
+
+    private View dayHeader(String label) {
+        TextView tv = Ui.text(this, label, 12f, theme.primary, Typeface.BOLD);
+        tv.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
+        return tv;
+    }
+
+    private View newsCard(NewsDigest.Group group) {
+        boolean unread = groupUnread(group);
+
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setBackground(Ui.card(this, theme));
+        Ui.setRipple(wrap, theme, com.dsh.gamedock.ui.M3E.SHAPE_L);
+        wrap.setClickable(true);
+        wrap.setFocusable(true);
+
+        if (unread) {
+            View bar = new View(this);
+            bar.setBackground(Ui.rounded(this, theme.primary, 2));
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                    Ui.dp(this, 3), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START);
+            blp.topMargin = Ui.dp(this, 14);
+            blp.bottomMargin = Ui.dp(this, 14);
+            wrap.addView(bar, blp);
+        }
+
+        LinearLayout inner = Ui.column(this);
+        inner.setPadding(Ui.dp(this, unread ? 18 : 16), Ui.dp(this, 12),
+                Ui.dp(this, 16), Ui.dp(this, 13));
+        wrap.addView(inner, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout meta = Ui.row(this);
+        meta.setGravity(Gravity.CENTER_VERTICAL);
+        meta.addView(Ui.text(this, group.game, 11f, theme.primary, Typeface.BOLD));
+        for (String source : sourcesOf(group)) {
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp.leftMargin = Ui.dp(this, 6);
+            meta.addView(sourceBadge(source), slp);
+        }
+        TextView time = Ui.text(this, "  " + cardTime(group.publishedAt),
+                10.5f, theme.onSurfaceVariant, Typeface.NORMAL);
+        meta.addView(time);
+        View spacer = new View(this);
+        meta.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        if (unread) {
+            meta.addView(unreadDot());
+        }
+        inner.addView(meta);
+
+        TextView title = Ui.text(this, group.title, 15f, theme.onSurface, Typeface.BOLD);
+        title.setLineSpacing(Ui.dp(this, 2), 1f);
+        title.setMaxLines(3);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        setLp.topMargin = Ui.dp(this, 10);
-        content.addView(settings, setLp);
+        tlp.topMargin = Ui.dp(this, 7);
+        inner.addView(title, tlp);
 
-        settings.addView(toggleRow("新资讯通知", Prefs.get().newsNotify(), checked -> {
-            Prefs.get().setNewsNotify(checked);
-        }));
-        settings.addView(Ui.divider(this, theme));
-        settings.addView(toggleRow("详情页显示资讯", Prefs.get().detailNews(), checked -> {
-            Prefs.get().setDetailNews(checked);
-        }));
-        settings.addView(Ui.divider(this, theme));
+        wrap.setOnClickListener(v -> {            for (NewsItem item : group.items) Db.get(this).markNewsRead(item.id);
+            NewsItem primary = group.primary(Prefs.get().newsOpenBili());
+            if (primary != null) {
+                NewsLinker.open(this, primary.game, primary.title, primary.url);
+            }
+        });
+        return wrap;
+    }
+
+    /** 来源徽标：官网用 secondaryContainer，B 站用 tertiaryContainer，一眼分开。 */
+    private TextView sourceBadge(String source) {
+        boolean official = "官网".equals(source);
+        int bg = official ? theme.secondaryContainer : theme.tertiaryContainer;
+        int fg = official ? theme.onSecondaryContainer : theme.onTertiaryContainer;
+        TextView tv = Ui.text(this, source, 9.5f, fg, Typeface.BOLD);
+        tv.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
+        tv.setBackground(Ui.rounded(this, bg, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        return tv;
+    }
+
+    private TextView unreadDot() {
+        TextView dot = Ui.text(this, "未读", 9.5f, theme.onPrimary, Typeface.BOLD);
+        dot.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
+        dot.setBackground(Ui.rounded(this, theme.primary, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        return dot;
+    }
+
+    private List<String> sourcesOf(NewsDigest.Group group) {
+        List<String> out = new ArrayList<>();
+        for (NewsItem item : group.items) {
+            if (item.source != null && !item.source.isEmpty() && !out.contains(item.source)) {
+                out.add(item.source);
+            }
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------
+    // 空态 / 加载态
+    // ------------------------------------------------------------------
+
+    private void renderSkeleton() {
+        for (int i = 0; i < 3; i++) {
+            LinearLayout card = Ui.column(this);
+            card.setBackground(Ui.card(this, theme));
+            card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 16));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = Ui.dp(this, 10);
+            list.addView(card, lp);
+            card.addView(metaLine(0.3f, 10));
+            card.addView(fullLine(13));
+            card.addView(fullLine(13));
+        }
+        TextView hint = Ui.text(this, "正在收集官方公告与账号动态…", 11f,
+                theme.onSurfaceVariant, Typeface.NORMAL);
+        hint.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.topMargin = Ui.dp(this, 18);
+        list.addView(hint, hlp);
+    }
+
+    /** 占位条里「内容占 x% + 空白」的一行，用横向 weight 分配宽度。 */
+    private View metaLine(float fraction, float heightDp) {
+        LinearLayout row = Ui.row(this);
+        View bar = new View(this);
+        bar.setBackground(Ui.rounded(this, theme.surfaceContainerHighest, 6));
+        row.addView(bar, new LinearLayout.LayoutParams(0, Ui.dp(this, heightDp), fraction));
+        View spacer = new View(this);
+        row.addView(spacer, new LinearLayout.LayoutParams(0, Ui.dp(this, heightDp), 1f - fraction));
+        return row;
+    }
+
+    private View fullLine(float heightDp) {
+        View block = new View(this);
+        block.setBackground(Ui.rounded(this, theme.surfaceContainerHighest, 6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, heightDp));
+        lp.topMargin = Ui.dp(this, 8);
+        block.setLayoutParams(lp);
+        return block;
+    }
+
+    private void renderEmpty(boolean noItems, boolean onlyUnread) {
+        LinearLayout box = Ui.column(this);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(0, Ui.dp(this, 56), 0, Ui.dp(this, 24));
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(Icons.of("bell"));
+        icon.setColorFilter(com.dsh.gamedock.ui.theme.Theme.alpha(theme.onSurfaceVariant, 0.55f));
+        box.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+
+        String title = onlyUnread ? "没有未读资讯" : (noItems ? "还没有资讯" : "暂无资讯");
+        TextView main = Ui.text(this, title, 15f, theme.onSurface, Typeface.BOLD);
+        main.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.topMargin = Ui.dp(this, 14);
+        box.addView(main, mlp);
+
+        String sub = onlyUnread ? "切回「全部」看看历史资讯。"
+                : (noItems ? "联网后会自动收集官网公告与官方账号动态。" : "");
+        if (!sub.isEmpty()) {
+            TextView subText = Ui.text(this, sub, 12f, theme.onSurfaceVariant, Typeface.NORMAL);
+            subText.setGravity(Gravity.CENTER);
+            subText.setLineSpacing(Ui.dp(this, 3), 1f);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp.topMargin = Ui.dp(this, 6);
+            box.addView(subText, slp);
+        }
+
+        if (!onlyUnread) {
+            M3Button button = new M3Button(this, theme, "立即刷新",
+                    Icons.of("refresh"), M3Button.TONAL);
+            button.setOnClickListener(v -> refreshOnline());
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.topMargin = Ui.dp(this, 18);
+            blp.gravity = Gravity.CENTER_HORIZONTAL;
+            box.addView(button, blp);
+        }
+        list.addView(box);
+    }
+
+    // ------------------------------------------------------------------
+    // 设置面板 / 刷新
+    // ------------------------------------------------------------------
+
+    private void openSettings() {
+        Sheet sheet = new Sheet(this, theme, "资讯设置");
+        LinearLayout content = sheet.content();
+
+        content.addView(toggleRow("新资讯通知", Prefs.get().newsNotify(),
+                checked -> Prefs.get().setNewsNotify(checked)));
+        content.addView(Ui.divider(this, theme));
+        content.addView(toggleRow("详情页显示资讯", Prefs.get().detailNews(),
+                checked -> Prefs.get().setDetailNews(checked)));
+        content.addView(Ui.divider(this, theme));
 
         LinearLayout openRow = Ui.row(this);
         openRow.setGravity(Gravity.CENTER_VERTICAL);
         openRow.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
         openRow.addView(Ui.text(this, "默认打开", 13f, theme.onSurface, Typeface.NORMAL),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        com.dsh.gamedock.ui.widget.SegmentedControl openSeg =
-                new com.dsh.gamedock.ui.widget.SegmentedControl(this, theme,
-                        new String[]{"官网", "B站"}, Prefs.get().newsOpenBili() ? 1 : 0,
-                        index -> Prefs.get().setNewsOpenBili(index == 1));
+        SegmentedControl openSeg = new SegmentedControl(this, theme,
+                new String[]{"官网", "B站"}, Prefs.get().newsOpenBili() ? 1 : 0,
+                index -> Prefs.get().setNewsOpenBili(index == 1));
         LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
                 Ui.dp(this, 150), Ui.dp(this, 44));
         openRow.addView(openSeg, segLp);
-        settings.addView(openRow);
+        content.addView(openRow);
+        content.addView(Ui.divider(this, theme));
 
-        android.widget.HorizontalScrollView chipsScroll = new android.widget.HorizontalScrollView(this);
-        chipsScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout chips = Ui.row(this);
-        chips.setPadding(0, Ui.dp(this, 10), 0, 0);
-        chipsScroll.addView(chips, new android.widget.HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        content.addView(chipsScroll, chipsLp);
-
-        chips.addView(gameChip("全部", selectedGame.isEmpty(), () -> {
-            selectedGame = "";
+        LinearLayout readRow = Ui.row(this);
+        readRow.setGravity(Gravity.CENTER_VERTICAL);
+        readRow.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 10));
+        readRow.setClickable(true);
+        TextView readLabel = Ui.text(this, "全部标记为已读", 13f, theme.onSurface, Typeface.NORMAL);
+        readRow.addView(readLabel, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        readRow.addView(Ui.text(this, "全部已读", 12f, theme.primary, Typeface.BOLD));
+        Ui.setRipple(readRow, theme, M3E.SHAPE_S);
+        readRow.setOnClickListener(v -> {
+            Db.get(this).markAllNewsRead();
+            sheet.dismiss();
             render();
-        }));
-        for (String game : gameSet) {
-            chips.addView(gameChip(game, game.equals(selectedGame), () -> {
-                selectedGame = game;
-                render();
-            }));
-        }
+            snackbar("已全部标记为已读");
+        });
+        content.addView(readRow);
 
-        if (items.isEmpty()) {
-            TextView empty = Ui.text(this, filterGame.isEmpty()
-                            ? "还没有资讯\n联网后会自动收集官网公告与官方账号动态。"
-                            : "「" + selectedGame + "」还没有资讯\n换一个游戏或稍后再试。",
-                    12f, theme.onSurfaceVariant, Typeface.NORMAL);
-            empty.setGravity(Gravity.CENTER);
-            empty.setLineSpacing(Ui.dp(this, 3), 1f);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = Ui.dp(this, 40);
-            content.addView(empty, lp);
-            return;
-        }
-
-        for (NewsDigest.Group group : groups) {
-            LinearLayout card = Ui.column(this);
-            card.setBackground(Ui.card(this, theme));
-            card.setPadding(Ui.dp(this, 16), Ui.dp(this, 12),
-                    Ui.dp(this, 16), Ui.dp(this, 12));
-            card.setClickable(true);
-            card.setFocusable(true);
-            Ui.setRipple(card, theme, com.dsh.gamedock.ui.M3E.SHAPE_L);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = Ui.dp(this, 10);
-            content.addView(card, lp);
-
-            LinearLayout meta = Ui.row(this);
-            meta.setGravity(Gravity.CENTER_VERTICAL);
-            TextView game = Ui.text(this, group.game, 11f, theme.primary, Typeface.BOLD);
-            meta.addView(game);
-            TextView source = Ui.text(this, " · " + group.sources + " · "
-                            + NewsFetcher.timeText(group.publishedAt),
-                    10.5f, theme.onSurfaceVariant, Typeface.NORMAL);
-            meta.addView(source);
-            View spacer = new View(this);
-            meta.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-            if (groupUnread(group)) {
-                TextView dot = Ui.text(this, "未读", 10f, theme.onPrimary,
-                        Typeface.BOLD);
-                dot.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
-                dot.setBackground(Ui.rounded(this, theme.primary, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
-                meta.addView(dot);
-            }
-            card.addView(meta);
-
-            TextView title = Ui.text(this, group.title, 14.5f, theme.onSurface, Typeface.BOLD);
-            title.setLineSpacing(Ui.dp(this, 2), 1f);
-            title.setMaxLines(3);
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tlp.topMargin = Ui.dp(this, 6);
-            card.addView(title, tlp);
-
-            card.setOnClickListener(v -> {
-                for (NewsItem item : group.items) Db.get(this).markNewsRead(item.id);
-                NewsItem primary = group.primary(Prefs.get().newsOpenBili());
-                if (primary != null) {
-                    NewsLinker.open(this, primary.game, primary.title, primary.url);
-                }
-            });
-        }
+        sheet.show();
     }
 
-    private View gameChip(String label, boolean selected, Runnable onClick) {
-        TextView chip = Ui.text(this, label, 11f,
+    private View toggleRow(String label, boolean checked, M3Switch.OnCheckedChange onChange) {
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        row.addView(Ui.text(this, label, 13f, theme.onSurface, Typeface.NORMAL),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        M3Switch sw = new M3Switch(this, theme, checked);
+        sw.setOnCheckedChange(onChange);
+        row.addView(sw, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 26)));
+        return row;
+    }
+
+    private void refreshOnline() {
+        if (refreshing) return;
+        refreshing = true;
+        spinRefresh();
+        snackbar("正在刷新资讯…");
+        new Thread(() -> {
+            int added = NewsFetcher.fetchAll(getApplicationContext(), false);
+            runOnUiThread(() -> {
+                refreshing = false;
+                loadedOnce = true;
+                render();
+                snackbar(added > 0 ? "新增 " + added + " 条资讯" : "已是最新");
+            });
+        }, "news-refresh").start();
+    }
+
+    /** 刷新图标转一圈；仍在刷新就再转一圈，结束后自然停在 0°。 */
+    private void spinRefresh() {
+        if (refreshIcon == null) return;
+        refreshIcon.animate().cancel();
+        refreshIcon.setRotation(0f);
+        refreshIcon.animate()
+                .rotation(360f)
+                .setDuration(Motion.duration(650))
+                .setInterpolator(Motion.STANDARD)
+                .withEndAction(() -> {
+                    if (refreshIcon == null) return;
+                    refreshIcon.setRotation(0f);
+                    if (refreshing) spinRefresh();
+                })
+                .start();
+    }
+
+    // ------------------------------------------------------------------
+    // 工具
+    // ------------------------------------------------------------------
+
+    private View chip(String label, boolean selected, Runnable onClick) {
+        TextView chip = Ui.text(this, label, 11.5f,
                 selected ? theme.onPrimary : theme.onSurfaceVariant, Typeface.BOLD);
         chip.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
-        chip.setBackground(Ui.rounded(this, selected ? theme.primary : theme.secondaryContainer,
+        chip.setBackground(Ui.rounded(this, selected ? theme.primary : theme.surfaceContainerHigh,
                 com.dsh.gamedock.ui.M3E.SHAPE_FULL));
         chip.setClickable(true);
         chip.setOnClickListener(v -> onClick.run());
@@ -298,20 +580,6 @@ public final class NewsActivity extends Activity {
         return chip;
     }
 
-    private View toggleRow(String label, boolean checked,
-                           com.dsh.gamedock.ui.widget.M3Switch.OnCheckedChange onChange) {
-        LinearLayout row = Ui.row(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-        row.addView(Ui.text(this, label, 13f, theme.onSurface, Typeface.NORMAL),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        com.dsh.gamedock.ui.widget.M3Switch sw =
-                new com.dsh.gamedock.ui.widget.M3Switch(this, theme, checked);
-        sw.setOnCheckedChange(onChange);
-        row.addView(sw, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 26)));
-        return row;
-    }
-
     private boolean groupUnread(NewsDigest.Group group) {
         for (NewsItem item : group.items) {
             if (!item.read) return true;
@@ -319,22 +587,31 @@ public final class NewsActivity extends Activity {
         return false;
     }
 
-    private int groupUnreadCount(List<NewsDigest.Group> groups) {
-        int count = 0;
-        for (NewsDigest.Group group : groups) {
-            if (groupUnread(group)) count++;
-        }
-        return count;
+    private String dayLabel(long ts) {
+        Calendar now = Calendar.getInstance();
+        Calendar t = Calendar.getInstance();
+        t.setTimeInMillis(ts);
+        if (sameDay(now, t)) return "今天";
+        Calendar yesterday = Calendar.getInstance();
+        yesterday.add(Calendar.DAY_OF_YEAR, -1);
+        if (sameDay(yesterday, t)) return "昨天";
+        return new SimpleDateFormat("M 月 d 日", Locale.CHINA).format(new Date(ts));
     }
 
-    private void refreshOnline() {
-        new Thread(() -> {
-            int added = NewsFetcher.fetchAll(getApplicationContext(), false);
-            runOnUiThread(() -> {
-                render();
-                if (added > 0) snackbar("新增 " + added + " 条资讯");
-            });
-        }, "news-refresh").start();
+    private String cardTime(long ts) {
+        if (ts <= 0) return "";
+        Calendar now = Calendar.getInstance();
+        Calendar t = Calendar.getInstance();
+        t.setTimeInMillis(ts);
+        if (sameDay(now, t)) {
+            return new SimpleDateFormat("HH:mm", Locale.CHINA).format(new Date(ts));
+        }
+        return new SimpleDateFormat("MM-dd", Locale.CHINA).format(new Date(ts));
+    }
+
+    private static boolean sameDay(Calendar a, Calendar b) {
+        return a.get(Calendar.YEAR) == b.get(Calendar.YEAR)
+                && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR);
     }
 
     private void snackbar(String message) {
