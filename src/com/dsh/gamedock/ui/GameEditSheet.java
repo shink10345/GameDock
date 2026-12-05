@@ -72,29 +72,6 @@ public final class GameEditSheet {
         content.addView(toggleRow(activity, theme, "置顶", "始终排在游戏库最前", pinned),
                 top(activity, 8));
 
-        M3Button save = new M3Button(activity, theme, "保存", Icons.of("check"), M3Button.FILLED);
-        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 52));
-        saveLp.topMargin = Ui.dp(activity, 20);
-        content.addView(save, saveLp);
-
-        save.setOnClickListener(v -> {
-            String newTitle = title.getText().toString().trim();
-            if (newTitle.isEmpty()) newTitle = game.title;
-            String newChannel = channel.getText().toString().trim();
-            if (newChannel.isEmpty()) newChannel = game.channelName;
-            String cleanTags = normalizeTags(tags.getText().toString());
-            String cleanNote = note.getText().toString().trim();
-
-            boolean titleOverride = game.titleOverride || !newTitle.equals(game.title);
-            boolean channelOverride = game.channelOverride || !newChannel.equals(game.channelName);
-            LibraryRepository.get(activity).updateMeta(game.pkg, newTitle, cleanTags, cleanNote,
-                    newChannel, favorite.isChecked(), pinned.isChecked(),
-                    titleOverride, channelOverride);
-            sheet.dismiss();
-            if (onSaved != null) onSaved.onSaved();
-        });
-
         // 封面也属于"编辑游戏信息"：手动指定或恢复自动。
         com.dsh.gamedock.ui.widget.ListRow coverRow =
                 new com.dsh.gamedock.ui.widget.ListRow(activity, theme)
@@ -119,6 +96,29 @@ public final class GameEditSheet {
             content.addView(clearRow, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
+        M3Button save = new M3Button(activity, theme, "保存", Icons.of("check"), M3Button.FILLED);
+        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 52));
+        saveLp.topMargin = Ui.dp(activity, 20);
+        content.addView(save, saveLp);
+
+        save.setOnClickListener(v -> {
+            String newTitle = title.getText().toString().trim();
+            if (newTitle.isEmpty()) newTitle = game.title;
+            String newChannel = channel.getText().toString().trim();
+            if (newChannel.isEmpty()) newChannel = game.channelName;
+            String cleanTags = normalizeTags(tags.getText().toString());
+            String cleanNote = note.getText().toString().trim();
+
+            boolean titleOverride = game.titleOverride || !newTitle.equals(game.title);
+            boolean channelOverride = game.channelOverride || !newChannel.equals(game.channelName);
+            LibraryRepository.get(activity).updateMeta(game.pkg, newTitle, cleanTags, cleanNote,
+                    newChannel, favorite.isChecked(), pinned.isChecked(),
+                    titleOverride, channelOverride);
+            sheet.dismiss();
+            if (onSaved != null) onSaved.onSaved();
+        });
+
         sheet.show();
     }
 

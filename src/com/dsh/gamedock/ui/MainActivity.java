@@ -759,7 +759,12 @@ public final class MainActivity extends Activity implements Host {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType("image/*");
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        startActivityForResult(intent, REQ_PICK_COVER);
+        try {
+            startActivityForResult(intent, REQ_PICK_COVER);
+        } catch (Throwable t) {
+            coverPkgPending = null;
+            snack("无法打开相册：" + t.getMessage());
+        }
     }
 
     @Override
