@@ -798,7 +798,7 @@ public final class LibraryPage extends FrameLayout {
     }
 
     private GridLayout.LayoutParams cardParams() {
-        int margin = Ui.dp(getContext(), 5);
+        int margin = Ui.dp(getContext(), 8);
         int width = getResources().getDisplayMetrics().widthPixels
                 - Ui.dp(getContext(), 32) - margin * 2 * columns();
         width /= columns();

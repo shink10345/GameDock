@@ -222,7 +222,8 @@ public final class GameCard extends FrameLayout {
     private FrameLayout iconBox(Context context) {
         FrameLayout box = new FrameLayout(context);
         box.setBackground(Ui.rounded(context, theme.surfaceContainerLowest,
-                style == STYLE_COMPACT ? 12 : (style == STYLE_WIDE ? 18 : 14)));
+                style == STYLE_COMPACT ? com.dsh.gamedock.ui.M3E.SHAPE_S
+                        : com.dsh.gamedock.ui.M3E.SHAPE_M));
         box.setClipToOutline(true);
 
         iconView = new ImageView(context);
@@ -325,7 +326,9 @@ public final class GameCard extends FrameLayout {
         if (bgApplied && color == boundBgColor) return;
         bgApplied = true;
         boundBgColor = color;
-        setBackground(Ui.rounded(getContext(), color, com.dsh.gamedock.ui.M3E.SHAPE_M));
+        int radius = style == STYLE_COMPACT
+                ? com.dsh.gamedock.ui.M3E.SHAPE_M : com.dsh.gamedock.ui.M3E.SHAPE_L;
+        setBackground(Ui.rounded(getContext(), color, radius));
     }
 
     public Game game() {
