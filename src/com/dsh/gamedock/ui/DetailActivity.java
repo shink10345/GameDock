@@ -329,20 +329,6 @@ public final class DetailActivity extends Activity {
             head.addView(Ui.text(this, unreadCount + " 条未读", 11f,
                     theme.primary, Typeface.BOLD));
         }
-        View close = Ui.iconButton(this, theme, Icons.of("close"), 18,
-                theme.onSurfaceVariant, v -> {
-                    com.dsh.gamedock.data.Prefs.get().setDetailNews(false);
-                    card.animate().alpha(0f).scaleX(0.98f).scaleY(0.98f)
-                            .translationY(-Ui.dp(this, 6))
-                            .setDuration(Motion.duration(180))
-                            .withEndAction(() -> parent.removeView(card))
-                            .start();
-                });
-        close.setContentDescription("关闭资讯");
-        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
-                Ui.dp(this, 36), Ui.dp(this, 36));
-        closeLp.leftMargin = Ui.dp(this, 6);
-        head.addView(close, closeLp);
         card.addView(head);
 
         int shown = Math.min(3, groups.size());
