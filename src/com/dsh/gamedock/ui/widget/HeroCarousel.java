@@ -253,15 +253,9 @@ public final class HeroCarousel extends FrameLayout {
         card.addView(column, new LayoutParams(LayoutParams.MATCH_PARENT,
                 LayoutParams.MATCH_PARENT));
 
-        // 顶部：悬浮标签（像 Play 的「现已上架」）+ 右上角游戏图标。
+        // 顶部：不再放「继续游玩」胶囊，只留右上角图标（渐变色模式下的标识）。
         LinearLayout head = Ui.row(context);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView badge = Ui.text(context, "继续游玩", 10.5f, onBadge, Typeface.BOLD);
-        badge.setPadding(Ui.dp(context, 10), Ui.dp(context, 4),
-                Ui.dp(context, 10), Ui.dp(context, 4));
-        badge.setBackground(Ui.rounded(context, 0xF0FFFFFF,
-                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
-        head.addView(badge);
         View headSpacer = new View(context);
         head.addView(headSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
         Holder holder = new Holder();
@@ -289,6 +283,18 @@ public final class HeroCarousel extends FrameLayout {
         }
         column.addView(head);
 
+        // 底部渐变压暗：封面图里可能自带文字（游戏 logo、活动标题），
+        // 在文字区加一层从透明到黑的渐变，白色标题才不会和底色文字糊在一起。
+        View fade = new View(context);
+        android.graphics.drawable.GradientDrawable fadeDrawable =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{0x00000000, 0x99000000});
+        fade.setBackground(fadeDrawable);
+        FrameLayout.LayoutParams fadeLp = new FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, Ui.dp(context, 130), Gravity.BOTTOM);
+        card.addView(fade, fadeLp);
+
         View filler = new View(context);
         column.addView(filler, new LinearLayout.LayoutParams(1, 0, 1f));
 
@@ -297,14 +303,18 @@ public final class HeroCarousel extends FrameLayout {
         title.setMaxLines(2);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setLineSpacing(Ui.dp(context, 1), 1f);
+        // 文字阴影是"模糊"的柔边，配合底部渐变让标题从截图背景里立起来。
+        title.setShadowLayer(Ui.dp(context, 8), 0, Ui.dp(context, 2), 0xCC000000);
         column.addView(title);
 
         String channel = game.channelName.isEmpty() ? "未知渠道" : game.channelName;
         LinearLayout stats = Ui.row(context);
         stats.setGravity(Gravity.CENTER_VERTICAL);
-        stats.addView(Ui.text(context, channel + " · 近 7 天 " + TimeText.steam(stat.totalMs)
-                        + " · " + lastPlayedText(stat), 12f, muted, Typeface.NORMAL),
-                new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+        TextView subText = Ui.text(context, channel + " · 近 7 天 "
+                        + TimeText.steam(stat.totalMs) + " · " + lastPlayedText(stat),
+                12f, muted, Typeface.NORMAL);
+        subText.setShadowLayer(Ui.dp(context, 6), 0, Ui.dp(context, 1), 0xCC000000);
+        stats.addView(subText, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         statsLp.topMargin = Ui.dp(context, 4);
