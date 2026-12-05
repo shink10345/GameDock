@@ -282,9 +282,25 @@ public final class HeroCarousel extends FrameLayout {
         cta.setClickable(true);
         cta.setFocusable(true);
         cta.setContentDescription("启动 " + game.title);
-        Ui.pressScale(cta);
-        // 点击动效：白色胶囊上再叠一层按压缩放 + 圆角涟漪。
-        Ui.setRipple(cta, theme, com.dsh.gamedock.ui.M3E.SHAPE_FULL);
+        // 点击动效（只有动画、不叠涟漪）：按下缩到 0.94，抬起弹性回弹。
+        cta.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    v.animate().cancel();
+                    v.animate().scaleX(0.94f).scaleY(0.94f)
+                            .setDuration(Motion.duration(90))
+                            .setInterpolator(Motion.STANDARD).start();
+                    break;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    v.animate().cancel();
+                    v.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(Motion.duration(220))
+                            .setInterpolator(Motion.ELASTIC).start();
+                    break;
+            }
+            return false;
+        });
         cta.setOnClickListener(v -> {
             if (onLaunch != null) onLaunch.run(game);
         });
