@@ -52,6 +52,9 @@ public final class NewsActivity extends Activity {
     private Theme theme;
     private LinearLayout list;
     private com.dsh.gamedock.ui.widget.FlowLayout chipsRow;
+    private FrameLayout drawerOverlay;
+    private LinearLayout drawerPanel;
+    private LinearLayout drawerList;
     private TextView subtitle;
     private ImageView refreshIcon;
     private FrameLayout refreshBox;
@@ -229,6 +232,95 @@ public final class NewsActivity extends Activity {
             list.setPadding(Ui.dp(this, 20), Ui.dp(this, 2), Ui.dp(this, 20),
                     bottom + Ui.dp(this, 32));
         });
+        buildDrawer(window);
+    }
+
+    /** 左侧筛选抽屉：游戏都放这里，游戏再多也不占顶部空间。 */
+    private void buildDrawer(FrameLayout window) {
+        drawerOverlay = new FrameLayout(this);
+        drawerOverlay.setBackgroundColor(0x99000000);
+        drawerOverlay.setVisibility(View.GONE);
+        drawerOverlay.setOnClickListener(v -> closeDrawer());
+        window.addView(drawerOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        drawerPanel = Ui.column(this);
+        drawerPanel.setBackgroundColor(theme.surfaceContainerHigh);
+        drawerPanel.setClickable(true);
+        FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
+                Ui.dp(this, 280), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START);
+        drawerOverlay.addView(drawerPanel, panelLp);
+
+        FrameLayout head = new FrameLayout(this);
+        drawerPanel.addView(head, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56)));
+        TextView headTitle = Ui.text(this, "筛选", 17f, theme.onSurface, Typeface.BOLD);
+        FrameLayout.LayoutParams headLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.START | Gravity.CENTER_VERTICAL);
+        headLp.leftMargin = Ui.dp(this, 20);
+        head.addView(headTitle, headLp);
+        View close = Ui.iconButton(this, theme, Icons.of("close"), 20, theme.onSurfaceVariant,
+                v -> closeDrawer());
+        FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams(
+                Ui.dp(this, 44), Ui.dp(this, 44), Gravity.END | Gravity.CENTER_VERTICAL);
+        closeLp.rightMargin = Ui.dp(this, 8);
+        head.addView(close, closeLp);
+
+        ScrollView drawerScroll = new ScrollView(this);
+        drawerScroll.setClipToPadding(false);
+        drawerPanel.addView(drawerScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        drawerList = Ui.column(this);
+        drawerList.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8),
+                Ui.dp(this, 24));
+        drawerScroll.addView(drawerList, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void openDrawer() {
+        fillDrawer();
+        drawerOverlay.setVisibility(View.VISIBLE);
+        drawerOverlay.setAlpha(0f);
+        drawerPanel.setTranslationX(-Ui.dp(this, 280));
+        drawerOverlay.animate().alpha(1f).setDuration(Motion.duration(160)).start();
+        drawerPanel.animate().translationX(0f).setDuration(Motion.duration(220)).start();
+    }
+
+    private void closeDrawer() {
+        drawerOverlay.animate().alpha(0f).setDuration(Motion.duration(160))
+                .withEndAction(() -> drawerOverlay.setVisibility(View.GONE)).start();
+        drawerPanel.animate().translationX(-Ui.dp(this, 280))
+                .setDuration(Motion.duration(180)).start();
+    }
+
+    private void fillDrawer() {
+        drawerList.removeAllViews();
+        addDrawerRow("全部游戏", -1, selectedGame.isEmpty() && !unreadOnly);
+        if (lastUnreadTotal > 0 || unreadOnly) {
+            addDrawerRow("未读", lastUnreadTotal, unreadOnly);
+        }
+        for (String game : lastGameSet) {
+            addDrawerRow(game, -1, game.equals(selectedGame));
+        }
+    }
+
+    private void addDrawerRow(String label, int count, boolean current) {
+        com.dsh.gamedock.ui.widget.ListRow row =
+                new com.dsh.gamedock.ui.widget.ListRow(this, theme)
+                        .title(label)
+                        .subtitle(count >= 0 ? count + " 条" : "")
+                        .clickable(() -> {
+                            selectedGame = "全部游戏".equals(label) ? "" : label;
+                            unreadOnly = "未读".equals(label);
+                            animateFilter = true;
+                            applyFilter();
+                            updateChips();
+                            closeDrawer();
+                        });
+        if (current) row.status("当前", theme.primary);
+        drawerList.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     // ------------------------------------------------------------------
@@ -464,7 +556,8 @@ public final class NewsActivity extends Activity {
         List<String> keys = new ArrayList<>();
         keys.add("ALL");
         if (unreadTotal > 0) keys.add("UNREAD");
-        keys.addAll(gameSet);
+        // 游戏列表收进左侧抽屉，按钮只留一个「筛选」/当前游戏名。
+        keys.add("PICK");
         lastUnreadTotal = unreadTotal;
         if (!keys.equals(chipKeys)) {
             chipKeys.clear();
@@ -493,8 +586,8 @@ public final class NewsActivity extends Activity {
                 label = "未读 " + lastUnreadTotal;
                 selected = unreadOnly;
             } else {
-                label = key;
-                selected = key.equals(selectedGame);
+                label = selectedGame.isEmpty() ? "筛选" : selectedGame;
+                selected = !selectedGame.isEmpty();
             }
             TextView chip = chipViews.get(i);
             chip.setText(label);
@@ -524,7 +617,8 @@ public final class NewsActivity extends Activity {
             } else if ("UNREAD".equals(key)) {
                 unreadOnly = !unreadOnly;
             } else {
-                selectedGame = key;
+                openDrawer();
+                return;
             }
             // 只在已有卡片上切可见性：不重建列表，也就不会闪；
             // 新出现的卡片做一次轻淡入。
