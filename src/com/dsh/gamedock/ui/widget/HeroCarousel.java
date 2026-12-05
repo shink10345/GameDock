@@ -38,7 +38,9 @@ public final class HeroCarousel extends FrameLayout {
         void run(Game game);
     }
 
-    private static final int CARD_HEIGHT_DP = 200;
+    private static final int CARD_HEIGHT_DP = 220;
+    /** 封面图高度：文字放在图片下方的纯色区，两者不叠加。 */
+    private static final int COVER_HEIGHT_DP = 122;
     private static final int DOTS_HEIGHT_DP = 20;
     private static final int GAP_DP = 10;
     private static final int PEEK_DP = 30;
@@ -181,8 +183,7 @@ public final class HeroCarousel extends FrameLayout {
         int[] iconColors = IconColors.of(context, game.pkg, game.versionCode, theme);
         int tonal = com.dsh.gamedock.ui.theme.Tint.of(iconColors[0], theme);
 
-        // Google Play 式头版：上亮下暗的深色渐变封面色，白色文字浮在上面。
-        // 背景四档只决定渐变来源色，保证头版始终是一张"深色封面"。
+        // 背景只露在文字区（图片不透明地盖住上半部），四档只影响文字区的底色倾向。
         int base;
         if (style == 1) {
             base = theme.primary;
@@ -191,8 +192,8 @@ public final class HeroCarousel extends FrameLayout {
         } else {
             base = tonal;
         }
-        int top = Theme.blend(base, 0xFF000000, 0.28f);
-        int bottom = Theme.blend(base, 0xFF000000, 0.82f);
+        int top = Theme.blend(base, 0xFF000000, 0.55f);
+        int bottom = Theme.blend(base, 0xFF000000, 0.85f);
         android.graphics.drawable.GradientDrawable bg =
                 new android.graphics.drawable.GradientDrawable(
                         android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
@@ -210,40 +211,6 @@ public final class HeroCarousel extends FrameLayout {
         card.setFocusable(true);
         card.setContentDescription("继续游玩：" + game.title + "，近 7 天 "
                 + TimeText.steam(stat.totalMs) + "，点按查看详情");
-
-        // 封面优先级：官方资讯配图（B站宣传图 / 公告长图）> 游戏图标 > 渐变色。
-        // 配图来自该游戏最近一条带图的资讯，离线时用游戏图标顶上，下载完成再淡入替换。
-        String imageUrl = com.dsh.gamedock.data.Db.get(context)
-                .latestNewsImageForPkg(game.pkg);
-        Bitmap photo = imageUrl.isEmpty() ? null
-                : com.dsh.gamedock.util.ImageCache.cached(context, imageUrl);
-        android.util.Log.d("GameDock", "hero " + game.pkg + " url="
-                + (imageUrl.isEmpty() ? "none" : imageUrl) + " cached=" + (photo != null));
-        Bitmap cover = photo != null ? photo
-                : AppIcons.load(context, game.pkg, Ui.dp(context, 240));
-        ImageView coverView = new ImageView(context);
-        coverView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        if (cover != null) coverView.setImageBitmap(cover);
-        card.addView(coverView, new FrameLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        // 只压文字区：底部 110dp 从透明渐变到 55% 黑，封面大部分保持原色；
-        // 比整卡压暗轻，比硬描边自然。
-        View fade = new View(context);
-        android.graphics.drawable.GradientDrawable fadeDrawable =
-                new android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{0x00000000, 0x8C000000});
-        fade.setBackground(fadeDrawable);
-        card.addView(fade, new FrameLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, Ui.dp(context, 110), Gravity.BOTTOM));
-        if (photo == null && !imageUrl.isEmpty()) {
-            com.dsh.gamedock.util.ImageCache.load(context, imageUrl, Ui.dp(context, 480), bmp -> {
-                if (bmp == null || coverView.getParent() == null) return;
-                coverView.setAlpha(0f);
-                coverView.setImageBitmap(bmp);
-                coverView.animate().alpha(1f).setDuration(Motion.duration(240)).start();
-            });
-        }
         Ui.pressScale(card);
         card.setOnClickListener(v -> {
             if (onClick != null) onClick.run(game);
@@ -253,67 +220,50 @@ public final class HeroCarousel extends FrameLayout {
             return true;
         });
 
-        LinearLayout column = Ui.column(context);
-        int pad = Ui.dp(context, 16);
-        column.setPadding(pad, pad, pad, pad);
-        card.addView(column, new LayoutParams(LayoutParams.MATCH_PARENT,
-                LayoutParams.MATCH_PARENT));
+        // 封面与文字上下分块：图片占上方、文字在下方纯色区，两者不再叠加。
+        String imageUrl = com.dsh.gamedock.data.Db.get(context)
+                .latestNewsImageForPkg(game.pkg);
+        Bitmap photo = imageUrl.isEmpty() ? null
+                : com.dsh.gamedock.util.ImageCache.cached(context, imageUrl);
+        Bitmap cover = photo != null ? photo
+                : AppIcons.load(context, game.pkg, Ui.dp(context, 240));
+        ImageView coverView = new ImageView(context);
+        coverView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        if (cover != null) coverView.setImageBitmap(cover);
+        card.addView(coverView, new FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, Ui.dp(context, COVER_HEIGHT_DP), Gravity.TOP));
+        if (photo == null && !imageUrl.isEmpty()) {
+            com.dsh.gamedock.util.ImageCache.load(context, imageUrl, Ui.dp(context, 480), bmp -> {
+                if (bmp == null || coverView.getParent() == null) return;
+                coverView.setAlpha(0f);
+                coverView.setImageBitmap(bmp);
+                coverView.animate().alpha(1f).setDuration(Motion.duration(240)).start();
+            });
+        }
 
-        // 顶部：不再放「继续游玩」胶囊，只留右上角图标（渐变色模式下的标识）。
-        LinearLayout head = Ui.row(context);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        View headSpacer = new View(context);
-        head.addView(headSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        LinearLayout column = Ui.column(context);
+        column.setPadding(Ui.dp(context, 16), Ui.dp(context, 9),
+                Ui.dp(context, 16), Ui.dp(context, 9));
+        card.addView(column, new FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         Holder holder = new Holder();
         holder.card = card;
-        // 有封面图时不再放右上角小图标：图标已经是整张卡片的底了。
-        if (cover == null) {
-            int iconSize = Ui.dp(context, 42);
-            FrameLayout iconBox = new FrameLayout(context);
-            iconBox.setBackground(Ui.rounded(context, 0x33FFFFFF, 12));
-            iconBox.setClipToOutline(true);
-            head.addView(iconBox, new LinearLayout.LayoutParams(iconSize, iconSize));
-            holder.iconBox = iconBox;
-            Bitmap bitmap = AppIcons.load(context, game.pkg, iconSize);
-            if (bitmap != null) {
-                ImageView icon = new ImageView(context);
-                icon.setImageBitmap(bitmap);
-                icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                iconBox.addView(icon, new FrameLayout.LayoutParams(iconSize, iconSize));
-            } else {
-                TextView letter = Ui.text(context, game.title.isEmpty() ? "?"
-                                : game.title.substring(0, 1), 18f, onColor, Typeface.BOLD);
-                letter.setGravity(Gravity.CENTER);
-                iconBox.addView(letter, new FrameLayout.LayoutParams(iconSize, iconSize));
-            }
-        }
-        column.addView(head);
 
-        View filler = new View(context);
-        column.addView(filler, new LinearLayout.LayoutParams(1, 0, 1f));
-
-        // 底部：白色大标题 + 一行摘要，Play 卡的信息层级。
-        TextView title = Ui.text(context, game.title, 20f, onColor, Typeface.BOLD);
-        title.setMaxLines(2);
+        TextView title = Ui.text(context, game.title, 18f, onColor, Typeface.BOLD);
+        title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        title.setLineSpacing(Ui.dp(context, 1), 1f);
-        // 柔和阴影：比硬描边自然，又能在图内文字上分辨出来。
-        title.setShadowLayer(Ui.dp(context, 6), 0, Ui.dp(context, 1), 0x99000000);
         column.addView(title);
 
         String channel = game.channelName.isEmpty() ? "未知渠道" : game.channelName;
-        LinearLayout stats = Ui.row(context);
-        stats.setGravity(Gravity.CENTER_VERTICAL);
         TextView subText = Ui.text(context, channel + " · 近 7 天 "
                         + TimeText.steam(stat.totalMs) + " · " + lastPlayedText(stat),
-                12f, muted, Typeface.NORMAL);
-        subText.setShadowLayer(Ui.dp(context, 4), 0, Ui.dp(context, 1), 0x99000000);
-        stats.addView(subText, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(
+                11f, muted, Typeface.NORMAL);
+        subText.setSingleLine(true);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        statsLp.topMargin = Ui.dp(context, 4);
-        column.addView(stats, statsLp);
-        holder.stats = stats;
+        slp.topMargin = Ui.dp(context, 3);
+        column.addView(subText, slp);
+        holder.stats = subText;
 
         LinearLayout cta = Ui.row(context);
         cta.setGravity(Gravity.CENTER_VERTICAL);
@@ -327,15 +277,15 @@ public final class HeroCarousel extends FrameLayout {
         cta.setOnClickListener(v -> {
             if (onLaunch != null) onLaunch.run(game);
         });
-        cta.addView(Ui.icon(context, Icons.of("play"), 15, onBadge));
+        cta.addView(Ui.icon(context, Icons.of("play"), 14, onBadge));
         TextView ctaLabel = Ui.text(context, "继续游玩", 12f, onBadge, Typeface.BOLD);
         LinearLayout.LayoutParams ctlp = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         ctlp.leftMargin = Ui.dp(context, 5);
         cta.addView(ctaLabel, ctlp);
         LinearLayout.LayoutParams ctaLp = new LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, Ui.dp(context, 34));
-        ctaLp.topMargin = Ui.dp(context, 8);
+                LayoutParams.WRAP_CONTENT, Ui.dp(context, 32));
+        ctaLp.topMargin = Ui.dp(context, 6);
         column.addView(cta, ctaLp);
         holder.cta = cta;
         holders.add(holder);
