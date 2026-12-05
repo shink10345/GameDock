@@ -73,10 +73,14 @@ public final class CoverImageView extends View {
         return count > 0 && (sum / (double) count) / 255.0 > 0.62;
     }
 
-    /** 换封面：清晰图 + 预计算的模糊图。 */
+    /** 换封面：清晰图 + 预计算的模糊图；旧的模糊位图立即回收，避免反复重建堆积。 */
     public void setCover(Bitmap bitmap) {
+        Bitmap oldBlurred = blurred;
         sharp = bitmap;
         blurred = bitmap == null ? null : blur(bitmap);
+        if (oldBlurred != null && oldBlurred != blurred && !oldBlurred.isRecycled()) {
+            oldBlurred.recycle();
+        }
         invalidate();
     }
 

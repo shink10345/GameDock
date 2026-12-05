@@ -72,6 +72,7 @@ public final class HeroCarousel extends FrameLayout {
         View cta;
         CoverImageView cover;
         String pkg;
+        String loadedUrl;
     }
 
     public HeroCarousel(Context context, Theme theme, int style,
@@ -123,16 +124,20 @@ public final class HeroCarousel extends FrameLayout {
             if (holder.cover == null || holder.pkg == null) continue;
             String url = db.heroImageForPkg(holder.pkg);
             if (url.isEmpty()) continue;
+            // 同一张图已经在显示：不用重建模糊位图。
+            if (url.equals(holder.loadedUrl)) continue;
             Bitmap cached = com.dsh.gamedock.util.ImageCache.cached(context, url);
             if (cached != null) {
                 holder.cover.setAlpha(1f);
                 holder.cover.setCover(cached);
+                holder.loadedUrl = url;
             } else {
                 com.dsh.gamedock.util.ImageCache.load(context, url, Ui.dp(context, 720),
                         bmp -> {
                             if (bmp == null || holder.cover.getParent() == null) return;
                             holder.cover.setAlpha(0f);
                             holder.cover.setCover(bmp);
+                            holder.loadedUrl = url;
                             holder.cover.animate().alpha(1f)
                                     .setDuration(Motion.duration(200)).start();
                         });
@@ -277,6 +282,7 @@ public final class HeroCarousel extends FrameLayout {
                 brightBox[0] = CoverImageView.isBright(cover);
             }
             holder.cover = coverView;
+            holder.loadedUrl = imageUrl;
             card.addView(coverView, new FrameLayout.LayoutParams(
                     LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
