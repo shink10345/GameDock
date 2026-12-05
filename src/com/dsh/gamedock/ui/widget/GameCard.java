@@ -392,8 +392,14 @@ public final class GameCard extends FrameLayout {
     private void applyCoverBitmap(Bitmap cover) {
         if (coverView == null) {
             coverView = new CoverImageView(getContext());
-            addView(coverView, 0, new LayoutParams(LayoutParams.MATCH_PARENT,
-                    LayoutParams.MATCH_PARENT));
+            // 负边距抵消卡片自身的 padding，封面才会真正铺满整张卡。
+            LayoutParams lp = new LayoutParams(LayoutParams.MATCH_PARENT,
+                    LayoutParams.MATCH_PARENT);
+            lp.leftMargin = -getPaddingLeft();
+            lp.topMargin = -getPaddingTop();
+            lp.rightMargin = -getPaddingRight();
+            lp.bottomMargin = -getPaddingBottom();
+            addView(coverView, 0, lp);
         }
         coverView.setCover(cover);
         // 小卡文字分布在中部/底部，按整卡亮度判断反色。
