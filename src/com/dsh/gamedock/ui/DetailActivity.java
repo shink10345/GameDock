@@ -51,6 +51,7 @@ public final class DetailActivity extends Activity {
     private int bottomInset;
     private GameDetail detail;
     private java.util.List<Game> siblings = new java.util.ArrayList<>();
+    private boolean switching;
     /** 打开详情前由游戏库抓的磨砂底快照（一次性，用完即清）。 */
     private static android.graphics.Bitmap pendingBackdrop;
 
@@ -305,6 +306,9 @@ public final class DetailActivity extends Activity {
                     content.removeAllViews();
                     content.addView(Ui.text(this, "找不到这个游戏", 16f, theme.onSurfaceVariant,
                             Typeface.NORMAL));
+                    switching = false;
+                    content.setAlpha(1f);
+                    content.setTranslationY(0f);
                     return;
                 }
                 siblings = com.dsh.gamedock.core.GameSiblings.of(
@@ -342,13 +346,26 @@ public final class DetailActivity extends Activity {
             chip.setSelected(true);
         } else {
             chip.setClickable(true);
-            chip.setOnClickListener(v -> {
-                finish();
-                open(DetailActivity.this, g.pkg);
-            });
+            chip.setOnClickListener(v -> switchServer(g));
             Ui.pressScale(chip);
         }
         return chip;
+    }
+
+    /**
+     * 就地切换服务器：不重建 Activity，内容先淡出、加载完再淡入，
+     * 图标位置不变，看起来是同一页换了数据，而不是两页硬切。
+     */
+    private void switchServer(Game target) {
+        if (target == null || switching || closing) return;
+        if (target.pkg.equals(pkg)) return;
+        switching = true;
+        pkg = target.pkg;
+        content.animate().cancel();
+        content.animate().alpha(0f).translationY(-Ui.dpF(this, 6))
+                .setDuration(Motion.duration(110))
+                .withEndAction(this::load)
+                .start();
     }
 
     /** 该游戏匹配的资讯：详情页内一块可关闭的卡片，多渠道同一条合并显示。 */
@@ -859,6 +876,7 @@ public final class DetailActivity extends Activity {
         content.addView(hide, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        switching = false;
         content.post(this::playEnter);
         if (UsageAccess.has(this) && com.dsh.gamedock.data.Prefs.get().autoTrack()) {
             GameWatchService.start(this);
