@@ -273,6 +273,7 @@ public final class HeroCarousel extends FrameLayout {
         column.addView(subText, slp);
         holder.stats = subText;
 
+        final boolean[] launching = {false};
         LinearLayout cta = Ui.row(context);
         cta.setGravity(Gravity.CENTER_VERTICAL);
         // 白色胶囊改成透明：半透明白底 + 细白描边 + 白字，和封面融合。
@@ -282,27 +283,40 @@ public final class HeroCarousel extends FrameLayout {
         cta.setClickable(true);
         cta.setFocusable(true);
         cta.setContentDescription("启动 " + game.title);
-        // 点击动效（只有动画、不叠涟漪）：按下缩到 0.94，抬起弹性回弹。
+        // 按下缩到 0.90（比原来 0.94 更明显）；抬起交给点击时的强调动画，
+        // 只有手势被取消时才直接回弹。
         cta.setOnTouchListener((v, event) -> {
-            switch (event.getActionMasked()) {
-                case android.view.MotionEvent.ACTION_DOWN:
-                    v.animate().cancel();
-                    v.animate().scaleX(0.94f).scaleY(0.94f)
-                            .setDuration(Motion.duration(90))
-                            .setInterpolator(Motion.STANDARD).start();
-                    break;
-                case android.view.MotionEvent.ACTION_UP:
-                case android.view.MotionEvent.ACTION_CANCEL:
-                    v.animate().cancel();
-                    v.animate().scaleX(1f).scaleY(1f)
-                            .setDuration(Motion.duration(220))
-                            .setInterpolator(Motion.ELASTIC).start();
-                    break;
+            if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                v.animate().cancel();
+                v.animate().scaleX(0.90f).scaleY(0.90f)
+                        .setDuration(Motion.duration(80))
+                        .setInterpolator(Motion.STANDARD).start();
+            } else if (event.getActionMasked()
+                    == android.view.MotionEvent.ACTION_CANCEL) {
+                v.animate().cancel();
+                v.animate().scaleX(1f).scaleY(1f)
+                        .setDuration(Motion.duration(160))
+                        .setInterpolator(Motion.ELASTIC).start();
             }
             return false;
         });
         cta.setOnClickListener(v -> {
-            if (onLaunch != null) onLaunch.run(game);
+            if (launching[0]) return;
+            launching[0] = true;
+            // 启动很快，先把反馈做足：按下态弹到 1.06 再回落，稍等一拍再启动，
+            // 否则页面瞬间切走，用户根本看不到按钮动过。
+            v.animate().cancel();
+            v.animate().scaleX(1.06f).scaleY(1.06f)
+                    .setDuration(Motion.duration(120))
+                    .setInterpolator(Motion.STANDARD)
+                    .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(Motion.duration(160))
+                            .setInterpolator(Motion.ELASTIC).start())
+                    .start();
+            v.postDelayed(() -> {
+                launching[0] = false;
+                if (onLaunch != null) onLaunch.run(game);
+            }, Motion.duration(160));
         });
         cta.addView(Ui.icon(context, Icons.of("play"), 14, onColor));
         TextView ctaLabel = Ui.text(context, "继续游玩", 12f, onColor, Typeface.BOLD);
