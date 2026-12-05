@@ -159,47 +159,53 @@ public final class GameCard extends FrameLayout {
         column.addView(foot, flp);
     }
 
-    /** 大图标 2 列：图标居中放大，名称 / 累计时长 / 状态 / 渠道逐层向下。 */
+    /**
+     * 大图标 2 列：图标左对齐、标记在右上，名称 / 累计时长 / 状态 / 版本与渠道
+     * 依次向下排（原来全部居中堆叠，大卡反而比标准卡更难扫读）。
+     */
     private void buildWide(Context context) {
         LinearLayout column = Ui.column(context);
-        column.setGravity(Gravity.CENTER_HORIZONTAL);
         addView(column, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        column.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
+        LinearLayout top = Ui.row(context);
+        top.setGravity(Gravity.TOP);
+        top.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
+        View spacer = new View(context);
+        top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        top.addView(markRow(context));
+        column.addView(top, new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         LinearLayout titleRow = Ui.row(context);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleView = titleText(context);
-        titleView.setGravity(Gravity.CENTER);
-        titleView.setMaxWidth(Ui.dp(context, 168));
-        titleRow.addView(titleView);
-        titleRow.addView(markRow(context));
+        titleRow.addView(titleText(context), new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        titleLp.topMargin = Ui.dp(context, 10);
+        titleLp.topMargin = Ui.dp(context, 12);
         column.addView(titleRow, titleLp);
 
-        column.addView(durationText(context, 16f, Gravity.CENTER),
+        column.addView(durationText(context, 17f, Gravity.START),
                 new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        metaView = metaText(context, Gravity.CENTER);
+        metaView = metaText(context, Gravity.START);
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         metaLp.topMargin = Ui.dp(context, 2);
         column.addView(metaView, metaLp);
 
-        infoView = infoText(context, Gravity.CENTER);
-        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        infoLp.topMargin = Ui.dp(context, 2);
-        column.addView(infoView, infoLp);
-
+        LinearLayout foot = Ui.row(context);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
         chip = buildChip(context);
-        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        chipLp.topMargin = Ui.dp(context, 6);
-        chipLp.gravity = Gravity.CENTER_HORIZONTAL;
-        column.addView(chip, chipLp);
+        foot.addView(chip);
+        View footSpacer = new View(context);
+        foot.addView(footSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        infoView = infoText(context, Gravity.END);
+        foot.addView(infoView);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        flp.topMargin = Ui.dp(context, 8);
+        column.addView(foot, flp);
     }
 
     /** 紧凑单列：名称与累计时长同一行，第二行放状态与渠道，一屏看更多。 */
