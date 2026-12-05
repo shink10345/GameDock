@@ -71,6 +71,12 @@ public final class NewsFetcher {
         String[] honor = {"com.tencent.tmgp.sgame"};
         list.add(new Source("王者荣耀", honor, "bili", "", 57863910L));
         list.add(new Source("王者荣耀", honor, "biliArticle", "", 57863910L));
+
+        // 蓝色星原：旅谣（蛮啾）B 站官方账号「蓝色星原旅谣」。
+        String[] azur = {"com.manjuu.promilia"};
+        // 空间视频接口对她的风控比较严，改用搜索接口按账号过滤。
+        list.add(new Source("蓝色星原：旅谣", azur, "bili", "", 3546569015336L));
+        list.add(new Source("蓝色星原：旅谣", azur, "biliSearch", "", 3546569015336L));
         return list;
     }
 
@@ -151,6 +157,9 @@ public final class NewsFetcher {
                     Thread.sleep(1500);
                 } else if ("biliArticle".equals(source.kind)) {
                     fetched.addAll(fromBilibiliArticle(source));
+                    Thread.sleep(1500);
+                } else if ("biliSearch".equals(source.kind)) {
+                    fetched.addAll(fromBiliSearch(source));
                     Thread.sleep(1500);
                 }
                 // 同一份内容关联多个包名（官服 / B 服），让各游戏详情页都能看到。
@@ -330,6 +339,50 @@ public final class NewsFetcher {
         return out;
     }
 
+    /**
+     * 按关键词搜索 B 站视频，只保留官方账号（mid 匹配）发布的条目。
+     * 空间视频列表接口对部分账号风控较严，搜索接口能稳定拿到官方 PV 封面。
+     */
+    private static List<NewsItem> fromBiliSearch(Source source) {
+        ArrayList<NewsItem> out = new ArrayList<>();
+        String json;
+        try {
+            json = biliJson("https://api.bilibili.com/x/web-interface/search/type"
+                    + "?search_type=video&keyword="
+                    + java.net.URLEncoder.encode(source.game, "UTF-8"));
+        } catch (Throwable t) {
+            return out;
+        }
+        if (json == null) return out;
+        try {
+            org.json.JSONObject root = new org.json.JSONObject(json);
+            if (root.optInt("code", -1) != 0) return out;
+            org.json.JSONObject data = root.optJSONObject("data");
+            if (data == null) return out;
+            org.json.JSONArray list = data.optJSONArray("result");
+            if (list == null) return out;
+            for (int i = 0; i < Math.min(list.length(), 20); i++) {
+                org.json.JSONObject v = list.optJSONObject(i);
+                if (v == null) continue;
+                if (v.optLong("mid", 0) != source.uid) continue;
+                String bvid = v.optString("bvid", "");
+                if (bvid.isEmpty()) continue;
+                NewsItem item = new NewsItem();
+                item.id = "bili:" + bvid;
+                item.pkg = source.pkgs[0];
+                item.game = source.game;
+                item.source = "B站";
+                item.title = stripTags(v.optString("title", ""));
+                item.url = "https://www.bilibili.com/video/" + bvid;
+                item.imageUrl = biliImage(v.optString("pic", ""));
+                item.publishedAt = v.optLong("pubdate", 0) * 1000L;
+                out.add(item);
+            }
+        } catch (Throwable t) {
+        }
+        return out;
+    }
+
     // ------------------------------------------------------------------
     // 工具
     // ------------------------------------------------------------------
@@ -463,7 +516,11 @@ public final class NewsFetcher {
     }
 
     private static String cookie() {
-        return "buvid3=" + UUID.randomUUID().toString().replace("-", "") + "infoc";
+        long now = System.currentTimeMillis() / 1000L;
+        String buvid3 = UUID.randomUUID().toString().replace("-", "") + "infoc";
+        String lsid = Long.toHexString(System.currentTimeMillis()).toUpperCase();
+        return "buvid3=" + buvid3 + "; b_nut=" + now + "; b_lsid=" + lsid
+                + "; CURRENT_FNVAL=4048; buvid4=" + buvid3;
     }
 
     private static String httpGet(String url, String cookie) {
