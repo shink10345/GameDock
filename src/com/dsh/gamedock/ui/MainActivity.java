@@ -150,7 +150,30 @@ public final class MainActivity extends Activity implements Host {
             activeReceiverOn = true;
         } catch (Throwable ignored) {
         }
+        try {
+            android.content.IntentFilter newsFilter =
+                    new android.content.IntentFilter("com.dsh.gamedock.action.NEWS_UPDATED");
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(newsReceiver, newsFilter,
+                        android.content.Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(newsReceiver, newsFilter);
+            }
+            newsReceiverOn = true;
+        } catch (Throwable ignored) {
+        }
     }
+
+    /** 资讯抓取到新图后刷新头版封面（不用杀进程重启）。 */
+    private final android.content.BroadcastReceiver newsReceiver =
+            new android.content.BroadcastReceiver() {
+                @Override
+                public void onReceive(android.content.Context context,
+                                      android.content.Intent intent) {
+                    if (libraryPage != null) libraryPage.refreshHeroCovers();
+                }
+            };
+    private boolean newsReceiverOn;
 
     private void unregisterActiveReceiver() {
         if (!activeReceiverOn || activeReceiver == null) return;
@@ -160,6 +183,13 @@ public final class MainActivity extends Activity implements Host {
         }
         activeReceiverOn = false;
         activeReceiver = null;
+        if (newsReceiverOn) {
+            try {
+                unregisterReceiver(newsReceiver);
+            } catch (Throwable ignored) {
+            }
+            newsReceiverOn = false;
+        }
     }
 
     /**

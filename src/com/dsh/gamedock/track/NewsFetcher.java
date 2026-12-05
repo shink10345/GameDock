@@ -179,6 +179,15 @@ public final class NewsFetcher {
         fillMissingCovers(items);
         java.util.Set<String> existing = Db.get(context).newsIds();
         int added = Db.get(context).insertNews(items);
+        if (added > 0) {
+            // 新资讯可能带新封面：通知界面刷新头版，不必杀进程重启。
+            try {
+                context.sendBroadcast(new android.content.Intent(
+                        "com.dsh.gamedock.action.NEWS_UPDATED")
+                        .setPackage(context.getPackageName()));
+            } catch (Throwable ignored) {
+            }
+        }
         if (added > 0 && notify) {
             // 只把「真正新增」的条目交给通知，避免用最新一次抓取里的旧公告当通知内容。
             ArrayList<NewsItem> fresh = new ArrayList<>();
