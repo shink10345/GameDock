@@ -88,8 +88,10 @@ public final class ImageCache {
             conn.setReadTimeout(8000);
             conn.setRequestProperty("User-Agent",
                     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko)");
-            // B 站图片有防盗链：不带 Referer 会 403。
-            conn.setRequestProperty("Referer", "https://www.bilibili.com/");
+            // 防盗链按域名区分：B 站图不带 bilibili Referer 会 403；
+            // 鹰角图反过来，带 bilibili Referer 会 403、带官网 Referer 才放行。
+            String referer = refererFor(url);
+            if (!referer.isEmpty()) conn.setRequestProperty("Referer", referer);
             byte[] data;
             try (InputStream in = conn.getInputStream()) {
                 data = readAll(in);
@@ -122,6 +124,14 @@ public final class ImageCache {
         } finally {
             if (conn != null) conn.disconnect();
         }
+    }
+
+    private static String refererFor(String url) {
+        if (url == null) return "";
+        String u = url.toLowerCase(java.util.Locale.ROOT);
+        if (u.contains("hdslb.com")) return "https://www.bilibili.com/";
+        if (u.contains("hycdn.cn")) return "https://ak.hypergryph.com/";
+        return "";
     }
 
     private static byte[] readAll(InputStream in) throws java.io.IOException {

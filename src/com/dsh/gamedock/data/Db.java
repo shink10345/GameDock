@@ -1248,14 +1248,25 @@ public final class Db extends SQLiteOpenHelper {
     // 资讯
     // ------------------------------------------------------------------
 
-    /** 该游戏最近一条带配图的资讯图片地址；没有返回空串。 */
+    /** 头版封面：优先活动/更新类资讯的配图，其次才用最新一条带图资讯。 */
     public String latestNewsImageForPkg(String pkg) {
         if (pkg == null || pkg.isEmpty()) return "";
+        String[] priority = {"活动", "更新", "版本", "预告", "上线", "联动", "PV", "pv",
+                "新角色", "新皮肤", "维护", "公告"};
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT image_url FROM news WHERE pkg=? AND image_url<>''"
-                        + " ORDER BY published_at DESC, fetched_at DESC LIMIT 1",
+                "SELECT image_url, title FROM news WHERE pkg=? AND image_url<>''"
+                        + " ORDER BY published_at DESC, fetched_at DESC LIMIT 12",
                 new String[]{pkg})) {
-            return c.moveToFirst() ? c.getString(0) : "";
+            String first = "";
+            while (c.moveToNext()) {
+                String url = c.getString(0);
+                String title = c.getString(1);
+                if (first.isEmpty()) first = url;
+                for (String key : priority) {
+                    if (title != null && title.contains(key)) return url;
+                }
+            }
+            return first;
         }
     }
 
