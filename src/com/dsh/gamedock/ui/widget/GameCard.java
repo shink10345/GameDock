@@ -65,10 +65,6 @@ public final class GameCard extends FrameLayout {
     private int onCardMuted;
     private Bitmap boundIcon;
     private String boundChannel = "";
-    /** 标准卡是否套用「封面图 + 模糊」（受头版那个开关控制）。 */
-    private boolean coverStyle;
-    private CoverImageView coverView;
-    private View coverMask;
 
     public GameCard(Context context, Theme theme, Game game, boolean active,
                     OnGame onClick, OnGame onLongClick) {
@@ -84,7 +80,6 @@ public final class GameCard extends FrameLayout {
         this.onLongClick = onLongClick;
 
         boolean compact = style == STYLE_COMPACT;
-        coverStyle = !compact && com.dsh.gamedock.data.Prefs.get().cardCoverStyle();
         int cardRadius = compact ? com.dsh.gamedock.ui.M3E.SHAPE_M
                 : com.dsh.gamedock.ui.M3E.SHAPE_L;
         applyCardBackground();
@@ -123,11 +118,7 @@ public final class GameCard extends FrameLayout {
 
         LinearLayout top = Ui.row(context);
         top.setGravity(Gravity.TOP);
-        View icon = iconBox(context);
-        top.addView(icon, new LinearLayout.LayoutParams(iconSize, iconSize));
-        // 封面样式下封面已经占满卡片，左上角图标就多余了；
-        // 用 INVISIBLE 占位，文字不会被顶到卡片顶部。
-        if (coverStyle) icon.setVisibility(View.INVISIBLE);
+        top.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
         View spacer = new View(context);
         top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         top.addView(markRow(context));
@@ -381,58 +372,6 @@ public final class GameCard extends FrameLayout {
         updateTextColors();
     }
 
-    /** 封面图 + 模糊背景（标准卡）：文字按封面亮度反色，保证读得清。 */
-    private void applyCover() {
-        if (!coverStyle) return;
-        Context context = getContext();
-        String url = com.dsh.gamedock.data.Db.get(context).cardImageForPkg(game.pkg);
-        Bitmap photo = url.isEmpty() ? null
-                : com.dsh.gamedock.util.ImageCache.cached(context, url);
-        Bitmap cover = photo != null ? photo
-                : com.dsh.gamedock.util.AppIcons.load(context, game.pkg, Ui.dp(context, 240));
-        if (cover != null) applyCoverBitmap(cover);
-        if (photo == null && !url.isEmpty()) {
-            com.dsh.gamedock.util.ImageCache.load(context, url, Ui.dp(context, 480), bmp -> {
-                if (bmp != null) applyCoverBitmap(bmp);
-            });
-        }
-    }
-
-    private void applyCoverBitmap(Bitmap cover) {
-        if (coverView == null) {
-            coverView = new CoverImageView(getContext());
-            addView(coverView, 0, new LayoutParams(LayoutParams.MATCH_PARENT,
-                    LayoutParams.MATCH_PARENT));
-        }
-        coverView.setCover(cover);
-        // 小卡文字分布在中部/底部，按整卡亮度判断反色。
-        boolean bright = CoverImageView.isBrightOverall(cover);
-        // 封面上压一层很淡的纱：亮图压白、暗图压黑，把文字对比度拉出来，
-        // 同时让封面"退后"一点，不再和图里的字抢注意力。
-        if (coverMask == null) {
-            coverMask = new View(getContext());
-            addView(coverMask, 1, new LayoutParams(LayoutParams.MATCH_PARENT,
-                    LayoutParams.MATCH_PARENT));
-        }
-        coverMask.setBackgroundColor(bright ? 0x66FFFFFF : 0x59000000);
-        onCardTitle = bright ? 0xFF1B1B1F : 0xFFFFFFFF;
-        onCardMuted = bright ? 0xB31B1B1F : 0xB3FFFFFF;
-        if (titleView != null) {
-            titleView.setTextColor(onCardTitle);
-            if (bright) {
-                titleView.setShadowLayer(0, 0, 0, 0);
-            } else {
-                // 白字配一圈黑柔边，压在亮部/图内文字上也能认出来。
-                titleView.setShadowLayer(Ui.dp(getContext(), 6), 0,
-                        Ui.dp(getContext(), 2), 0xCC000000);
-            }
-        }
-        if (infoView != null) infoView.setTextColor(onCardMuted);
-        if (durationView != null) durationView.setTextColor(onCardTitle);
-        if (chip != null) chip.setTextColor(onCardMuted);
-        if (metaView != null) updateMeta();
-    }
-
     /** 背景亮度决定文字反色，避免浅底白字/深底黑字看不清。 */
     private void updateTextColors() {
         int bg = boundBgColor == 0 ? theme.surfaceContainerHigh : boundBgColor;
@@ -461,7 +400,6 @@ public final class GameCard extends FrameLayout {
         this.active = active;
         this.totalMs = Math.max(0, totalMs);
         applyCardBackground();
-        applyCover();
         setContentDescription(game.title + "，"
                 + (game.channelName.isEmpty() ? "未知渠道" : game.channelName));
 
@@ -490,30 +428,15 @@ public final class GameCard extends FrameLayout {
             label.setSpan(new android.text.style.ForegroundColorSpan(channelColor(channel)),
                     0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             chip.setText(label);
-            if (coverStyle) {
-                // 封面图上不挂胶囊：只留品牌色圆点 + 半透明文字，像水印一样不抢图。
-                chip.setBackground(null);
-                chip.setPadding(0, 0, 0, 0);
-                chip.setTextColor(onCardMuted);
-                chip.setShadowLayer(Ui.dp(getContext(), 4), 0, Ui.dp(getContext(), 1),
-                        0xCC000000);
-            } else {
-                chip.setBackground(Ui.rounded(getContext(), theme.secondaryContainer,
-                        com.dsh.gamedock.ui.M3E.SHAPE_FULL));
-                chip.setPadding(Ui.dp(getContext(), 8), Ui.dp(getContext(), 4),
-                        Ui.dp(getContext(), 10), Ui.dp(getContext(), 4));
-                chip.setTextColor(theme.onSecondaryContainer);
-            }
+            chip.setBackground(Ui.rounded(getContext(), theme.secondaryContainer,
+                    com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+            chip.setPadding(Ui.dp(getContext(), 8), Ui.dp(getContext(), 4),
+                    Ui.dp(getContext(), 10), Ui.dp(getContext(), 4));
+            chip.setTextColor(theme.onSecondaryContainer);
         }
 
         titleView.setText(game.title);
-        if (coverStyle) {
-            // 封面样式下标题也走水印式：略小一号、半透明，不抢封面画面。
-            titleView.setTextColor(onCardMuted);
-            titleView.setTextSize(14f);
-        } else {
-            titleView.setTextColor(onCardTitle == 0 ? theme.onSurface : onCardTitle);
-        }
+        titleView.setTextColor(onCardTitle == 0 ? theme.onSurface : onCardTitle);
         transitionMark(starView, boundFavorite, game.favorite);
         transitionMark(pinView, boundPinned, game.pinned);
         boundFavorite = game.favorite;

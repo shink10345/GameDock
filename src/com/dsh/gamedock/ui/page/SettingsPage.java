@@ -828,14 +828,6 @@ public final class SettingsPage extends FrameLayout {
         });
         block3.addView(toggleRow(context, Icons.of("cardstyle"), "继续游玩卡封面图",
                 "封面图 + 渐变模糊", coverSwitch), new LinearLayout.LayoutParams(-1, -2));
-        M3Switch gridCoverSwitch = new M3Switch(context, this.theme, Prefs.get().cardCoverStyle());
-        gridCoverSwitch.setOnCheckedChange(checked -> {
-            Prefs.get().setCardCoverStyle(checked);
-            host.reloadLibrary();
-        });
-        block3.addView(toggleRow(context, Icons.of("grid"), "全部游戏卡封面图",
-                "封面图 + 模糊 + 水印文字", gridCoverSwitch),
-                new LinearLayout.LayoutParams(-1, -2));
         section.addView(block3, new LinearLayout.LayoutParams(-1, -2));
     }
 
