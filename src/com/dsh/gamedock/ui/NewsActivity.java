@@ -1,5 +1,6 @@
 package com.dsh.gamedock.ui;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
@@ -57,6 +58,8 @@ public final class NewsActivity extends Activity {
     private boolean unreadOnly;
     private boolean refreshing;
     private boolean loadedOnce;
+    private boolean firstRender = true;
+    private ValueAnimator skeletonAnim;
 
     public static void open(Context context) {
         Intent intent = new Intent(context, NewsActivity.class);
@@ -197,6 +200,12 @@ public final class NewsActivity extends Activity {
     // ------------------------------------------------------------------
 
     private void render() {
+        if (skeletonAnim != null) {
+            skeletonAnim.cancel();
+            skeletonAnim = null;
+        }
+        boolean enter = firstRender;
+        firstRender = false;
         list.removeAllViews();
         List<NewsItem> all = Db.get(this).latestNews(PAGE_LIMIT);
 
@@ -249,6 +258,7 @@ public final class NewsActivity extends Activity {
 
         // 按日期分组：今天 / 昨天 / 更早，组内按时间倒序（NewsDigest 保序）。
         String lastDay = null;
+        int entered = 0;
         for (NewsDigest.Group group : groups) {
             String day = dayLabel(group.publishedAt);
             if (!day.equals(lastDay)) {
@@ -258,27 +268,45 @@ public final class NewsActivity extends Activity {
             LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             cardLp.topMargin = Ui.dp(this, 10);
-            list.addView(newsCard(group), cardLp);
+            View card = newsCard(group);
+            list.addView(card, cardLp);
+            // 首屏只给前 12 张做入场，后面的直接出现：上百张一起动画会掉帧。
+            if (enter && entered < 12) {
+                card.setAlpha(0f);
+                card.setTranslationY(Ui.dp(this, 10));
+                card.animate().alpha(1f).translationY(0f)
+                        .setStartDelay(entered * 14L)
+                        .setDuration(Motion.duration(200))
+                        .setInterpolator(Motion.STANDARD)
+                        .start();
+                entered++;
+            }
         }
+    }
+
+    /** 筛选切换：重建列表后整块淡入 + 轻微上移，避免瞬间替换看起来像闪屏。 */
+    private void renderFilter(Runnable change) {
+        change.run();
+        render();
+        list.animate().cancel();
+        list.setAlpha(0f);
+        list.setTranslationY(Ui.dp(this, 6));
+        list.animate().alpha(1f).translationY(0f)
+                .setDuration(Motion.duration(180))
+                .setInterpolator(Motion.STANDARD).start();
     }
 
     private void renderChips(LinkedHashSet<String> gameSet, int unreadTotal) {
         chipsRow.removeAllViews();
-        chipsRow.addView(chip("全部", selectedGame.isEmpty(), () -> {
-            selectedGame = "";
-            render();
-        }));
+        chipsRow.addView(chip("全部", selectedGame.isEmpty(),
+                () -> renderFilter(() -> selectedGame = "")));
         if (unreadTotal > 0 || unreadOnly) {
-            chipsRow.addView(chip("未读 " + unreadTotal, unreadOnly, () -> {
-                unreadOnly = !unreadOnly;
-                render();
-            }));
+            chipsRow.addView(chip("未读 " + unreadTotal, unreadOnly,
+                    () -> renderFilter(() -> unreadOnly = !unreadOnly)));
         }
         for (String game : gameSet) {
-            chipsRow.addView(chip(game, game.equals(selectedGame), () -> {
-                selectedGame = game;
-                render();
-            }));
+            chipsRow.addView(chip(game, game.equals(selectedGame),
+                    () -> renderFilter(() -> selectedGame = game)));
         }
     }
 
@@ -382,6 +410,7 @@ public final class NewsActivity extends Activity {
     // ------------------------------------------------------------------
 
     private void renderSkeleton() {
+        List<View> cards = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
             LinearLayout card = Ui.column(this);
             card.setBackground(Ui.card(this, theme));
@@ -393,6 +422,7 @@ public final class NewsActivity extends Activity {
             card.addView(metaLine(0.3f, 10));
             card.addView(fullLine(13));
             card.addView(fullLine(13));
+            cards.add(card);
         }
         TextView hint = Ui.text(this, "正在收集官方公告与账号动态…", 11f,
                 theme.onSurfaceVariant, Typeface.NORMAL);
@@ -401,6 +431,18 @@ public final class NewsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hlp.topMargin = Ui.dp(this, 18);
         list.addView(hint, hlp);
+
+        // 骨架呼吸：微弱透明度脉动，让人看出是「正在加载」而不是坏了。
+        ValueAnimator breath = ValueAnimator.ofFloat(1f, 0.55f);
+        breath.setDuration(Motion.duration(700));
+        breath.setRepeatMode(ValueAnimator.REVERSE);
+        breath.setRepeatCount(ValueAnimator.INFINITE);
+        breath.addUpdateListener(a -> {
+            float v = (float) a.getAnimatedValue();
+            for (View card : cards) card.setAlpha(v);
+        });
+        breath.start();
+        skeletonAnim = breath;
     }
 
     /** 占位条里「内容占 x% + 空白」的一行，用横向 weight 分配宽度。 */
@@ -573,6 +615,7 @@ public final class NewsActivity extends Activity {
                 com.dsh.gamedock.ui.M3E.SHAPE_FULL));
         chip.setClickable(true);
         chip.setOnClickListener(v -> onClick.run());
+        Ui.pressScale(chip);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.rightMargin = Ui.dp(this, 8);
