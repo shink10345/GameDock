@@ -292,6 +292,10 @@ public final class NewsActivity extends Activity {
             if (groupUnread(g)) unreadTotal++;
         }
         lastUnreadCount = unreadTotal;
+        if (unreadOnly && unreadTotal == 0) {
+            // 未读清空后自动退出未读筛选，避免停在空列表里。
+            unreadOnly = false;
+        }
         buildChips(gameSet, unreadTotal);
 
         cardViews.clear();
@@ -460,7 +464,7 @@ public final class NewsActivity extends Activity {
     private void buildChips(LinkedHashSet<String> gameSet, int unreadTotal) {
         List<String> keys = new ArrayList<>();
         keys.add("ALL");
-        if (unreadTotal > 0 || unreadOnly) keys.add("UNREAD");
+        if (unreadTotal > 0) keys.add("UNREAD");
         keys.addAll(gameSet);
         lastUnreadTotal = unreadTotal;
         if (!keys.equals(chipKeys)) {
