@@ -217,6 +217,8 @@ public final class HeroCarousel extends FrameLayout {
                 .latestNewsImageForPkg(game.pkg);
         Bitmap photo = imageUrl.isEmpty() ? null
                 : com.dsh.gamedock.util.ImageCache.cached(context, imageUrl);
+        android.util.Log.d("GameDock", "hero " + game.pkg + " url="
+                + (imageUrl.isEmpty() ? "none" : imageUrl) + " cached=" + (photo != null));
         Bitmap cover = photo != null ? photo
                 : AppIcons.load(context, game.pkg, Ui.dp(context, 240));
         ImageView coverView = new ImageView(context);

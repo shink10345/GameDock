@@ -73,6 +73,8 @@ public final class ImageCache {
             Bitmap bmp = cached(app, url);
             if (bmp == null) bmp = download(app, url, targetPx);
             if (bmp != null) MEM.put(url, bmp);
+            android.util.Log.d("GameDock", "img " + (bmp != null ? "ok " : "fail ")
+                    + url);
             final Bitmap result = bmp;
             MAIN.post(() -> callback.accept(result));
         });

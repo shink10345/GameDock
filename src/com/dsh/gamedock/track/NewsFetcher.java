@@ -148,10 +148,10 @@ public final class NewsFetcher {
                     fetched.addAll(fromHypergryph(source));
                 } else if ("bili".equals(source.kind)) {
                     fetched.addAll(fromBilibili(source));
-                    Thread.sleep(900);
+                    Thread.sleep(1500);
                 } else if ("biliArticle".equals(source.kind)) {
                     fetched.addAll(fromBilibiliArticle(source));
-                    Thread.sleep(900);
+                    Thread.sleep(1500);
                 }
                 // 同一份内容关联多个包名（官服 / B 服），让各游戏详情页都能看到。
                 for (NewsItem item : fetched) {
@@ -167,6 +167,7 @@ public final class NewsFetcher {
         }
         long now = System.currentTimeMillis();
         for (NewsItem item : items) item.fetchedAt = now;
+        fillMissingCovers(items);
         java.util.Set<String> existing = Db.get(context).newsIds();
         int added = Db.get(context).insertNews(items);
         if (added > 0 && notify) {
@@ -204,32 +205,56 @@ public final class NewsFetcher {
      * "displayTime":1796184000,...}。详情页地址固定为 /news/<cid>。
      * 之前抓的是页面里另一段带 link 的横幅数据，标题和链接会错位（「制作组通讯」跳到活动页）。
      */
-    private static final Pattern AK_ITEM = Pattern.compile(
-            "\\{\"cid\":\"(\\d+)\",\"tab\":\"\\d+\",\"sticky\":(?:true|false),"
-                    + "\"title\":\"([^\"]{2,200})\",\"author\":\"[^\"]*\","
-                    + "\"displayTime\":(\\d+)");
+    private static final Pattern AK_CID = Pattern.compile("\"cid\":\"(\\d+)\"");
+    private static final Pattern AK_TITLE = Pattern.compile("\"title\":\"([^\"]{2,200})\"");
+    private static final Pattern AK_TIME = Pattern.compile("\"displayTime\":(\\d+)");
+    private static final Pattern AK_PCOVER = Pattern.compile("\"pcCover\":\"([^\"]+)\"");
+    private static final Pattern AK_MCOVER = Pattern.compile("\"mobileCover\":\"([^\"]+)\"");
+    /** 轮播图数据：公告本身没有封面，官方宣传图在 bannerData 里。 */
+    private static final Pattern AK_BANNER = Pattern.compile(
+            "\"bannerData\":.*?\"pcCover\":\"([^\"]+)\"", Pattern.DOTALL);
 
     private static List<NewsItem> fromHypergryph(Source source) {
         ArrayList<NewsItem> out = new ArrayList<>();
         String html = httpGet(source.url, null);
         if (html == null) return out;
         String json = html.replace("\\\"", "\"");
-        Matcher m = AK_ITEM.matcher(json);
+        Matcher bannerMatcher = AK_BANNER.matcher(json);
+        String banner = bannerMatcher.find() ? bannerMatcher.group(1) : "";
+        Matcher ids = AK_CID.matcher(json);
         int count = 0;
-        while (m.find() && count < 12) {
-            String cid = m.group(1);
+        while (ids.find() && count < 12) {
+            // 每个公告对象从自己的 cid 开始，到下一个 cid 之前结束；
+            // 对象里逐字段取标题/时间/封面（鹰角页面用 pcCover / mobileCover 存封面）。
+            int start = ids.start();
+            Matcher next = AK_CID.matcher(json);
+            int end = next.find(ids.end()) ? next.start() : json.length();
+            String block = json.substring(start, Math.min(end, start + 3000));
+            String title = firstGroup(AK_TITLE, block);
+            String time = firstGroup(AK_TIME, block);
+            if (title.isEmpty() || time.isEmpty()) continue;
+            String cover = firstGroup(AK_PCOVER, block);
+            if (cover.isEmpty()) cover = firstGroup(AK_MCOVER, block);
+            // 公告自己没有封面：用官网轮播的首张宣传图顶上，头版才有图可用。
+            if (cover.isEmpty()) cover = banner;
             NewsItem item = new NewsItem();
-            item.id = "ak:" + cid;
+            item.id = "ak:" + ids.group(1);
             item.pkg = source.pkgs[0];
             item.game = source.game;
             item.source = "官网";
-            item.title = unescape(m.group(2));
-            item.url = "https://ak.hypergryph.com/news/" + cid;
-            item.publishedAt = Long.parseLong(m.group(3)) * 1000L;
+            item.title = unescape(title);
+            item.url = "https://ak.hypergryph.com/news/" + ids.group(1);
+            item.imageUrl = cover;
+            item.publishedAt = Long.parseLong(time) * 1000L;
             out.add(item);
             count++;
         }
         return out;
+    }
+
+    private static String firstGroup(Pattern pattern, String text) {
+        Matcher m = pattern.matcher(text);
+        return m.find() ? m.group(1) : "";
     }
 
     // ------------------------------------------------------------------
@@ -309,21 +334,126 @@ public final class NewsFetcher {
     // 工具
     // ------------------------------------------------------------------
 
+    private static final java.util.regex.Pattern OG_IMAGE_A =
+            java.util.regex.Pattern.compile(
+                    "<meta[^>]+property=[\"']og:image[\"'][^>]*content=[\"']([^\"']+)[\"']",
+                    java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern OG_IMAGE_B =
+            java.util.regex.Pattern.compile(
+                    "<meta[^>]+content=[\"']([^\"']+)[\"'][^>]*property=[\"']og:image[\"']",
+                    java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * 封面兜底：列表接口对视频有风控、专栏列表的 banner 常为空，
+     * 对每个游戏最新一条没图的资讯，再用「视频详情 / 专栏详情」接口取封面。
+     */
+    private static void fillMissingCovers(List<NewsItem> items) {
+        // 同一个游戏可能同时有官网公告（页面没有 og:image）与 B 站内容，
+        // 每个包最多试最新的 3 条，避免被排在前面但没图的那条挡住。
+        java.util.LinkedHashMap<String, java.util.List<NewsItem>> perPkg =
+                new java.util.LinkedHashMap<>();
+        for (NewsItem item : items) {
+            if (item.imageUrl != null && !item.imageUrl.isEmpty()) continue;
+            // 只有 B 站视频 / 专栏能用详情接口取封面；官网公告页没有可用的封面字段。
+            if (!hasCoverSource(item.url)) continue;
+            java.util.List<NewsItem> list = perPkg.get(item.pkg);
+            if (list == null) {
+                list = new java.util.ArrayList<>();
+                perPkg.put(item.pkg, list);
+            }
+            list.add(item);
+        }
+        for (java.util.List<NewsItem> list : perPkg.values()) {
+            list.sort((a, b) -> Long.compare(b.publishedAt, a.publishedAt));
+            int size = Math.min(3, list.size());
+            for (int i = 0; i < size; i++) {
+                NewsItem item = list.get(i);
+                String image = coverFromUrl(item.url);
+                if (!image.isEmpty()) {
+                    item.imageUrl = image;
+                    break;
+                }
+                try {
+                    Thread.sleep(1200);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }
+    }
+
+    private static boolean hasCoverSource(String url) {
+        return url != null && (url.contains("/read/cv") || url.contains("/video/BV"));
+    }
+
+    /** 从资讯链接判断是视频还是专栏，调对应详情接口取封面。 */
+    private static String coverFromUrl(String url) {
+        if (url == null) return "";
+        int cv = url.indexOf("/read/cv");
+        if (cv >= 0) {
+            return articleCover(url.substring(cv + "/read/cv".length()));
+        }
+        int bv = url.indexOf("/video/BV");
+        if (bv >= 0) {
+            return videoCover(url.substring(bv + "/video/".length()));
+        }
+        return "";
+    }
+
+    private static String articleCover(String cvId) {
+        if (cvId == null || cvId.isEmpty()) return "";
+        String json = biliJson("https://api.bilibili.com/x/article/viewinfo?id=" + cvId
+                + "&mobi_app=pc");
+        if (json == null) return "";
+        try {
+            org.json.JSONObject root = new org.json.JSONObject(json);
+            if (root.optInt("code", -1) != 0) return "";
+            org.json.JSONObject data = root.optJSONObject("data");
+            if (data == null) return "";
+            String banner = data.optString("banner_url", "");
+            if (banner != null && !banner.isEmpty()) return biliImage(banner);
+            org.json.JSONArray images = data.optJSONArray("image_urls");
+            if (images != null && images.length() > 0) {
+                return biliImage(images.optString(0, ""));
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
+    private static String videoCover(String bvid) {
+        if (bvid == null || bvid.isEmpty()) return "";
+        String json = biliJson("https://api.bilibili.com/x/web-interface/view?bvid=" + bvid);
+        if (json == null) return "";
+        try {
+            org.json.JSONObject root = new org.json.JSONObject(json);
+            if (root.optInt("code", -1) != 0) return "";
+            org.json.JSONObject data = root.optJSONObject("data");
+            if (data == null) return "";
+            return biliImage(data.optString("pic", ""));
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
     /** B 站图片地址以 // 开头，补全协议；没有时返回空串。 */
     private static String biliImage(String url) {
         if (url == null) return "";
         String s = url.trim();
         if (s.startsWith("//")) return "https:" + s;
+        // Android 默认禁止明文 HTTP，B 站返回的 http 图必须升级到 https 才能下载。
+        if (s.startsWith("http://")) return "https://" + s.substring("http://".length());
         return s;
     }
 
     /** B 站匿名接口容易触发反爬：失败后间隔重试一次，仍失败就跳过该来源。 */
     private static String biliJson(String url) {
-        for (int attempt = 0; attempt < 2; attempt++) {
+        for (int attempt = 0; attempt < 3; attempt++) {
             String json = httpGet(url, cookie());
             if (json != null && json.trim().startsWith("{")) return json;
             try {
-                Thread.sleep(1600);
+                Thread.sleep(2200);
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
                 return null;
