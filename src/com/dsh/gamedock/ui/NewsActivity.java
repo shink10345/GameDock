@@ -498,17 +498,23 @@ public final class NewsActivity extends Activity {
             }
             TextView chip = chipViews.get(i);
             chip.setText(label);
-            chip.setTextColor(selected ? theme.onPrimary : theme.onSurfaceVariant);
-            chip.setBackground(Ui.rounded(this,
-                    selected ? theme.primary : theme.surfaceContainerHigh,
-                    com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+            chip.setTextColor(selected ? theme.onPrimary : theme.onSurface);
+            chip.setBackground(selected
+                    ? Ui.rounded(this, theme.primary, com.dsh.gamedock.ui.M3E.SHAPE_FULL)
+                    : Ui.roundedStroke(this, theme.surfaceContainerHigh,
+                            com.dsh.gamedock.ui.M3E.SHAPE_FULL,
+                            com.dsh.gamedock.ui.theme.Theme.alpha(theme.outline,
+                                    theme.dark ? 0.24f : 0.16f), 1));
             chip.setSelected(selected);
         }
     }
 
     private TextView makeChip(String key) {
-        TextView chip = Ui.text(this, "", 11.5f, theme.onSurfaceVariant, Typeface.BOLD);
-        chip.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        // 更大的点击区域：13sp、左右 16dp、上下 9dp，最小高度 36dp。
+        TextView chip = Ui.text(this, "", 13f, theme.onSurface, Typeface.BOLD);
+        chip.setPadding(Ui.dp(this, 16), Ui.dp(this, 9), Ui.dp(this, 16), Ui.dp(this, 9));
+        chip.setMinimumHeight(Ui.dp(this, 36));
+        chip.setGravity(Gravity.CENTER_VERTICAL);
         chip.setClickable(true);
         chip.setOnClickListener(v -> {
             if ("ALL".equals(key)) {
@@ -533,7 +539,6 @@ public final class NewsActivity extends Activity {
     private LinearLayout.LayoutParams chipParams() {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = Ui.dp(this, 8);
         return lp;
     }
 

@@ -18,8 +18,8 @@ public final class FlowLayout extends ViewGroup {
 
     public FlowLayout(Context context) {
         super(context);
-        hGap = Ui.dp(context, 8);
-        vGap = Ui.dp(context, 6);
+        hGap = Ui.dp(context, 10);
+        vGap = Ui.dp(context, 8);
     }
 
     @Override
