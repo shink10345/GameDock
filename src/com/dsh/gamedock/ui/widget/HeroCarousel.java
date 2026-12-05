@@ -218,36 +218,42 @@ public final class HeroCarousel extends FrameLayout {
             return true;
         });
 
-        // 封面与文字上下分块：图片占上方、文字在下方纯色区，两者不再叠加。
-        String imageUrl = com.dsh.gamedock.data.Db.get(context)
-                .latestNewsImageForPkg(game.pkg);
-        Bitmap photo = imageUrl.isEmpty() ? null
-                : com.dsh.gamedock.util.ImageCache.cached(context, imageUrl);
-        Bitmap cover = photo != null ? photo
-                : AppIcons.load(context, game.pkg, Ui.dp(context, 240));
-        // 封面：上半清晰、往下用 alpha 渐变过渡到模糊（连续过渡，没有分层断层）。
-        CoverImageView coverView = new CoverImageView(context);
-        if (cover != null) coverView.setCover(cover);
-        card.addView(coverView, new FrameLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        if (photo == null && !imageUrl.isEmpty()) {
-            com.dsh.gamedock.util.ImageCache.load(context, imageUrl, Ui.dp(context, 480), bmp -> {
-                if (bmp == null || coverView.getParent() == null) return;
-                coverView.setAlpha(0f);
-                coverView.setCover(bmp);
-                coverView.animate().alpha(1f).setDuration(Motion.duration(240)).start();
-            });
-        }
+        // 封面样式开关：开 = 封面图 + 模糊 + 透明按钮（Play 风格）；
+        // 关 = 纯渐变卡片 + 白胶囊按钮。
+        final boolean coverStyle = com.dsh.gamedock.data.Prefs.get().heroCoverStyle();
+        if (coverStyle) {
+            String imageUrl = com.dsh.gamedock.data.Db.get(context)
+                    .latestNewsImageForPkg(game.pkg);
+            Bitmap photo = imageUrl.isEmpty() ? null
+                    : com.dsh.gamedock.util.ImageCache.cached(context, imageUrl);
+            Bitmap cover = photo != null ? photo
+                    : AppIcons.load(context, game.pkg, Ui.dp(context, 240));
+            // 封面：上半清晰、往下用 alpha 渐变过渡到模糊（连续过渡，没有分层断层）。
+            CoverImageView coverView = new CoverImageView(context);
+            if (cover != null) coverView.setCover(cover);
+            card.addView(coverView, new FrameLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+            if (photo == null && !imageUrl.isEmpty()) {
+                com.dsh.gamedock.util.ImageCache.load(context, imageUrl, Ui.dp(context, 480),
+                        bmp -> {
+                            if (bmp == null || coverView.getParent() == null) return;
+                            coverView.setAlpha(0f);
+                            coverView.setCover(bmp);
+                            coverView.animate().alpha(1f)
+                                    .setDuration(Motion.duration(240)).start();
+                        });
+            }
 
-        // 文字底下再压一层轻渐变，模糊 + 渐变一起保证白字可读。
-        View fade = new View(context);
-        android.graphics.drawable.GradientDrawable fadeDrawable =
-                new android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{0x00000000, 0x5C000000});
-        fade.setBackground(fadeDrawable);
-        card.addView(fade, new FrameLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, Ui.dp(context, 120), Gravity.BOTTOM));
+            // 文字底下再压一层轻渐变，模糊 + 渐变一起保证白字可读。
+            View fade = new View(context);
+            android.graphics.drawable.GradientDrawable fadeDrawable =
+                    new android.graphics.drawable.GradientDrawable(
+                            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                            new int[]{0x00000000, 0x5C000000});
+            fade.setBackground(fadeDrawable);
+            card.addView(fade, new FrameLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT, Ui.dp(context, 120), Gravity.BOTTOM));
+        }
 
         LinearLayout column = Ui.column(context);
         column.setPadding(Ui.dp(context, 16), Ui.dp(context, 9),
@@ -276,9 +282,14 @@ public final class HeroCarousel extends FrameLayout {
         final boolean[] launching = {false};
         LinearLayout cta = Ui.row(context);
         cta.setGravity(Gravity.CENTER_VERTICAL);
-        // 白色胶囊改成透明：半透明白底 + 细白描边 + 白字，和封面融合。
-        cta.setBackground(Ui.roundedStroke(context, 0x80FFFFFF,
-                com.dsh.gamedock.ui.M3E.SHAPE_FULL, 0x80FFFFFF, 1));
+        if (coverStyle) {
+            // 半透明白底 + 细白描边 + 白字，和封面融合。
+            cta.setBackground(Ui.roundedStroke(context, 0x80FFFFFF,
+                    com.dsh.gamedock.ui.M3E.SHAPE_FULL, 0x80FFFFFF, 1));
+        } else {
+            cta.setBackground(Ui.rounded(context, 0xE6FFFFFF,
+                    com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        }
         cta.setPadding(Ui.dp(context, 14), 0, Ui.dp(context, 18), 0);
         cta.setClickable(true);
         cta.setFocusable(true);
@@ -286,6 +297,7 @@ public final class HeroCarousel extends FrameLayout {
         // 按下缩到 0.90（比原来 0.94 更明显）；抬起交给点击时的强调动画，
         // 只有手势被取消时才直接回弹。
         cta.setOnTouchListener((v, event) -> {
+            if (!coverStyle) return false;
             if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
                 v.animate().cancel();
                 v.animate().scaleX(0.85f).scaleY(0.85f)
@@ -301,6 +313,10 @@ public final class HeroCarousel extends FrameLayout {
             return false;
         });
         cta.setOnClickListener(v -> {
+            if (!coverStyle) {
+                if (onLaunch != null) onLaunch.run(game);
+                return;
+            }
             if (launching[0]) return;
             launching[0] = true;
             // 启动很快，先把反馈做足：按下态弹到 1.06 再回落，稍等一拍再启动，
@@ -318,9 +334,13 @@ public final class HeroCarousel extends FrameLayout {
                 if (onLaunch != null) onLaunch.run(game);
             }, Motion.duration(160));
         });
-        cta.addView(Ui.icon(context, Icons.of("play"), 14, onColor));
-        TextView ctaLabel = Ui.text(context, "继续游玩", 12f, onColor, Typeface.BOLD);
-        ctaLabel.setShadowLayer(Ui.dp(context, 4), 0, Ui.dp(context, 1), 0x99000000);
+        cta.addView(Ui.icon(context, Icons.of("play"), 14,
+                coverStyle ? onColor : onBadge));
+        TextView ctaLabel = Ui.text(context, "继续游玩", 12f,
+                coverStyle ? onColor : onBadge, Typeface.BOLD);
+        if (coverStyle) {
+            ctaLabel.setShadowLayer(Ui.dp(context, 4), 0, Ui.dp(context, 1), 0x99000000);
+        }
         LinearLayout.LayoutParams ctlp = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         ctlp.leftMargin = Ui.dp(context, 5);

@@ -791,6 +791,15 @@ public final class SettingsPage extends FrameLayout {
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, Ui.dp(context, 44.0f));
         hlp.topMargin = Ui.dp(context, 8.0f);
         block.addView(hero, hlp);
+        // 封面样式开关：开 = 封面图 + 模糊 + 透明按钮；关 = 纯渐变卡片 + 白胶囊按钮。
+        M3Switch coverSwitch = new M3Switch(context, this.theme, Prefs.get().heroCoverStyle());
+        coverSwitch.setOnCheckedChange(checked -> {
+            Prefs.get().setHeroCoverStyle(checked);
+            host.reloadLibrary();
+        });
+        LinearLayout coverRow = toggleRow(context, Icons.of("cardstyle"), "封面图与模糊",
+                "", coverSwitch);
+        block.addView(coverRow, new LinearLayout.LayoutParams(-1, -2));
         section.addView(block, new LinearLayout.LayoutParams(-1, -2));
         addDivider(section);
 
