@@ -57,6 +57,16 @@ public final class NewsActivity extends Activity {
     private FrameLayout refreshBox;
     private long lastRefreshAt;
     private ScrollView scroll;
+    private final List<View> cardViews = new ArrayList<>();
+    private final List<String> cardGames = new ArrayList<>();
+    private final List<Boolean> cardUnreadList = new ArrayList<>();
+    private final List<Integer> cardHeaderIdx = new ArrayList<>();
+    private final List<View> headerViews = new ArrayList<>();
+    private final List<TextView> chipViews = new ArrayList<>();
+    private final List<String> chipKeys = new ArrayList<>();
+    private TextView emptyFilterMain;
+    private TextView emptyFilterSub;
+    private int lastUnreadTotal;
     private String lastSubtitle = "";
     private final Runnable restoreSubtitle = () -> {
         if (subtitle != null) subtitle.setText(lastSubtitle);
@@ -257,58 +267,40 @@ public final class NewsActivity extends Activity {
             if (item.game != null && !item.game.isEmpty()) gameSet.add(item.game);
         }
 
-        List<NewsItem> items = new ArrayList<>();
-        for (NewsItem item : all) {
-            if (!selectedGame.isEmpty() && !selectedGame.equals(item.game)) continue;
-            items.add(item);
-        }
-
+        List<NewsDigest.Group> groups = NewsDigest.group(all);
         int unreadTotal = 0;
-        for (NewsDigest.Group g : NewsDigest.group(all)) {
+        for (NewsDigest.Group g : groups) {
             if (groupUnread(g)) unreadTotal++;
         }
+        buildChips(gameSet, unreadTotal);
 
-        List<NewsDigest.Group> groups = new ArrayList<>();
-        for (NewsDigest.Group g : NewsDigest.group(items)) {
-            if (unreadOnly && !groupUnread(g)) continue;
-            groups.add(g);
-        }
-        int unreadShown = 0;
-        for (NewsDigest.Group g : groups) {
-            if (groupUnread(g)) unreadShown++;
-        }
+        cardViews.clear();
+        cardGames.clear();
+        cardUnreadList.clear();
+        cardHeaderIdx.clear();
+        headerViews.clear();
 
-        boolean empty = groups.isEmpty();
-        String sub;
-        if (empty) {
-            sub = !loadedOnce ? "正在收集官方公告与账号动态"
-                    : (items.isEmpty() ? "暂无资讯" : (unreadOnly ? "没有未读资讯" : "暂无资讯"));
-        } else if (unreadShown > 0) {
-            sub = unreadShown + " 条未读 · 共 " + groups.size() + " 条";
-        } else {
-            sub = "共 " + groups.size() + " 条 · 已全部已读";
-        }
-        lastSubtitle = sub;
-        subtitle.setText(sub);
-
-        renderChips(gameSet, unreadTotal);
-
-        if (empty) {
+        // 数据整体为空：骨架 / 空态，不建卡片。
+        if (groups.isEmpty()) {
+            lastSubtitle = !loadedOnce ? "正在收集官方公告与账号动态" : "暂无资讯";
+            subtitle.setText(lastSubtitle);
             if (!loadedOnce && all.isEmpty()) {
                 renderSkeleton();
             } else {
-                renderEmpty(items.isEmpty(), unreadOnly);
+                renderEmpty(true, false);
             }
             return;
         }
 
-        // 按日期分组：今天 / 昨天 / 更早，组内按时间倒序（NewsDigest 保序）。
+        // 一次性建好全部卡片，之后筛选只切可见性——不重建列表，标签切换才不会闪。
         String lastDay = null;
         int entered = 0;
         for (NewsDigest.Group group : groups) {
             String day = dayLabel(group.publishedAt);
             if (!day.equals(lastDay)) {
-                list.addView(dayHeader(day));
+                View header = dayHeader(day);
+                list.addView(header);
+                headerViews.add(header);
                 lastDay = day;
             }
             LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
@@ -316,6 +308,10 @@ public final class NewsActivity extends Activity {
             cardLp.topMargin = Ui.dp(this, 10);
             View card = newsCard(group);
             list.addView(card, cardLp);
+            cardViews.add(card);
+            cardGames.add(group.game);
+            cardUnreadList.add(groupUnread(group));
+            cardHeaderIdx.add(headerViews.size() - 1);
             // 首屏只给前 12 张做入场，后面的直接出现：上百张一起动画会掉帧。
             if (enter && entered < 12) {
                 card.setAlpha(0f);
@@ -324,6 +320,8 @@ public final class NewsActivity extends Activity {
                 entered++;
             }
         }
+        list.addView(buildFilterEmpty());
+        applyFilter();
         scheduleEnter();
     }
 
@@ -362,28 +360,131 @@ public final class NewsActivity extends Activity {
         if (hasFocus && enterPending) startEnter();
     }
 
-    /** 筛选切换：重建列表后整块淡入 + 轻微上移，避免瞬间替换看起来像闪屏。 */
-    /**
-     * 筛选切换：离屏重建后同帧替换即可。原先的整块淡入是从 alpha 0 渐显，
-     * 视觉上是内容先消失再浮现，反而更像「闪」；标签切换要的是干脆。
-     */
-    private void renderFilter(Runnable change) {
-        change.run();
-        render();
+    /** 筛选后无内容时的占位（常驻列表末尾，平时隐藏）。 */
+    private View buildFilterEmpty() {
+        LinearLayout box = Ui.column(this);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(0, Ui.dp(this, 48), 0, Ui.dp(this, 24));
+        emptyFilterMain = Ui.text(this, "", 15f, theme.onSurface, Typeface.BOLD);
+        emptyFilterMain.setGravity(Gravity.CENTER);
+        box.addView(emptyFilterMain);
+        emptyFilterSub = Ui.text(this, "", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
+        emptyFilterSub.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(this, 6);
+        box.addView(emptyFilterSub, slp);
+        box.setVisibility(View.GONE);
+        return box;
     }
 
-    private void renderChips(LinkedHashSet<String> gameSet, int unreadTotal) {
-        chipsRow.removeAllViews();
-        chipsRow.addView(chip("全部", selectedGame.isEmpty(),
-                () -> renderFilter(() -> selectedGame = "")));
-        if (unreadTotal > 0 || unreadOnly) {
-            chipsRow.addView(chip("未读 " + unreadTotal, unreadOnly,
-                    () -> renderFilter(() -> unreadOnly = !unreadOnly)));
+    /** 按当前筛选切换卡片可见性，并更新副标题 / 空态。 */
+    private void applyFilter() {
+        int[] visible = new int[headerViews.size()];
+        int visibleCount = 0;
+        int unreadVisible = 0;
+        for (int i = 0; i < cardViews.size(); i++) {
+            boolean show = (selectedGame.isEmpty() || selectedGame.equals(cardGames.get(i)))
+                    && (!unreadOnly || cardUnreadList.get(i));
+            cardViews.get(i).setVisibility(show ? View.VISIBLE : View.GONE);
+            if (show) {
+                visible[cardHeaderIdx.get(i)]++;
+                visibleCount++;
+                if (cardUnreadList.get(i)) unreadVisible++;
+            }
         }
-        for (String game : gameSet) {
-            chipsRow.addView(chip(game, game.equals(selectedGame),
-                    () -> renderFilter(() -> selectedGame = game)));
+        for (int i = 0; i < headerViews.size(); i++) {
+            headerViews.get(i).setVisibility(visible[i] > 0 ? View.VISIBLE : View.GONE);
         }
+        boolean none = visibleCount == 0;
+        if (emptyFilterMain != null) {
+            emptyFilterMain.setText(unreadOnly ? "没有未读资讯" : "这个筛选下没有资讯");
+            emptyFilterSub.setText(unreadOnly ? "切回「全部」看看历史资讯" : "");
+            View box = (View) emptyFilterMain.getParent();
+            if (box != null) box.setVisibility(none ? View.VISIBLE : View.GONE);
+        }
+        String sub;
+        if (none) {
+            sub = unreadOnly ? "没有未读资讯" : "暂无资讯";
+        } else if (unreadVisible > 0) {
+            sub = unreadVisible + " 条未读 · 共 " + visibleCount + " 条";
+        } else {
+            sub = "共 " + visibleCount + " 条 · 已全部已读";
+        }
+        lastSubtitle = sub;
+        if (subtitle != null) subtitle.setText(sub);
+    }
+
+    private void buildChips(LinkedHashSet<String> gameSet, int unreadTotal) {
+        List<String> keys = new ArrayList<>();
+        keys.add("ALL");
+        if (unreadTotal > 0 || unreadOnly) keys.add("UNREAD");
+        keys.addAll(gameSet);
+        lastUnreadTotal = unreadTotal;
+        if (!keys.equals(chipKeys)) {
+            chipKeys.clear();
+            chipKeys.addAll(keys);
+            chipViews.clear();
+            chipsRow.removeAllViews();
+            for (String key : keys) {
+                TextView chip = makeChip(key);
+                chipsRow.addView(chip, chipParams());
+                chipViews.add(chip);
+            }
+        }
+        updateChips();
+    }
+
+    private void updateChips() {
+        for (int i = 0; i < chipViews.size(); i++) {
+            String key = chipKeys.get(i);
+            boolean selected;
+            String label;
+            if ("ALL".equals(key)) {
+                label = "全部";
+                selected = selectedGame.isEmpty();
+            } else if ("UNREAD".equals(key)) {
+                label = "未读 " + lastUnreadTotal;
+                selected = unreadOnly;
+            } else {
+                label = key;
+                selected = key.equals(selectedGame);
+            }
+            TextView chip = chipViews.get(i);
+            chip.setText(label);
+            chip.setTextColor(selected ? theme.onPrimary : theme.onSurfaceVariant);
+            chip.setBackground(Ui.rounded(this,
+                    selected ? theme.primary : theme.surfaceContainerHigh,
+                    com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+            chip.setSelected(selected);
+        }
+    }
+
+    private TextView makeChip(String key) {
+        TextView chip = Ui.text(this, "", 11.5f, theme.onSurfaceVariant, Typeface.BOLD);
+        chip.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        chip.setClickable(true);
+        chip.setOnClickListener(v -> {
+            if ("ALL".equals(key)) {
+                selectedGame = "";
+            } else if ("UNREAD".equals(key)) {
+                unreadOnly = !unreadOnly;
+            } else {
+                selectedGame = key;
+            }
+            // 只在已有卡片上切可见性：不重建列表，也就不会闪。
+            applyFilter();
+            updateChips();
+        });
+        Ui.pressScale(chip);
+        return chip;
+    }
+
+    private LinearLayout.LayoutParams chipParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = Ui.dp(this, 8);
+        return lp;
     }
 
     private View dayHeader(String label) {
@@ -715,22 +816,6 @@ public final class NewsActivity extends Activity {
     // ------------------------------------------------------------------
     // 工具
     // ------------------------------------------------------------------
-
-    private View chip(String label, boolean selected, Runnable onClick) {
-        TextView chip = Ui.text(this, label, 11.5f,
-                selected ? theme.onPrimary : theme.onSurfaceVariant, Typeface.BOLD);
-        chip.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
-        chip.setBackground(Ui.rounded(this, selected ? theme.primary : theme.surfaceContainerHigh,
-                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
-        chip.setClickable(true);
-        chip.setOnClickListener(v -> onClick.run());
-        Ui.pressScale(chip);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = Ui.dp(this, 8);
-        chip.setLayoutParams(lp);
-        return chip;
-    }
 
     private boolean groupUnread(NewsDigest.Group group) {
         for (NewsItem item : group.items) {
