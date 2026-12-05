@@ -547,20 +547,9 @@ public final class NewsActivity extends Activity {
         wrap.setClickable(true);
         wrap.setFocusable(true);
 
-        if (unread) {
-            View bar = new View(this);
-            // 4dp、柔化的主色条，上下各留 16dp，不与卡片圆角打架。
-            bar.setBackground(Ui.rounded(this, com.dsh.gamedock.ui.theme.Theme.alpha(
-                    theme.primary, 0.7f), 2));
-            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
-                    Ui.dp(this, 4), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START);
-            blp.topMargin = Ui.dp(this, 16);
-            blp.bottomMargin = Ui.dp(this, 16);
-            wrap.addView(bar, blp);
-        }
 
         LinearLayout inner = Ui.column(this);
-        inner.setPadding(Ui.dp(this, unread ? 18 : 16), Ui.dp(this, 12),
+        inner.setPadding(Ui.dp(this, 16), Ui.dp(this, 12),
                 Ui.dp(this, 16), Ui.dp(this, 13));
         wrap.addView(inner, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

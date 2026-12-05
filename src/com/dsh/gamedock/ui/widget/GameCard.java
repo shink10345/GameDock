@@ -335,9 +335,6 @@ public final class GameCard extends FrameLayout {
                     game.versionCode, theme);
             if (icon != null && icon.length > 0) accent = icon[0];
         }
-        if (tint == 0 && accent != 0) {
-            color = com.dsh.gamedock.ui.theme.Tint.of(accent, theme);
-        }
         // 渐变：让图标色只保留约 38%，整体向主题表面色收敛；色块感太强会像贴纸。
         if (tint == 3) {
             int top = accent != 0

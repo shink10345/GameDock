@@ -105,9 +105,10 @@ public final class Prefs {
         sp.edit().putInt("stats_sort", value).apply();
     }
 
-    /** 全部游戏卡片背景：0 图标取色，1 跟随主题，2 描边，3 渐变。 */
+    /** 全部游戏卡片背景：1 跟随主题，2 描边，3 渐变（0 图标取色已限制在继续游玩卡）。 */
     public int cardTint() {
-        return Math.max(0, Math.min(3, sp.getInt("card_tint", 1)));
+        int value = Math.max(0, Math.min(3, sp.getInt("card_tint", 1)));
+        return value == 0 ? 1 : value;
     }
 
     public void setCardTint(int value) {
