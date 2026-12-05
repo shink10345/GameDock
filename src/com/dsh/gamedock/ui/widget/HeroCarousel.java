@@ -142,7 +142,11 @@ public final class HeroCarousel extends FrameLayout {
 
     public void setItems(List<GameStat> list) {
         List<GameStat> next = list == null ? new ArrayList<>() : list;
-        StringBuilder sig = new StringBuilder().append("style").append(style).append('|');
+        // 签名里必须带上「封面图与模糊」开关：否则关掉开关后签名没变、卡片不重建，
+        // 只能重启 App 才生效（用户反馈的「关闭仍需重启」就是这个）。
+        StringBuilder sig = new StringBuilder().append("style").append(style)
+                .append('|').append(com.dsh.gamedock.data.Prefs.get().heroCoverStyle())
+                .append('|');
         for (GameStat stat : next) {
             sig.append(stat.game.pkg).append(':').append(stat.totalMs)
                     .append(':').append(stat.lifetimeMs).append(':').append(stat.launches).append(';');
