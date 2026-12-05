@@ -509,28 +509,6 @@ public final class Prefs {
         sp.edit().putBoolean("news_auto_mobile", value).apply();
     }
 
-    /** 资讯页筛选外露的快捷游戏（用户自选，最多 3 个）。 */
-    public java.util.Set<String> newsQuickGames() {
-        String raw = sp.getString("news_quick_games", "");
-        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
-        if (!raw.isEmpty()) {
-            for (String line : raw.split("\n")) {
-                if (!line.isEmpty()) out.add(line);
-            }
-        }
-        return out;
-    }
-
-    public void setNewsQuickGames(java.util.Collection<String> games) {
-        StringBuilder sb = new StringBuilder();
-        for (String game : games) {
-            if (game == null || game.isEmpty()) continue;
-            if (sb.length() > 0) sb.append('\n');
-            sb.append(game);
-        }
-        sp.edit().putString("news_quick_games", sb.toString()).apply();
-    }
-
     /** B 站登录态 cookie（含 SESSDATA），空表示未登录。 */
     public String biliCookie() {
         return sp.getString("bili_cookie", "");
