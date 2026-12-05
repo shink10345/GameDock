@@ -1255,19 +1255,18 @@ public final class Db extends SQLiteOpenHelper {
      */
     public String latestNewsImageForPkg(String pkg) {
         if (pkg == null || pkg.isEmpty()) return "";
-        // 近期（90 天内）带图的资讯，按「视频 → 专栏 → 其他（官网/公告）」取最新一条：
-        // 视频封面最像宣传图，专栏次之，官网图兜底。
-        long since = System.currentTimeMillis() - 90L * 24 * 3600 * 1000;
-        String[] likes = {"/video/BV", "/read/cv", ""};
-        for (String like : likes) {
-            String sql = "SELECT image_url FROM news WHERE pkg=? AND image_url<>''"
-                    + " AND published_at>=?"
-                    + (like.isEmpty() ? "" : " AND url LIKE ?")
-                    + " ORDER BY published_at DESC, fetched_at DESC LIMIT 1";
-            String[] args = like.isEmpty()
-                    ? new String[]{pkg, String.valueOf(since)}
-                    : new String[]{pkg, String.valueOf(since), "%" + like + "%"};
-            try (Cursor c = getReadableDatabase().rawQuery(sql, args)) {
+        // 先在「最近一次更新」类资讯里找图（视频/专栏/官网都算），
+        // 没有再退回任意最新带图的资讯。
+        String[] queries = {
+                "SELECT image_url FROM news WHERE pkg=? AND image_url<>''"
+                        + " AND (title LIKE '%更新%' OR title LIKE '%版本%' OR title LIKE '%预告%'"
+                        + " OR title LIKE '%PV%' OR title LIKE '%活动%')"
+                        + " ORDER BY published_at DESC, fetched_at DESC LIMIT 1",
+                "SELECT image_url FROM news WHERE pkg=? AND image_url<>''"
+                        + " ORDER BY published_at DESC, fetched_at DESC LIMIT 1",
+        };
+        for (String sql : queries) {
+            try (Cursor c = getReadableDatabase().rawQuery(sql, new String[]{pkg})) {
                 if (c.moveToFirst()) return c.getString(0);
             }
         }
