@@ -500,6 +500,15 @@ public final class Prefs {
         sp.edit().putString("bili_cookie", cookie == null ? "" : cookie).apply();
     }
 
+    /** 资讯页是否已经弹过「登录 B 站」提醒（只提醒一次，不强制）。 */
+    public boolean biliPrompted() {
+        return sp.getBoolean("bili_prompted", false);
+    }
+
+    public void setBiliPrompted(boolean value) {
+        sp.edit().putBoolean("bili_prompted", value).apply();
+    }
+
     /** 继续游玩卡片是否使用「封面图 + 模糊」这套样式；关闭后退回纯渐变卡片。 */
     public boolean heroCoverStyle() {
         return sp.getBoolean("hero_cover_style", true);

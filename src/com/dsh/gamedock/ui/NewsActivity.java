@@ -121,6 +121,7 @@ public final class NewsActivity extends Activity {
         }, 2500);
         // 打开页面只在超过节流时间时联网；手动刷新按钮才强制拉取。
         list.postDelayed(() -> NewsFetcher.maybeRefresh(this), 400);
+        list.postDelayed(this::maybePromptBiliLogin, 600);
     }
 
     @Override
@@ -135,6 +136,16 @@ public final class NewsActivity extends Activity {
 
     private static String nz(String s) {
         return s == null ? "" : s;
+    }
+
+    /** 首次进资讯页提醒登录 B 站（不强制，只提醒一次）。 */
+    private void maybePromptBiliLogin() {
+        Prefs prefs = Prefs.get();
+        if (!prefs.biliCookie().isEmpty() || prefs.biliPrompted()) return;
+        prefs.setBiliPrompted(true);
+        new com.dsh.gamedock.ui.widget.M3Dialog(this, theme, "登录 B 站账号？",
+                "登录后资讯抓取不会被匿名风控限制，部分游戏（如蓝色星原）的内容和封面也能正常加载。不登录也能正常使用。",
+                "以后再说", "去登录", () -> BiliLoginActivity.open(this)).show();
     }
 
     // ------------------------------------------------------------------

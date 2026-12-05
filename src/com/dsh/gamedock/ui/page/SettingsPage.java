@@ -1057,10 +1057,22 @@ public final class SettingsPage extends FrameLayout {
     private void buildData(Context context) {
         LinearLayout card = section(null);
         // 登录 B 站：抓资讯不再被匿名风控限制（扫码或手机号都行）。
+        boolean loggedIn = !Prefs.get().biliCookie().isEmpty();
         statusRow(card, Icons.of("verified"), "B 站账号",
-                Prefs.get().biliCookie().isEmpty() ? "扫码或手机号登录" : "已登录",
-                Prefs.get().biliCookie().isEmpty() ? "" : "已登录", true,
-                () -> com.dsh.gamedock.ui.BiliLoginActivity.open(getContext()));
+                loggedIn ? "已登录 · 点按退出" : "扫码或手机号登录",
+                loggedIn ? "已登录" : "", true,
+                () -> {
+                    if (!loggedIn) {
+                        com.dsh.gamedock.ui.BiliLoginActivity.open(getContext());
+                        return;
+                    }
+                    new M3Dialog(context, theme, "退出 B 站登录？",
+                            "退出后将回到匿名抓取，部分资讯可能被风控限制。",
+                            "取消", "退出", theme.error, () -> {
+                                Prefs.get().setBiliCookie("");
+                                showPage(3);
+                            }).show();
+                });
         addDivider(card);
         statusRow(card, Icons.of("upload"), "备份数据", null, "", true, host::backupData);
         addDivider(card);
