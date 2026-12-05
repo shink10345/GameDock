@@ -1074,6 +1074,16 @@ public final class SettingsPage extends FrameLayout {
                             }).show();
                 });
         addDivider(card);
+        switchRow(card, Icons.of("sync"), "新游戏自动获取资讯",
+                "连接 Wi-Fi 时抓取资讯与封面", Prefs.get().newsAutoNewGames(), value -> {
+                    Prefs.get().setNewsAutoNewGames(value);
+                    if (value) host.refreshHeroCoverIfNeeded();
+                });
+        addDivider(card);
+        switchRow(card, Icons.of("phone"), "移动网络下也获取",
+                "默认只在 Wi-Fi 下自动抓取", Prefs.get().newsAutoMobile(),
+                Prefs.get()::setNewsAutoMobile);
+        addDivider(card);
         statusRow(card, Icons.of("upload"), "备份数据", null, "", true, host::backupData);
         addDivider(card);
 

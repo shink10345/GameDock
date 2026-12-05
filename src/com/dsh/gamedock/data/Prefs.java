@@ -491,6 +491,24 @@ public final class Prefs {
         sp.edit().putInt("hero_style", Math.max(0, Math.min(3, value))).apply();
     }
 
+    /** 新游戏添加后自动搜寻资讯与封面（默认开）。 */
+    public boolean newsAutoNewGames() {
+        return sp.getBoolean("news_auto_new_games", true);
+    }
+
+    public void setNewsAutoNewGames(boolean value) {
+        sp.edit().putBoolean("news_auto_new_games", value).apply();
+    }
+
+    /** 移动网络下也自动搜寻（默认只在 Wi-Fi 下抓取）。 */
+    public boolean newsAutoMobile() {
+        return sp.getBoolean("news_auto_mobile", false);
+    }
+
+    public void setNewsAutoMobile(boolean value) {
+        sp.edit().putBoolean("news_auto_mobile", value).apply();
+    }
+
     /** B 站登录态 cookie（含 SESSDATA），空表示未登录。 */
     public String biliCookie() {
         return sp.getString("bili_cookie", "");

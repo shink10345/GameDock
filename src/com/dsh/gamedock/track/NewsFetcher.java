@@ -84,8 +84,23 @@ public final class NewsFetcher {
      * 新游戏自动加载资讯：把当前已安装游戏与「已加载过」的包名集合比对，
      * 有新包名就立刻抓它对应的来源（后台线程），不影响界面。
      */
+    /** 新游戏自动抓取：受设置控制，默认只在 Wi-Fi/以太网下联网。 */
+    private static boolean shouldAutoFetch(Context context) {
+        if (!Prefs.get().newsAutoNewGames()) return false;
+        if (Prefs.get().newsAutoMobile()) return true;
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                context.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return false;
+        android.net.NetworkCapabilities caps =
+                cm.getNetworkCapabilities(cm.getActiveNetwork());
+        return caps != null
+                && (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET));
+    }
+
     public static void refreshForNewGames(Context context) {
         if (!Prefs.get().newsEnabled()) return;
+        if (!shouldAutoFetch(context)) return;
         Db db = Db.get(context);
         java.util.Set<String> known = Prefs.get().newsKnownPkgs();
         java.util.LinkedHashSet<String> installed = new java.util.LinkedHashSet<>();
