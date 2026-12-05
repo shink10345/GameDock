@@ -105,13 +105,13 @@ public final class Prefs {
         sp.edit().putInt("stats_sort", value).apply();
     }
 
-    /** 全部游戏卡片背景：0 图标取色，1 跟随主题。 */
+    /** 全部游戏卡片背景：0 图标取色，1 跟随主题，2 描边，3 渐变。 */
     public int cardTint() {
-        return sp.getInt("card_tint", 1);
+        return Math.max(0, Math.min(3, sp.getInt("card_tint", 1)));
     }
 
     public void setCardTint(int value) {
-        sp.edit().putInt("card_tint", value).apply();
+        sp.edit().putInt("card_tint", Math.max(0, Math.min(3, value))).apply();
     }
 
     /** 游戏库当前板块：0=移动，1=PC。 */

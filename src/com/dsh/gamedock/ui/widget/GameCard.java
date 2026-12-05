@@ -58,6 +58,7 @@ public final class GameCard extends FrameLayout {
     private long totalMs;
     /** 背景颜色 / 图标只在实际变化时才重设，避免每次刷新都新建 Drawable。 */
     private int boundBgColor;
+    private int boundTint = -1;
     private boolean bgApplied;
     private Bitmap boundIcon;
     private String boundChannel = "";
@@ -304,25 +305,54 @@ public final class GameCard extends FrameLayout {
     }
 
     /**
-     * 全部游戏卡片背景：0 图标取色（HSV 规整），1 跟随主题。
+     * 全部游戏卡片背景：0 图标取色（HSV 规整），1 跟随主题，2 描边，3 渐变。
      *
      * <p>每次刷新都会重绑所有卡片，而换背景要新建 Drawable 并触发重绘；
-     * 颜色没变时直接跳过（取色结果本身有缓存，比对成本可以忽略）。</p>
+     * 样式与颜色都没变时直接跳过（取色结果本身有缓存，比对成本可以忽略）。</p>
      */
     private void applyCardBackground() {
-        int color = theme.surfaceContainerHigh;
-        if (com.dsh.gamedock.data.Prefs.get().cardTint() == 0 && game != null) {
-            int[] icon = com.dsh.gamedock.util.IconColors.of(getContext(), game.pkg,
-                    game.versionCode, theme);
-            if (icon != null && icon.length > 0) {
-                color = com.dsh.gamedock.ui.theme.Tint.of(icon[0], theme);
-            }
-        }
-        if (bgApplied && color == boundBgColor) return;
-        bgApplied = true;
-        boundBgColor = color;
+        int tint = com.dsh.gamedock.data.Prefs.get().cardTint();
         int radius = style == STYLE_COMPACT
                 ? com.dsh.gamedock.ui.M3E.SHAPE_M : com.dsh.gamedock.ui.M3E.SHAPE_L;
+        // 描边：浅底 + 1dp 描边，图标与文字都保持原样。
+        if (tint == 2) {
+            if (bgApplied && boundTint == tint) return;
+            bgApplied = true;
+            boundTint = tint;
+            setBackground(Ui.roundedStroke(getContext(), theme.surfaceContainerLow,
+                    radius, theme.outlineVariant, 1));
+            return;
+        }
+        int color = theme.surfaceContainerHigh;
+        int accent = 0;
+        if (game != null) {
+            int[] icon = com.dsh.gamedock.util.IconColors.of(getContext(), game.pkg,
+                    game.versionCode, theme);
+            if (icon != null && icon.length > 0) accent = icon[0];
+        }
+        if (tint == 0 && accent != 0) {
+            color = com.dsh.gamedock.ui.theme.Tint.of(accent, theme);
+        }
+        // 渐变：图标取色在上、向主题表面色淡出。
+        if (tint == 3) {
+            int top = accent != 0 ? com.dsh.gamedock.ui.theme.Tint.of(accent, theme)
+                    : theme.surfaceContainerHighest;
+            if (bgApplied && boundTint == tint && boundBgColor == top) return;
+            bgApplied = true;
+            boundTint = tint;
+            boundBgColor = top;
+            android.graphics.drawable.GradientDrawable g =
+                    new android.graphics.drawable.GradientDrawable(
+                            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                            new int[]{top, theme.surfaceContainerHigh});
+            g.setCornerRadius(Ui.dpF(getContext(), radius));
+            setBackground(g);
+            return;
+        }
+        if (bgApplied && boundTint == tint && color == boundBgColor) return;
+        bgApplied = true;
+        boundTint = tint;
+        boundBgColor = color;
         setBackground(Ui.rounded(getContext(), color, radius));
     }
 

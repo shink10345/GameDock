@@ -800,7 +800,7 @@ public final class SettingsPage extends FrameLayout {
         TextView gridLabel = Ui.text(context, "全部游戏卡片背景", 15.0f, this.theme.onSurface, 1);
         block2.addView(gridLabel);
         SegmentedControl grid = new SegmentedControl(context, this.theme,
-                new String[]{"图标取色", "跟随主题"}, Prefs.get().cardTint(),
+                new String[]{"图标取色", "跟随主题", "描边", "渐变"}, Prefs.get().cardTint(),
                 index -> {
                     Prefs.get().setCardTint(index);
                     // 立刻重绘游戏库卡片，不必等下次刷新。
