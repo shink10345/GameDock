@@ -70,6 +70,8 @@ public final class HeroCarousel extends FrameLayout {
         View iconBox;
         View stats;
         View cta;
+        CoverImageView cover;
+        String pkg;
     }
 
     public HeroCarousel(Context context, Theme theme, int style,
@@ -108,6 +110,34 @@ public final class HeroCarousel extends FrameLayout {
         this.style = style;
         signature = "";
         setItems(new ArrayList<>(items));
+    }
+
+    /**
+     * 刷新头版封面：资讯抓取/刷新后 DB 里才有图，卡片是之前建好的，
+     * 不重建的话就一直显示旧图/图标——之前要杀进程重启才能加载，就是缺这一步。
+     */
+    public void refreshCovers() {
+        Context context = getContext();
+        com.dsh.gamedock.data.Db db = com.dsh.gamedock.data.Db.get(context);
+        for (Holder holder : holders) {
+            if (holder.cover == null || holder.pkg == null) continue;
+            String url = db.latestNewsImageForPkg(holder.pkg);
+            if (url.isEmpty()) continue;
+            Bitmap cached = com.dsh.gamedock.util.ImageCache.cached(context, url);
+            if (cached != null) {
+                holder.cover.setAlpha(1f);
+                holder.cover.setCover(cached);
+            } else {
+                com.dsh.gamedock.util.ImageCache.load(context, url, Ui.dp(context, 480),
+                        bmp -> {
+                            if (bmp == null || holder.cover.getParent() == null) return;
+                            holder.cover.setAlpha(0f);
+                            holder.cover.setCover(bmp);
+                            holder.cover.animate().alpha(1f)
+                                    .setDuration(Motion.duration(200)).start();
+                        });
+            }
+        }
     }
 
     public void setItems(List<GameStat> list) {
@@ -176,6 +206,9 @@ public final class HeroCarousel extends FrameLayout {
     }
 
     private View card(GameStat stat) {
+        if (!com.dsh.gamedock.data.Prefs.get().heroCoverStyle()) {
+            return buildLegacyCard(stat);
+        }
         final Game game = stat.game;
         Context context = getContext();
         int[] iconColors = IconColors.of(context, game.pkg, game.versionCode, theme);
@@ -217,6 +250,9 @@ public final class HeroCarousel extends FrameLayout {
             if (onLongClick != null) onLongClick.run(game);
             return true;
         });
+        Holder holder = new Holder();
+        holder.card = card;
+        holder.pkg = game.pkg;
 
         // 封面样式开关：开 = 封面图 + 模糊 + 透明按钮（Play 风格）；
         // 关 = 纯渐变卡片 + 白胶囊按钮。
@@ -231,6 +267,7 @@ public final class HeroCarousel extends FrameLayout {
             // 封面：上半清晰、往下用 alpha 渐变过渡到模糊（连续过渡，没有分层断层）。
             CoverImageView coverView = new CoverImageView(context);
             if (cover != null) coverView.setCover(cover);
+            holder.cover = coverView;
             card.addView(coverView, new FrameLayout.LayoutParams(
                     LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
             if (photo == null && !imageUrl.isEmpty()) {
@@ -260,8 +297,6 @@ public final class HeroCarousel extends FrameLayout {
                 Ui.dp(context, 16), Ui.dp(context, 9));
         card.addView(column, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
-        Holder holder = new Holder();
-        holder.card = card;
 
         TextView title = Ui.text(context, game.title, 18f, onColor, Typeface.BOLD);
         title.setSingleLine(true);
@@ -352,6 +387,201 @@ public final class HeroCarousel extends FrameLayout {
         holder.cta = cta;
         holders.add(holder);
         return card;
+    }
+
+    private View buildLegacyCard(GameStat stat) {
+        final Game game = stat.game;
+        Context context = getContext();
+        // 头版背景与「全部游戏卡片背景」同一套四档：图标取色 / 跟随主题 / 描边 / 渐变。
+        int[] iconColors = IconColors.of(context, game.pkg, game.versionCode, theme);
+        // 把图标主色规整到 M3 色调范围（保留色相、压低饱和、按明暗定亮度），
+        // 再和容器色混合，避免直接用原色导致卡片发脏或过艳。
+        int tonal = com.dsh.gamedock.ui.theme.Tint.of(iconColors[0], theme);
+        final int orbColor;
+        final android.graphics.drawable.Drawable cardBackground;
+        if (style == 1) {
+            cardBackground = Ui.rounded(context, theme.surfaceContainerHigh, Ui.RADIUS_SECTION);
+            orbColor = Theme.alpha(theme.primary, 0.06f);
+        } else if (style == 2) {
+            cardBackground = Ui.roundedStroke(context, theme.surfaceContainerLow,
+                    Ui.RADIUS_SECTION,
+                    Theme.alpha(theme.outline, theme.dark ? 0.5f : 0.36f), 1);
+            orbColor = Theme.alpha(theme.primary, 0.04f);
+        } else if (style == 3) {
+            // 图标色只保留约 38%，整体向主题表面色收敛，避免大面积色块太跳。
+            int top = Theme.blend(tonal, theme.surfaceContainerHigh, 0.62f);
+            int mid = Theme.blend(top, theme.surfaceContainerHigh, 0.5f);
+            android.graphics.drawable.GradientDrawable grad =
+                    new android.graphics.drawable.GradientDrawable(
+                            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                            new int[]{top, mid, theme.surfaceContainerHigh});
+            grad.setCornerRadius(Ui.dpF(context, Ui.RADIUS_SECTION));
+            cardBackground = grad;
+            orbColor = Theme.alpha(Theme.blend(tonal, theme.onSurface, 0.10f),
+                    theme.dark ? 0.22f : 0.14f);
+        } else {
+            cardBackground = Ui.rounded(context, tonal, Ui.RADIUS_SECTION);
+            orbColor = Theme.alpha(Theme.blend(tonal, theme.onSurface, 0.10f),
+                    theme.dark ? 0.22f : 0.14f);
+        }
+        final int onColor = theme.onSurface;
+        final int muted = theme.onSurfaceVariant;
+        final int iconBoxColor = theme.surfaceContainerLowest;
+        final int ctaBg = theme.primary;
+        final int ctaText = theme.onPrimary;
+        final int dividerColor = Theme.alpha(theme.outlineVariant, 0.35f);
+        FrameLayout card = new FrameLayout(context);
+        card.setBackground(cardBackground);
+        card.setClipToOutline(true);
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setContentDescription("继续游玩：" + game.title + "，近 7 天 "
+                + TimeText.steam(stat.totalMs) + "，点按查看详情");
+        Ui.pressScale(card);
+        card.setOnClickListener(v -> {
+            if (onClick != null) onClick.run(game);
+        });
+        card.setOnLongClickListener(v -> {
+            if (onLongClick != null) onLongClick.run(game);
+            return true;
+        });
+
+        // 静止装饰：右上/右下的半透明圆，被卡片圆角裁切。
+        View orb = new View(context);
+        orb.setBackground(Ui.rounded(context, orbColor, 60));
+        FrameLayout.LayoutParams orbLp = new FrameLayout.LayoutParams(
+                Ui.dp(context, 120), Ui.dp(context, 120), Gravity.TOP | Gravity.END);
+        orbLp.topMargin = -Ui.dp(context, 26);
+        orbLp.rightMargin = -Ui.dp(context, 20);
+        card.addView(orb, orbLp);
+
+        LinearLayout column = Ui.column(context);
+        int pad = Ui.dp(context, 16);
+        column.setPadding(pad, pad, pad, pad);
+        card.addView(column, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout head = Ui.row(context);
+        int iconSize = Ui.dp(context, 54);
+        FrameLayout iconBox = new FrameLayout(context);
+        iconBox.setBackground(Ui.rounded(context, iconBoxColor, 16));
+        iconBox.setClipToOutline(true);
+        head.addView(iconBox, new LinearLayout.LayoutParams(iconSize, iconSize));
+        Holder holder = new Holder();
+        holder.card = card;
+        holder.iconBox = iconBox;
+        Bitmap bitmap = AppIcons.load(context, game.pkg, iconSize);
+        if (bitmap != null) {
+            ImageView icon = new ImageView(context);
+            icon.setImageBitmap(bitmap);
+            icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iconBox.addView(icon, new FrameLayout.LayoutParams(iconSize, iconSize));
+        } else {
+            TextView letter = Ui.text(context,
+                    game.title.isEmpty() ? "?" : game.title.substring(0, 1), 22f,
+                    onColor, Typeface.BOLD);
+            letter.setGravity(Gravity.CENTER);
+            iconBox.addView(letter, new FrameLayout.LayoutParams(iconSize, iconSize));
+        }
+
+        LinearLayout texts = Ui.column(context);
+        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        textLp.leftMargin = Ui.dp(context, 12);
+        head.addView(texts, textLp);
+
+        TextView meta = Ui.text(context, "近 7 天 · " + TimeText.steam(stat.totalMs), 11f,
+                muted, Typeface.BOLD);
+        meta.setSingleLine(true);
+        texts.addView(meta);
+
+        TextView title = Ui.text(context, game.title, 18.5f, onColor, Typeface.BOLD);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.topMargin = Ui.dp(context, 2);
+        texts.addView(title, titleLp);
+
+        String channel = game.channelName.isEmpty() ? "未知渠道" : game.channelName;
+        TextView sub = Ui.text(context, channel + " · " + lastPlayedText(stat), 11f,
+                muted, Typeface.NORMAL);
+        sub.setSingleLine(true);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = Ui.dp(context, 2);
+        texts.addView(sub, subLp);
+
+        column.addView(head, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        View divider = new View(context);
+        divider.setBackgroundColor(dividerColor);
+        LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(context, 0.5f)));
+        dividerLp.topMargin = Ui.dp(context, 12);
+        column.addView(divider, dividerLp);
+
+        LinearLayout stats = Ui.row(context);
+        LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        statsLp.topMargin = Ui.dp(context, 10);
+        column.addView(stats, statsLp);
+        holder.stats = stats;
+        stats.addView(statColumn(context, "累计", TimeText.steam(stat.lifetimeMs), onColor), weightLp(0, false));
+        stats.addView(statColumn(context, "启动", stat.launches + " 次", onColor), weightLp(0, true));
+        stats.addView(statColumn(context, "上次", lastPlayedText(stat), onColor), weightLp(0, true));
+
+        View filler = new View(context);
+        column.addView(filler, new LinearLayout.LayoutParams(1, 0, 1f));
+
+        LinearLayout cta = Ui.row(context);
+        cta.setGravity(Gravity.CENTER_VERTICAL);
+        cta.setBackground(Ui.rounded(context, ctaBg, 20));
+        cta.setPadding(Ui.dp(context, 16), Ui.dp(context, 8),
+                Ui.dp(context, 18), Ui.dp(context, 8));
+        cta.setClickable(true);
+        cta.setFocusable(true);
+        cta.setContentDescription("启动 " + game.title);
+        Ui.pressScale(cta);
+        cta.setOnClickListener(v -> {
+            if (onLaunch != null) onLaunch.run(game);
+        });
+        cta.addView(Ui.icon(context, Icons.of("play"), 15, ctaText));
+        TextView ctaLabel = Ui.text(context, "继续游玩", 12f, ctaText, Typeface.BOLD);
+        LinearLayout.LayoutParams ctlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ctlp.leftMargin = Ui.dp(context, 5);
+        cta.addView(ctaLabel, ctlp);
+        LinearLayout.LayoutParams ctaLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(context, 40));
+        ctaLp.topMargin = Ui.dp(context, 8);
+        column.addView(cta, ctaLp);
+        holder.cta = cta;
+        holders.add(holder);
+        return card;
+    }
+
+    private LinearLayout.LayoutParams weightLp(int leftMarginDp, boolean addLeft) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        if (addLeft) lp.leftMargin = Ui.dp(getContext(), leftMarginDp > 0 ? leftMarginDp : 10);
+        return lp;
+    }
+
+    private LinearLayout statColumn(Context context, String label, String value, int onColor) {
+        LinearLayout col = Ui.column(context);
+        TextView v = Ui.text(context, value, 13f, onColor, Typeface.BOLD);
+        v.setSingleLine(true);
+        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView l = Ui.text(context, label, 10f,
+                theme.onSurfaceVariant, Typeface.NORMAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(context, 1);
+        col.addView(v);
+        col.addView(l, lp);
+        return col;
     }
 
     private String lastPlayedText(GameStat stat) {

@@ -281,6 +281,11 @@ public final class LibraryPage extends FrameLayout {
         applyHeroVisibility();
     }
 
+    /** 头版封面刷新：DB 里有了新图后不用重启 App 也能显示。 */
+    public void refreshHeroCovers() {
+        if (hero != null) hero.refreshCovers();
+    }
+
     public void setHeroStyle(int style) {
         hero.setStyle(style);
     }

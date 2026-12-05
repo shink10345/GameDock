@@ -340,7 +340,11 @@ public final class MainActivity extends Activity implements Host {
         }
         checkStartupUpdate();
         internalNavigation = false;
-        if (libraryPage != null) libraryPage.setUsageGranted(UsageAccess.has(this));
+        if (libraryPage != null) {
+            libraryPage.setUsageGranted(UsageAccess.has(this));
+            // 资讯可能在后台抓到了新图：回到前台时刷新头版封面，不必杀进程重启。
+            libraryPage.refreshHeroCovers();
+        }
         if (current == 2 && settingsPage != null) settingsPage.refreshState();
         if (UsageAccess.has(this) && Prefs.get().autoTrack()) {
             GameWatchService.start(this);
