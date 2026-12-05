@@ -226,7 +226,16 @@ public final class HeroCarousel extends FrameLayout {
         if (cover != null) coverView.setImageBitmap(cover);
         card.addView(coverView, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        // 不再整卡压暗：封面保持原色，靠文字描边保证可读性。
+        // 只压文字区：底部 110dp 从透明渐变到 55% 黑，封面大部分保持原色；
+        // 比整卡压暗轻，比硬描边自然。
+        View fade = new View(context);
+        android.graphics.drawable.GradientDrawable fadeDrawable =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{0x00000000, 0x8C000000});
+        fade.setBackground(fadeDrawable);
+        card.addView(fade, new FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, Ui.dp(context, 110), Gravity.BOTTOM));
         if (photo == null && !imageUrl.isEmpty()) {
             com.dsh.gamedock.util.ImageCache.load(context, imageUrl, Ui.dp(context, 480), bmp -> {
                 if (bmp == null || coverView.getParent() == null) return;
@@ -284,26 +293,21 @@ public final class HeroCarousel extends FrameLayout {
         column.addView(filler, new LinearLayout.LayoutParams(1, 0, 1f));
 
         // 底部：白色大标题 + 一行摘要，Play 卡的信息层级。
-        // 用描边文字而不是压暗整张图：图里自带的 logo 文字不会和标题糊在一起。
-        StrokeTextView title = new StrokeTextView(context);
-        title.setText(game.title);
-        title.setTextSize(20f);
-        title.setTextColor(onColor);
-        title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        TextView title = Ui.text(context, game.title, 20f, onColor, Typeface.BOLD);
         title.setMaxLines(2);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setLineSpacing(Ui.dp(context, 1), 1f);
+        // 柔和阴影：比硬描边自然，又能在图内文字上分辨出来。
+        title.setShadowLayer(Ui.dp(context, 6), 0, Ui.dp(context, 1), 0x99000000);
         column.addView(title);
 
         String channel = game.channelName.isEmpty() ? "未知渠道" : game.channelName;
         LinearLayout stats = Ui.row(context);
         stats.setGravity(Gravity.CENTER_VERTICAL);
-        StrokeTextView subText = new StrokeTextView(context);
-        subText.setText(channel + " · 近 7 天 " + TimeText.steam(stat.totalMs)
-                + " · " + lastPlayedText(stat));
-        subText.setTextSize(12f);
-        subText.setTextColor(muted);
-        subText.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        TextView subText = Ui.text(context, channel + " · 近 7 天 "
+                        + TimeText.steam(stat.totalMs) + " · " + lastPlayedText(stat),
+                12f, muted, Typeface.NORMAL);
+        subText.setShadowLayer(Ui.dp(context, 4), 0, Ui.dp(context, 1), 0x99000000);
         stats.addView(subText, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
