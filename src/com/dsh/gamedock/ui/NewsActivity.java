@@ -65,6 +65,7 @@ public final class NewsActivity extends Activity {
     private final List<TextView> chipViews = new ArrayList<>();
     private final List<String> chipKeys = new ArrayList<>();
     private TextView emptyFilterMain;
+    private boolean animateFilter;
     private TextView emptyFilterSub;
     private int lastUnreadTotal;
     private String lastSubtitle = "";
@@ -380,17 +381,39 @@ public final class NewsActivity extends Activity {
 
     /** 按当前筛选切换卡片可见性，并更新副标题 / 空态。 */
     private void applyFilter() {
+        // 只有用户点标签才播淡入；数据重建后的首次应用直接显示（首屏另有入场动画）。
+        boolean animate = animateFilter;
+        animateFilter = false;
+        int animIndex = 0;
         int[] visible = new int[headerViews.size()];
         int visibleCount = 0;
         int unreadVisible = 0;
         for (int i = 0; i < cardViews.size(); i++) {
+            View card = cardViews.get(i);
+            boolean wasVisible = card.getVisibility() == View.VISIBLE;
             boolean show = (selectedGame.isEmpty() || selectedGame.equals(cardGames.get(i)))
                     && (!unreadOnly || cardUnreadList.get(i));
-            cardViews.get(i).setVisibility(show ? View.VISIBLE : View.GONE);
             if (show) {
+                card.setVisibility(View.VISIBLE);
+                if (animate && !wasVisible && animIndex < 10) {
+                    // 只对新出现的前 10 张淡入：整体都是新内容时全量动画会掉帧。
+                    card.setAlpha(0f);
+                    card.setTranslationY(Ui.dp(this, 8));
+                    card.animate().alpha(1f).translationY(0f)
+                            .setStartDelay(Motion.delay(animIndex * 18L))
+                            .setDuration(Motion.duration(200))
+                            .setInterpolator(Motion.STANDARD)
+                            .start();
+                    animIndex++;
+                } else if (!wasVisible) {
+                    card.setAlpha(1f);
+                    card.setTranslationY(0f);
+                }
                 visible[cardHeaderIdx.get(i)]++;
                 visibleCount++;
                 if (cardUnreadList.get(i)) unreadVisible++;
+            } else {
+                card.setVisibility(View.GONE);
             }
         }
         for (int i = 0; i < headerViews.size(); i++) {
@@ -472,7 +495,9 @@ public final class NewsActivity extends Activity {
             } else {
                 selectedGame = key;
             }
-            // 只在已有卡片上切可见性：不重建列表，也就不会闪。
+            // 只在已有卡片上切可见性：不重建列表，也就不会闪；
+            // 新出现的卡片做一次轻淡入。
+            animateFilter = true;
             applyFilter();
             updateChips();
         });
