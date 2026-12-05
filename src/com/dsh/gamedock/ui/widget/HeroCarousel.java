@@ -210,6 +210,21 @@ public final class HeroCarousel extends FrameLayout {
         card.setFocusable(true);
         card.setContentDescription("继续游玩：" + game.title + "，近 7 天 "
                 + TimeText.steam(stat.totalMs) + "，点按查看详情");
+
+        // 封面：直接取系统里这款游戏「最新版本」的图标放大铺满，
+        // 叠一层暗化保证白字可读；系统更新图标后会跟着变。没有图标时退回渐变色。
+        Bitmap cover = AppIcons.load(context, game.pkg, Ui.dp(context, 240));
+        if (cover != null) {
+            ImageView coverView = new ImageView(context);
+            coverView.setImageBitmap(cover);
+            coverView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            card.addView(coverView, new FrameLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+            View scrim = new View(context);
+            scrim.setBackgroundColor(0x5C000000);
+            card.addView(scrim, new FrameLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        }
         Ui.pressScale(card);
         card.setOnClickListener(v -> {
             if (onClick != null) onClick.run(game);
@@ -236,25 +251,28 @@ public final class HeroCarousel extends FrameLayout {
         head.addView(badge);
         View headSpacer = new View(context);
         head.addView(headSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        int iconSize = Ui.dp(context, 42);
-        FrameLayout iconBox = new FrameLayout(context);
-        iconBox.setBackground(Ui.rounded(context, 0x33FFFFFF, 12));
-        iconBox.setClipToOutline(true);
-        head.addView(iconBox, new LinearLayout.LayoutParams(iconSize, iconSize));
         Holder holder = new Holder();
         holder.card = card;
-        holder.iconBox = iconBox;
-        Bitmap bitmap = AppIcons.load(context, game.pkg, iconSize);
-        if (bitmap != null) {
-            ImageView icon = new ImageView(context);
-            icon.setImageBitmap(bitmap);
-            icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            iconBox.addView(icon, new FrameLayout.LayoutParams(iconSize, iconSize));
-        } else {
-            TextView letter = Ui.text(context, game.title.isEmpty() ? "?"
-                            : game.title.substring(0, 1), 18f, onColor, Typeface.BOLD);
-            letter.setGravity(Gravity.CENTER);
-            iconBox.addView(letter, new FrameLayout.LayoutParams(iconSize, iconSize));
+        // 有封面图时不再放右上角小图标：图标已经是整张卡片的底了。
+        if (cover == null) {
+            int iconSize = Ui.dp(context, 42);
+            FrameLayout iconBox = new FrameLayout(context);
+            iconBox.setBackground(Ui.rounded(context, 0x33FFFFFF, 12));
+            iconBox.setClipToOutline(true);
+            head.addView(iconBox, new LinearLayout.LayoutParams(iconSize, iconSize));
+            holder.iconBox = iconBox;
+            Bitmap bitmap = AppIcons.load(context, game.pkg, iconSize);
+            if (bitmap != null) {
+                ImageView icon = new ImageView(context);
+                icon.setImageBitmap(bitmap);
+                icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                iconBox.addView(icon, new FrameLayout.LayoutParams(iconSize, iconSize));
+            } else {
+                TextView letter = Ui.text(context, game.title.isEmpty() ? "?"
+                                : game.title.substring(0, 1), 18f, onColor, Typeface.BOLD);
+                letter.setGravity(Gravity.CENTER);
+                iconBox.addView(letter, new FrameLayout.LayoutParams(iconSize, iconSize));
+            }
         }
         column.addView(head);
 
