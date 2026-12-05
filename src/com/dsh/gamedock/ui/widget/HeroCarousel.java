@@ -230,13 +230,19 @@ public final class HeroCarousel extends FrameLayout {
         if (cover != null) coverView.setImageBitmap(cover);
         card.addView(coverView, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        // 五段模糊叠出「从下往上」的渐变：底部最糊、往上逐级变轻。
-        // 先加高的（轻），后加低的（重），每层盖住下面几层的一部分。
+        // 用 14 段线性插值叠出「从下往上」的连续模糊：
+        // 每段约 6dp 一档、半径差 2px，肉眼几乎看不到断层。
         if (cover != null && android.os.Build.VERSION.SDK_INT >= 31) {
-            int[] heights = {118, 100, 82, 64, 46};
-            float[] radii = {4f, 8f, 13f, 19f, 25f};
-            for (int i = 0; i < heights.length; i++) {
-                addBlurZone(card, context, cover, heights[i], radii[i]);
+            final int steps = 14;
+            final int topH = 122;
+            final int bottomH = 42;
+            final float minR = 3f;
+            final float maxR = 28f;
+            for (int i = 0; i < steps; i++) {
+                float t = i / (float) (steps - 1);
+                int height = Math.round(topH + (bottomH - topH) * t);
+                float radius = minR + (maxR - minR) * t;
+                addBlurZone(card, context, cover, height, radius);
             }
         }
         if (photo == null && !imageUrl.isEmpty()) {
