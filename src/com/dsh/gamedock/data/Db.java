@@ -1309,6 +1309,10 @@ public final class Db extends SQLiteOpenHelper {
                     fix.put("url", item.url);
                     fix.put("published_at", item.publishedAt);
                     fix.put("fetched_at", item.fetchedAt);
+                    // 配图地址也要补：旧条目第一次抓时没有图，重新抓取后应更新。
+                    if (item.imageUrl != null && !item.imageUrl.isEmpty()) {
+                        fix.put("image_url", item.imageUrl);
+                    }
                     db.update("news", fix, "id=?", new String[]{item.id});
                 }
             }
