@@ -1249,25 +1249,18 @@ public final class Db extends SQLiteOpenHelper {
     // ------------------------------------------------------------------
 
     /**
-     * 头版封面：只认「更新 / 版本 / 预告 / PV」这四类资讯的配图
-     * （官方宣传图、版本长图、PV 封面）；没有合适的就返回空，卡片回退游戏图标，
-     * 不再拿同人创作、活动征集之类的图凑数。
+     * 头版封面：只取 B 站**视频**的封面（`/video/BV…` 的条目）。
+     * 视频封面通常是官方 PV / EP 的竖版宣传图，比专栏配图、官网公告图更接近
+     * 商店里的"游戏宣传图"；没有视频封面就返回空，卡片回退游戏图标。
      */
     public String latestNewsImageForPkg(String pkg) {
         if (pkg == null || pkg.isEmpty()) return "";
-        String[] wanted = {"更新", "版本", "预告", "PV", "pv"};
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT image_url, title FROM news WHERE pkg=? AND image_url<>''"
-                        + " ORDER BY published_at DESC, fetched_at DESC LIMIT 20",
+                "SELECT image_url FROM news WHERE pkg=? AND image_url<>''"
+                        + " AND url LIKE '%/video/BV%'"
+                        + " ORDER BY published_at DESC, fetched_at DESC LIMIT 1",
                 new String[]{pkg})) {
-            while (c.moveToNext()) {
-                String url = c.getString(0);
-                String title = c.getString(1);
-                for (String key : wanted) {
-                    if (title != null && title.contains(key)) return url;
-                }
-            }
-            return "";
+            return c.moveToFirst() ? c.getString(0) : "";
         }
     }
 
