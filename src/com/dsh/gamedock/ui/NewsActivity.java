@@ -52,9 +52,6 @@ public final class NewsActivity extends Activity {
     private Theme theme;
     private LinearLayout list;
     private com.dsh.gamedock.ui.widget.FlowLayout chipsRow;
-    private FrameLayout drawerOverlay;
-    private LinearLayout drawerPanel;
-    private LinearLayout drawerList;
     private TextView subtitle;
     private ImageView refreshIcon;
     private FrameLayout refreshBox;
@@ -180,9 +177,9 @@ public final class NewsActivity extends Activity {
         // 标题 + 副标题（未读/总数），右侧给两个 44dp 按钮留位。
         LinearLayout titleBlock = Ui.column(this);
         titleBlock.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = Ui.text(this, "资讯", 18f, theme.onSurface, Typeface.BOLD);
+        TextView title = Ui.text(this, "资讯", 21f, theme.onSurface, Typeface.BOLD);
         titleBlock.addView(title);
-        subtitle = Ui.text(this, "", 11f, theme.onSurfaceVariant, Typeface.NORMAL);
+        subtitle = Ui.text(this, "", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
         titleBlock.addView(subtitle);
         FrameLayout.LayoutParams titleLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -232,80 +229,25 @@ public final class NewsActivity extends Activity {
             list.setPadding(Ui.dp(this, 20), Ui.dp(this, 2), Ui.dp(this, 20),
                     bottom + Ui.dp(this, 32));
         });
-        buildDrawer(window);
     }
 
-    /** 左侧筛选抽屉：游戏都放这里，游戏再多也不占顶部空间。 */
-    private void buildDrawer(FrameLayout window) {
-        drawerOverlay = new FrameLayout(this);
-        drawerOverlay.setBackgroundColor(0x99000000);
-        drawerOverlay.setVisibility(View.GONE);
-        drawerOverlay.setOnClickListener(v -> closeDrawer());
-        window.addView(drawerOverlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        drawerPanel = Ui.column(this);
-        drawerPanel.setBackgroundColor(theme.surfaceContainerHigh);
-        drawerPanel.setClickable(true);
-        FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
-                Ui.dp(this, 280), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START);
-        drawerOverlay.addView(drawerPanel, panelLp);
-
-        FrameLayout head = new FrameLayout(this);
-        drawerPanel.addView(head, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56)));
-        TextView headTitle = Ui.text(this, "筛选", 17f, theme.onSurface, Typeface.BOLD);
-        FrameLayout.LayoutParams headLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.START | Gravity.CENTER_VERTICAL);
-        headLp.leftMargin = Ui.dp(this, 20);
-        head.addView(headTitle, headLp);
-        View close = Ui.iconButton(this, theme, Icons.of("close"), 20, theme.onSurfaceVariant,
-                v -> closeDrawer());
-        FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams(
-                Ui.dp(this, 44), Ui.dp(this, 44), Gravity.END | Gravity.CENTER_VERTICAL);
-        closeLp.rightMargin = Ui.dp(this, 8);
-        head.addView(close, closeLp);
-
-        ScrollView drawerScroll = new ScrollView(this);
-        drawerScroll.setClipToPadding(false);
-        drawerPanel.addView(drawerScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        drawerList = Ui.column(this);
-        drawerList.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8),
-                Ui.dp(this, 24));
-        drawerScroll.addView(drawerList, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-    }
-
-    private void openDrawer() {
-        fillDrawer();
-        drawerOverlay.setVisibility(View.VISIBLE);
-        drawerOverlay.setAlpha(0f);
-        drawerPanel.setTranslationX(-Ui.dp(this, 280));
-        drawerOverlay.animate().alpha(1f).setDuration(Motion.duration(160)).start();
-        drawerPanel.animate().translationX(0f).setDuration(Motion.duration(220)).start();
-    }
-
-    private void closeDrawer() {
-        drawerOverlay.animate().alpha(0f).setDuration(Motion.duration(160))
-                .withEndAction(() -> drawerOverlay.setVisibility(View.GONE)).start();
-        drawerPanel.animate().translationX(-Ui.dp(this, 280))
-                .setDuration(Motion.duration(180)).start();
-    }
-
-    private void fillDrawer() {
-        drawerList.removeAllViews();
-        addDrawerRow("全部游戏", -1, selectedGame.isEmpty() && !unreadOnly);
+    /** 游戏筛选：底部弹出面板，选完即收起。 */
+    private void openFilterSheet() {
+        com.dsh.gamedock.ui.widget.Sheet sheet =
+                new com.dsh.gamedock.ui.widget.Sheet(this, theme, "筛选");
+        LinearLayout content = sheet.content();
+        addFilterRow(content, "全部游戏", -1, selectedGame.isEmpty() && !unreadOnly, sheet);
         if (lastUnreadTotal > 0 || unreadOnly) {
-            addDrawerRow("未读", lastUnreadTotal, unreadOnly);
+            addFilterRow(content, "未读", lastUnreadTotal, unreadOnly, sheet);
         }
         for (String game : lastGameSet) {
-            addDrawerRow(game, -1, game.equals(selectedGame));
+            addFilterRow(content, game, -1, game.equals(selectedGame), sheet);
         }
+        sheet.show();
     }
 
-    private void addDrawerRow(String label, int count, boolean current) {
+    private void addFilterRow(LinearLayout content, String label, int count, boolean current,
+                              com.dsh.gamedock.ui.widget.Sheet sheet) {
         com.dsh.gamedock.ui.widget.ListRow row =
                 new com.dsh.gamedock.ui.widget.ListRow(this, theme)
                         .title(label)
@@ -316,10 +258,10 @@ public final class NewsActivity extends Activity {
                             animateFilter = true;
                             applyFilter();
                             updateChips();
-                            closeDrawer();
+                            sheet.dismiss();
                         });
         if (current) row.status("当前", theme.primary);
-        drawerList.addView(row, new LinearLayout.LayoutParams(
+        content.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
@@ -538,13 +480,14 @@ public final class NewsActivity extends Activity {
             View box = (View) emptyFilterMain.getParent();
             if (box != null) box.setVisibility(none ? View.VISIBLE : View.GONE);
         }
+        String scope = selectedGame.isEmpty() ? "全部" : selectedGame;
         String sub;
         if (none) {
             sub = unreadOnly ? "没有未读资讯" : "暂无资讯";
         } else if (unreadVisible > 0) {
-            sub = unreadVisible + " 条未读 · 共 " + visibleCount + " 条";
+            sub = scope + " · " + unreadVisible + " 条未读 · 共 " + visibleCount + " 条";
         } else {
-            sub = "共 " + visibleCount + " 条 · 已全部已读";
+            sub = scope + " · 共 " + visibleCount + " 条";
         }
         lastSubtitle = sub;
         if (subtitle != null) subtitle.setText(sub);
@@ -617,7 +560,7 @@ public final class NewsActivity extends Activity {
             } else if ("UNREAD".equals(key)) {
                 unreadOnly = !unreadOnly;
             } else {
-                openDrawer();
+                openFilterSheet();
                 return;
             }
             // 只在已有卡片上切可见性：不重建列表，也就不会闪；
