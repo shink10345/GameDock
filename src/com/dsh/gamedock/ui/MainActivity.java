@@ -751,6 +751,19 @@ public final class MainActivity extends Activity implements Host {
     }
 
     @Override
+    public void refreshHeroCoverIfNeeded() {
+        if (libraryPage == null) return;
+        libraryPage.refreshHeroCovers();
+        io.execute(() -> {
+            try {
+                if (libraryPage.heroNeedsCover()) {
+                    com.dsh.gamedock.track.NewsFetcher.refreshNow(getApplicationContext());
+                }
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
     public void setHeroStyle(int style) {
         Prefs.get().setHeroStyle(style);
         if (libraryPage != null) libraryPage.setHeroStyle(style);

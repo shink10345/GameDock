@@ -796,6 +796,8 @@ public final class SettingsPage extends FrameLayout {
         coverSwitch.setOnCheckedChange(checked -> {
             Prefs.get().setHeroCoverStyle(checked);
             host.reloadLibrary();
+            // 开关一动就刷新一次头版：开的时候缺图还会立刻抓一次。
+            host.refreshHeroCoverIfNeeded();
         });
         LinearLayout coverRow = toggleRow(context, Icons.of("cardstyle"), "封面图与模糊",
                 "", coverSwitch);

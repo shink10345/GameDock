@@ -86,6 +86,9 @@ public interface Host {
     /** 头版背景：0 图标取色，1 跟随主题。 */
     void setHeroStyle(int style);
 
+    /** 「封面图与模糊」切换后：缺封面就抓一次，已有图则刷新头版。 */
+    void refreshHeroCoverIfNeeded();
+
     /** 外观设置里的“悬浮底栏”开关。 */
     void setFloatingNav(boolean enabled);
 
