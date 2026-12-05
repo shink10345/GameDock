@@ -21,13 +21,11 @@ import com.dsh.gamedock.util.AppIcons;
 
 /**
  * 游戏库卡片。三种样式共用同一套数据绑定，只换布局：
- * {@link #STYLE_STANDARD} 标准 2 列、{@link #STYLE_WIDE} 大图标 2 列、
- * {@link #STYLE_COMPACT} 紧凑单列行。
+ * {@link #STYLE_STANDARD} 标准 2 列、{@link #STYLE_COMPACT} 紧凑单列行。
  */
 public final class GameCard extends FrameLayout {
 
     public static final int STYLE_STANDARD = 0;
-    public static final int STYLE_WIDE = 1;
     public static final int STYLE_COMPACT = 2;
 
     /** 卡片点击：传入卡片当前绑定的 Game，避免回调持有旧对象。 */
@@ -97,16 +95,13 @@ public final class GameCard extends FrameLayout {
         if (compact) {
             iconSize = Ui.dp(context, 42);
             buildCompact(context);
-        } else if (style == STYLE_WIDE) {
-            iconSize = Ui.dp(context, 64);
-            buildWide(context);
         } else {
             iconSize = Ui.dp(context, 50);
             buildStandard(context);
         }
         setPadding(Ui.dp(context, compact ? 10 : 12), Ui.dp(context, compact ? 8 : 12),
                 Ui.dp(context, compact ? 12 : 12), Ui.dp(context, compact ? 8 : 11));
-        setMinimumHeight(Ui.dp(context, compact ? 72 : (style == STYLE_WIDE ? 176 : 128)));
+        setMinimumHeight(Ui.dp(context, compact ? 72 : 128));
         bind(game, active);
     }
 
@@ -156,55 +151,6 @@ public final class GameCard extends FrameLayout {
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         flp.topMargin = Ui.dp(context, 4);
-        column.addView(foot, flp);
-    }
-
-    /**
-     * 大图标 2 列：图标左对齐、标记在右上，名称 / 累计时长 / 状态 / 版本与渠道
-     * 依次向下排（原来全部居中堆叠，大卡反而比标准卡更难扫读）。
-     */
-    private void buildWide(Context context) {
-        LinearLayout column = Ui.column(context);
-        addView(column, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-        LinearLayout top = Ui.row(context);
-        top.setGravity(Gravity.TOP);
-        top.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
-        View spacer = new View(context);
-        top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        top.addView(markRow(context));
-        column.addView(top, new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-        LinearLayout titleRow = Ui.row(context);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleRow.addView(titleText(context), new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        titleLp.topMargin = Ui.dp(context, 12);
-        column.addView(titleRow, titleLp);
-
-        column.addView(durationText(context, 17f, Gravity.START),
-                new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-        metaView = metaText(context, Gravity.START);
-        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        metaLp.topMargin = Ui.dp(context, 2);
-        column.addView(metaView, metaLp);
-
-        LinearLayout foot = Ui.row(context);
-        foot.setGravity(Gravity.CENTER_VERTICAL);
-        chip = buildChip(context);
-        foot.addView(chip);
-        View footSpacer = new View(context);
-        foot.addView(footSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        infoView = infoText(context, Gravity.END);
-        foot.addView(infoView);
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        flp.topMargin = Ui.dp(context, 8);
         column.addView(foot, flp);
     }
 
@@ -271,7 +217,7 @@ public final class GameCard extends FrameLayout {
         iconView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         box.addView(iconView, new FrameLayout.LayoutParams(iconSize, iconSize));
 
-        letterView = Ui.text(context, "?", style == STYLE_WIDE ? 24f : 20f,
+        letterView = Ui.text(context, "?", 20f,
                 theme.onSurfaceVariant, Typeface.BOLD);
         letterView.setGravity(Gravity.CENTER);
         box.addView(letterView, new FrameLayout.LayoutParams(iconSize, iconSize));
@@ -285,7 +231,7 @@ public final class GameCard extends FrameLayout {
         return titleView;
     }
 
-    /** 收藏 / 置顶标记：图标行（标准）或名称行（大图标、紧凑）的右侧。 */
+    /** 收藏 / 置顶标记：图标行（标准）或名称行（紧凑）的右侧。 */
     private LinearLayout markRow(Context context) {
         LinearLayout row = Ui.row(context);
         row.setGravity(Gravity.CENTER_VERTICAL);

@@ -770,8 +770,7 @@ public final class MainActivity extends Activity implements Host {
         }
         if (pkgs.isEmpty()) return;
         int style = Prefs.get().cardStyle();
-        int cardSize = Ui.dp(this, style == com.dsh.gamedock.ui.widget.GameCard.STYLE_COMPACT ? 42
-                : style == com.dsh.gamedock.ui.widget.GameCard.STYLE_WIDE ? 64 : 50);
+        int cardSize = Ui.dp(this, style == com.dsh.gamedock.ui.widget.GameCard.STYLE_COMPACT ? 42 : 50);
         if (Prefs.get().cardTint() == 0) {
             com.dsh.gamedock.util.AppIcons.prefetch(this, pkgs, cardSize, Ui.dp(this, 96));
         } else {

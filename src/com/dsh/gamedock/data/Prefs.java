@@ -514,9 +514,10 @@ public final class Prefs {
         sp.edit().putInt("sort_mode", Math.max(0, Math.min(6, mode))).apply();
     }
 
-    /** 游戏卡片样式：0 标准（2 列），1 大图标（2 列），2 紧凑列表（1 列）。 */
+    /** 游戏卡片样式：0 标准（2 列），2 紧凑列表（1 列）；已移除的 1（大图标）按 0 返回。 */
     public int cardStyle() {
-        return Math.max(0, Math.min(2, sp.getInt("card_style", 0)));
+        int style = Math.max(0, Math.min(2, sp.getInt("card_style", 0)));
+        return style == 1 ? 0 : style;
     }
 
     public void setCardStyle(int style) {

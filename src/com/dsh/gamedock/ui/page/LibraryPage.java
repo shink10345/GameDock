@@ -777,14 +777,7 @@ public final class LibraryPage extends FrameLayout {
     }
 
     private String styleName() {
-        switch (cardStyle) {
-            case GameCard.STYLE_WIDE:
-                return "大图标";
-            case GameCard.STYLE_COMPACT:
-                return "紧凑列表";
-            default:
-                return "标准";
-        }
+        return cardStyle == GameCard.STYLE_COMPACT ? "紧凑列表" : "标准";
     }
 
     private void updateStyleButton() {
@@ -812,12 +805,13 @@ public final class LibraryPage extends FrameLayout {
 
     private void showCardStyle() {
         Sheet sheet = new Sheet(getContext(), theme, "卡片样式");
-        String[] labels = {"标准", "大图标", "紧凑列表"};
-        String[] subs = {"两列卡片：图标、名称、上次游玩、版本与累计",
-                "两列大图标，名称与信息居中显示", "单列一行，一屏能看更多游戏"};
-        for (int i = 0; i < labels.length; i++) {
-            final int style = i;
-            sheet.addAction(i == cardStyle ? Icons.of("check") : 0, labels[i], subs[i],
+        int[] styles = {GameCard.STYLE_STANDARD, GameCard.STYLE_COMPACT};
+        String[] labels = {"标准", "紧凑列表"};
+        String[] subs = {"两列卡片：图标、名称、累计时长、状态与版本",
+                "单列一行，一屏能看更多游戏"};
+        for (int i = 0; i < styles.length; i++) {
+            final int style = styles[i];
+            sheet.addAction(style == cardStyle ? Icons.of("check") : 0, labels[i], subs[i],
                     () -> applyCardStyle(style), true);
         }
         sheet.show();
