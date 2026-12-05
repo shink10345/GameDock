@@ -37,8 +37,11 @@ public final class NewsNotifier {
     public static void notifyNew(Context context, List<NewsItem> items, int added) {
         if (!Prefs.get().newsNotify() || added <= 0 || items.isEmpty()) return;
         try {
-            NewsItem first = items.get(0);
-            String text = "《" + first.game + "》" + first.title;
+            NewsItem latest = items.get(0);
+            for (NewsItem item : items) {
+                if (item.publishedAt > latest.publishedAt) latest = item;
+            }
+            String text = "《" + latest.game + "》" + latest.title;
             if (added > 1) text += " 等 " + added + " 条";
             NotificationManager nm = context.getSystemService(NotificationManager.class);
             if (nm == null) return;

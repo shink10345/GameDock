@@ -1235,6 +1235,15 @@ public final class Db extends SQLiteOpenHelper {
     // 资讯
     // ------------------------------------------------------------------
 
+    /** 全部资讯 id，插入前用来判断哪些是真正新增的。 */
+    public java.util.Set<String> newsIds() {
+        java.util.HashSet<String> ids = new java.util.HashSet<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT id FROM news", null)) {
+            while (c.moveToNext()) ids.add(c.getString(0));
+        }
+        return ids;
+    }
+
     /** 批量写入资讯；返回真正新增（先前没有）的条数。 */
     public synchronized int insertNews(java.util.List<com.dsh.gamedock.core.NewsItem> items) {
         SQLiteDatabase db = getWritableDatabase();

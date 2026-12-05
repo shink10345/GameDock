@@ -149,8 +149,9 @@ public final class Prefs {
         sp.edit().putBoolean("news_enabled", value).apply();
     }
 
+    /** 默认关闭：没主动开启就不该弹系统通知。 */
     public boolean newsNotify() {
-        return sp.getBoolean("news_notify", true);
+        return sp.getBoolean("news_notify", false);
     }
 
     public void setNewsNotify(boolean value) {

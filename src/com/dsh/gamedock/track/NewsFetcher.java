@@ -109,15 +109,16 @@ public final class NewsFetcher {
         }
         if (wanted.isEmpty()) return;
         Context app = context.getApplicationContext();
-        new Thread(() -> fetchSources(app, wanted, true), "news-new-game").start();
+        // 新游戏自动补抓是静默行为，不弹通知。
+        new Thread(() -> fetchSources(app, wanted, false), "news-new-game").start();
     }
 
-    /** 打开软件时用：距上次检查超过 6 小时才联网。 */
+    /** 打开软件时用：距上次检查超过 6 小时才联网；用户已经在看资讯，不推通知。 */
     public static void maybeRefresh(Context context) {
         if (!Prefs.get().newsEnabled()) return;
         long now = System.currentTimeMillis();
         if (now - Prefs.get().newsLastCheck() < THROTTLE) return;
-        new Thread(() -> fetchAll(context.getApplicationContext(), true), "news-fetch").start();
+        new Thread(() -> fetchAll(context.getApplicationContext(), false), "news-fetch").start();
     }
 
     /** 同一时间只允许一次抓取：连点刷新/定时任务撞在一起时，后来的直接放弃。 */
@@ -166,9 +167,15 @@ public final class NewsFetcher {
         }
         long now = System.currentTimeMillis();
         for (NewsItem item : items) item.fetchedAt = now;
+        java.util.Set<String> existing = Db.get(context).newsIds();
         int added = Db.get(context).insertNews(items);
         if (added > 0 && notify) {
-            NewsNotifier.notifyNew(context, items, added);
+            // 只把「真正新增」的条目交给通知，避免用最新一次抓取里的旧公告当通知内容。
+            ArrayList<NewsItem> fresh = new ArrayList<>();
+            for (NewsItem item : items) {
+                if (!existing.contains(item.id)) fresh.add(item);
+            }
+            NewsNotifier.notifyNew(context, fresh.isEmpty() ? items : fresh, added);
         }
         return added;
     }
