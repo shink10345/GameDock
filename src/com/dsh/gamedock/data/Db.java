@@ -1253,17 +1253,26 @@ public final class Db extends SQLiteOpenHelper {
      * 视频封面通常是官方 PV / EP 的竖版宣传图，比专栏配图、官网公告图更接近
      * 商店里的"游戏宣传图"；没有视频封面就返回空，卡片回退游戏图标。
      */
-    /** 继续游玩头版：优先「最近一次更新」类资讯的图，没有再退回任意最新带图。 */
+    /** 只认「游戏内容」图：宣传/PV/预告/版本/更新，排除征集、同人、攻略等社区内容。 */
+    private static final String CONTENT_ONLY =
+            " AND (title LIKE '%PV%' OR title LIKE '%预告%' OR title LIKE '%版本%'"
+                    + " OR title LIKE '%更新%' OR title LIKE '%公测%' OR title LIKE '%上线%'"
+                    + " OR title LIKE '%宣传%' OR title LIKE '%前瞻%' OR title LIKE '%演示%'"
+                    + " OR title LIKE '%联动%' OR title LIKE '%角色%' OR title LIKE '%CG%'"
+                    + " OR title LIKE '%动画%' OR title LIKE '%活动%')"
+                    + " AND title NOT LIKE '%创作征集%' AND title NOT LIKE '%同人%'"
+                    + " AND title NOT LIKE '%征集%' AND title NOT LIKE '%攻略%'"
+                    + " AND title NOT LIKE '%评测%'";
+
+    /** 继续游玩头版（近方形大卡）：优先更新/宣传类资讯的图，再退回最新内容图。 */
     public String heroImageForPkg(String pkg) {
         if (pkg == null || pkg.isEmpty()) return "";
-        // 先在「最近一次更新」类资讯里找图（视频/专栏/官网都算），
-        // 没有再退回任意最新带图的资讯。
         String[] queries = {
                 "SELECT image_url FROM news WHERE pkg=? AND image_url<>''"
-                        + " AND (title LIKE '%更新%' OR title LIKE '%版本%' OR title LIKE '%预告%'"
-                        + " OR title LIKE '%PV%' OR title LIKE '%活动%')"
+                        + CONTENT_ONLY
                         + " ORDER BY published_at DESC, fetched_at DESC LIMIT 1",
                 "SELECT image_url FROM news WHERE pkg=? AND image_url<>''"
+                        + " AND title NOT LIKE '%创作征集%' AND title NOT LIKE '%同人%'"
                         + " ORDER BY published_at DESC, fetched_at DESC LIMIT 1",
         };
         for (String sql : queries) {
@@ -1274,11 +1283,12 @@ public final class Db extends SQLiteOpenHelper {
         return "";
     }
 
-    /** 全部游戏卡：直接取任意最新带图的资讯，不和头版抢「更新类」规则。 */
+    /** 全部游戏卡（竖版小卡）：同样只取内容类图，取最新一张。 */
     public String cardImageForPkg(String pkg) {
         if (pkg == null || pkg.isEmpty()) return "";
         try (Cursor c = getReadableDatabase().rawQuery(
                 "SELECT image_url FROM news WHERE pkg=? AND image_url<>''"
+                        + CONTENT_ONLY
                         + " ORDER BY published_at DESC, fetched_at DESC LIMIT 1",
                 new String[]{pkg})) {
             return c.moveToFirst() ? c.getString(0) : "";
