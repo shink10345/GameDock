@@ -57,6 +57,10 @@ public final class NewsActivity extends Activity {
     private FrameLayout refreshBox;
     private long lastRefreshAt;
     private ScrollView scroll;
+    private String lastSubtitle = "";
+    private final Runnable restoreSubtitle = () -> {
+        if (subtitle != null) subtitle.setText(lastSubtitle);
+    };
 
     private String filterGame = "";
     private String selectedGame = "";
@@ -241,7 +245,8 @@ public final class NewsActivity extends Activity {
         int scrollY = scroll == null ? 0 : scroll.getScrollY();
         parent.removeView(old);
         parent.addView(fresh);
-        if (scroll != null) scroll.post(() -> scroll.scrollTo(0, scrollY));
+        // 同步滚动：post 到下一帧会让内容先回顶部再跳回来，看起来又是一次闪。
+        if (scroll != null) scroll.scrollTo(0, scrollY);
     }
 
     private void renderContent(boolean enter) {
@@ -274,14 +279,17 @@ public final class NewsActivity extends Activity {
         }
 
         boolean empty = groups.isEmpty();
+        String sub;
         if (empty) {
-            subtitle.setText(!loadedOnce ? "正在收集官方公告与账号动态"
-                    : (items.isEmpty() ? "暂无资讯" : (unreadOnly ? "没有未读资讯" : "暂无资讯")));
+            sub = !loadedOnce ? "正在收集官方公告与账号动态"
+                    : (items.isEmpty() ? "暂无资讯" : (unreadOnly ? "没有未读资讯" : "暂无资讯"));
         } else if (unreadShown > 0) {
-            subtitle.setText(unreadShown + " 条未读 · 共 " + groups.size() + " 条");
+            sub = unreadShown + " 条未读 · 共 " + groups.size() + " 条";
         } else {
-            subtitle.setText("共 " + groups.size() + " 条 · 已全部已读");
+            sub = "共 " + groups.size() + " 条 · 已全部已读";
         }
+        lastSubtitle = sub;
+        subtitle.setText(sub);
 
         renderChips(gameSet, unreadTotal);
 
@@ -644,14 +652,16 @@ public final class NewsActivity extends Activity {
         if (refreshing) return;
         long now = android.os.SystemClock.elapsedRealtime();
         if (now - lastRefreshAt < REFRESH_COOLDOWN_MS) {
-            snackbar("刚刷新过，稍等几秒");
+            flashSubtitle("刚刷新过，稍等几秒");
             return;
         }
         lastRefreshAt = now;
         refreshing = true;
         setRefreshEnabled(false);
         spinRefresh();
-        snackbar("正在刷新资讯…");
+        // 不用 Toast 做刷新反馈：部分系统弹 Toast 会触发窗口 insets 变化，
+        // 整页重排一次，看起来就是「点一次闪一次」。
+        flashSubtitle("正在刷新资讯…");
         new Thread(() -> {
             int added;
             try {
@@ -665,10 +675,17 @@ public final class NewsActivity extends Activity {
                 setRefreshEnabled(true);
                 loadedOnce = true;
                 render();
-                snackbar(result > 0 ? "新增 " + result + " 条资讯"
-                        : (result < 0 ? "刷新失败，稍后再试" : "已是最新"));
+                if (result < 0) flashSubtitle("刷新失败，稍后再试");
             });
         }, "news-refresh").start();
+    }
+
+    /** 副标题临时显示一条状态，2 秒后恢复统计文案（只改文本，不重绘列表）。 */
+    private void flashSubtitle(String text) {
+        if (subtitle == null) return;
+        subtitle.setText(text);
+        subtitle.removeCallbacks(restoreSubtitle);
+        subtitle.postDelayed(restoreSubtitle, 2000);
     }
 
     /** 刷新进行中把按钮置灰并禁用，避免连点。 */
