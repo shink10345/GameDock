@@ -601,7 +601,28 @@ public final class NewsActivity extends Activity {
 
         LinearLayout meta = Ui.row(this);
         meta.setGravity(Gravity.CENTER_VERTICAL);
-        meta.addView(Ui.text(this, group.game, 11f, theme.primary, Typeface.BOLD));
+        // 游戏标识：带游戏图标 + 放大加粗的名字，一眼能认出是哪款游戏。
+        String pkg = group.items.isEmpty() ? "" : group.items.get(0).pkg;
+        if (pkg != null && !pkg.isEmpty()) {
+            android.graphics.Bitmap icon = com.dsh.gamedock.util.AppIcons.load(
+                    this, pkg, Ui.dp(this, 20));
+            if (icon != null) {
+                android.widget.ImageView iconView = new android.widget.ImageView(this);
+                iconView.setImageBitmap(icon);
+                iconView.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                android.graphics.drawable.GradientDrawable mask =
+                        new android.graphics.drawable.GradientDrawable();
+                mask.setColor(0x00000000);
+                mask.setCornerRadius(Ui.dpF(this, 5));
+                iconView.setBackground(mask);
+                iconView.setClipToOutline(true);
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                        Ui.dp(this, 20), Ui.dp(this, 20));
+                ilp.rightMargin = Ui.dp(this, 7);
+                meta.addView(iconView, ilp);
+            }
+        }
+        meta.addView(Ui.text(this, group.game, 13.5f, theme.primary, Typeface.BOLD));
         for (String source : sourcesOf(group)) {
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
