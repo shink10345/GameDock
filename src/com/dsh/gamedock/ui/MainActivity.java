@@ -119,6 +119,15 @@ public final class MainActivity extends Activity implements Host {
         buildScene(tab, -1, -1, -1, null, 0f, 0f);
         registerActiveReceiver();
         com.dsh.gamedock.track.NewsFetcher.maybeRefresh(this);
+        // 「关掉重开就刷新一次」：启动时头版还有游戏缺封面，就忽略 6 小时节流再抓一次。
+        io.execute(() -> {
+            try {
+                if (libraryPage != null && libraryPage.heroNeedsCover()) {
+                    com.dsh.gamedock.track.NewsFetcher.refreshNow(getApplicationContext());
+                }
+            } catch (Throwable ignored) {
+            }
+        });
         com.dsh.gamedock.track.NewsFetcher.refreshForNewGames(this);
     }
 

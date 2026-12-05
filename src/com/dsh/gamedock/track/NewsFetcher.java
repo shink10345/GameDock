@@ -119,6 +119,12 @@ public final class NewsFetcher {
         new Thread(() -> fetchSources(app, wanted, false), "news-new-game").start();
     }
 
+    /** 忽略节流立刻抓一次：启动时发现头版还有游戏缺封面图时用。 */
+    public static void refreshNow(Context context) {
+        if (!Prefs.get().newsEnabled()) return;
+        new Thread(() -> fetchAll(context.getApplicationContext(), false), "news-fetch").start();
+    }
+
     /** 打开软件时用：距上次检查超过 6 小时才联网；用户已经在看资讯，不推通知。 */
     public static void maybeRefresh(Context context) {
         if (!Prefs.get().newsEnabled()) return;

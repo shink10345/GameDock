@@ -281,6 +281,17 @@ public final class LibraryPage extends FrameLayout {
         applyHeroVisibility();
     }
 
+    /** 头版有没有游戏缺封面图（只在该样式开启时判断）。 */
+    public boolean heroNeedsCover() {
+        if (!Prefs.get().heroCoverStyle()) return false;
+        java.util.List<com.dsh.gamedock.core.GameStat> top = host.repo().topPlayed(3);
+        com.dsh.gamedock.data.Db db = com.dsh.gamedock.data.Db.get(getContext());
+        for (com.dsh.gamedock.core.GameStat stat : top) {
+            if (db.latestNewsImageForPkg(stat.game.pkg).isEmpty()) return true;
+        }
+        return false;
+    }
+
     /** 头版封面刷新：DB 里有了新图后不用重启 App 也能显示。 */
     public void refreshHeroCovers() {
         if (hero != null) hero.refreshCovers();
