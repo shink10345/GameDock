@@ -537,10 +537,8 @@ public final class NewsActivity extends Activity {
             chip.setTextColor(selected ? theme.onPrimary : theme.onSurface);
             chip.setBackground(selected
                     ? Ui.rounded(this, theme.primary, com.dsh.gamedock.ui.M3E.SHAPE_FULL)
-                    : Ui.roundedStroke(this, theme.surfaceContainerHigh,
-                            com.dsh.gamedock.ui.M3E.SHAPE_FULL,
-                            com.dsh.gamedock.ui.theme.Theme.alpha(theme.outline,
-                                    theme.dark ? 0.24f : 0.16f), 1));
+                    : Ui.rounded(this, theme.surfaceContainerHigh,
+                            com.dsh.gamedock.ui.M3E.SHAPE_FULL));
             chip.setSelected(selected);
         }
     }
