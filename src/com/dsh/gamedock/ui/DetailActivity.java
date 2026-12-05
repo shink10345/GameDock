@@ -308,9 +308,14 @@ public final class DetailActivity extends Activity {
         java.util.List<com.dsh.gamedock.track.NewsDigest.Group> groups =
                 com.dsh.gamedock.track.NewsDigest.group(raw);
 
+        int unreadCount = 0;
+        for (com.dsh.gamedock.track.NewsDigest.Group g : groups) {
+            if (newsUnread(g)) unreadCount++;
+        }
+
         LinearLayout card = Ui.column(this);
         card.setBackground(Ui.card(this, theme));
-        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 6));
+        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 6));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(this, 12);
@@ -320,6 +325,10 @@ public final class DetailActivity extends Activity {
         head.setGravity(android.view.Gravity.CENTER_VERTICAL);
         head.addView(Ui.text(this, "资讯", 14f, theme.onSurface, Typeface.BOLD),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (unreadCount > 0) {
+            head.addView(Ui.text(this, unreadCount + " 条未读", 11f,
+                    theme.primary, Typeface.BOLD));
+        }
         View close = Ui.iconButton(this, theme, Icons.of("close"), 18,
                 theme.onSurfaceVariant, v -> {
                     com.dsh.gamedock.data.Prefs.get().setDetailNews(false);
@@ -330,21 +339,39 @@ public final class DetailActivity extends Activity {
                             .start();
                 });
         close.setContentDescription("关闭资讯");
-        head.addView(close, new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)));
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 36), Ui.dp(this, 36));
+        closeLp.leftMargin = Ui.dp(this, 6);
+        head.addView(close, closeLp);
         card.addView(head);
 
         int shown = Math.min(3, groups.size());
         for (int i = 0; i < shown; i++) {
             com.dsh.gamedock.track.NewsDigest.Group group = groups.get(i);
             if (i > 0) card.addView(Ui.divider(this, theme));
-            LinearLayout row = Ui.column(this);
-            row.setPadding(0, Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 10));
+
+            LinearLayout row = Ui.row(this);
+            row.setGravity(android.view.Gravity.TOP);
+            row.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 11));
             row.setClickable(true);
             row.setFocusable(true);
             Ui.setRipple(row, theme, com.dsh.gamedock.ui.M3E.SHAPE_M);
-            TextView title = Ui.text(this, group.title, 13.5f, theme.onSurface, Typeface.BOLD);
-            title.setMaxLines(2);
-            row.addView(title);
+
+            if (newsUnread(group)) {
+                View bar = new View(this);
+                bar.setBackground(Ui.rounded(this, theme.primary, 2));
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                        Ui.dp(this, 3), Ui.dp(this, 18));
+                blp.topMargin = Ui.dp(this, 3);
+                blp.rightMargin = Ui.dp(this, 10);
+                row.addView(bar, blp);
+            }
+
+            LinearLayout body = Ui.column(this);
+            row.addView(body, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            // 与资讯页一致：来源徽标 + 时间在上，标题在下。
             LinearLayout metaRow = Ui.row(this);
             metaRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
             int badgeIndex = 0;
@@ -357,12 +384,16 @@ public final class DetailActivity extends Activity {
             metaRow.addView(Ui.text(this, "  "
                             + com.dsh.gamedock.track.NewsFetcher.timeText(group.publishedAt),
                     10.5f, theme.onSurfaceVariant, Typeface.NORMAL));
-            metaRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-            if (newsUnread(group)) metaRow.addView(newsUnreadDot());
-            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+            body.addView(metaRow);
+
+            TextView title = Ui.text(this, group.title, 14f, theme.onSurface, Typeface.BOLD);
+            title.setMaxLines(2);
+            title.setLineSpacing(Ui.dp(this, 2), 1f);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            mlp.topMargin = Ui.dp(this, 4);
-            row.addView(metaRow, mlp);
+            tlp.topMargin = Ui.dp(this, 5);
+            body.addView(title, tlp);
+
             row.setOnClickListener(v -> {
                 for (com.dsh.gamedock.core.NewsItem item : group.items) {
                     com.dsh.gamedock.data.Db.get(this).markNewsRead(item.id);
@@ -378,12 +409,24 @@ public final class DetailActivity extends Activity {
 
         if (groups.size() > 3) {
             card.addView(Ui.divider(this, theme));
-            TextView more = Ui.text(this, "查看全部 " + groups.size() + " 条资讯",
-                    12f, theme.primary, Typeface.BOLD);
-            more.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
-            more.setClickable(true);
-            more.setOnClickListener(v -> NewsActivity.openForGame(this, game.pkg, game.title));
-            card.addView(more);
+            LinearLayout moreRow = Ui.row(this);
+            moreRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            moreRow.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+            moreRow.setClickable(true);
+            moreRow.setFocusable(true);
+            Ui.setRipple(moreRow, theme, com.dsh.gamedock.ui.M3E.SHAPE_M);
+            moreRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+            moreRow.addView(Ui.text(this, "查看全部 " + groups.size() + " 条",
+                    12f, theme.primary, Typeface.BOLD));
+            android.widget.ImageView arrow = new android.widget.ImageView(this);
+            arrow.setImageResource(Icons.of("chevron"));
+            arrow.setColorFilter(theme.primary);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                    Ui.dp(this, 14), Ui.dp(this, 14));
+            alp.leftMargin = Ui.dp(this, 2);
+            moreRow.addView(arrow, alp);
+            moreRow.setOnClickListener(v -> NewsActivity.openForGame(this, game.pkg, game.title));
+            card.addView(moreRow);
         }
     }
 
@@ -405,13 +448,6 @@ public final class DetailActivity extends Activity {
         tv.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
         tv.setBackground(Ui.rounded(this, bg, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
         return tv;
-    }
-
-    private TextView newsUnreadDot() {
-        TextView dot = Ui.text(this, "未读", 9.5f, theme.onPrimary, Typeface.BOLD);
-        dot.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
-        dot.setBackground(Ui.rounded(this, theme.primary, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
-        return dot;
     }
 
     private boolean newsUnread(com.dsh.gamedock.track.NewsDigest.Group group) {
