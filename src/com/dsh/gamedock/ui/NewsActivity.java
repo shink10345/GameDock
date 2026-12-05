@@ -248,19 +248,49 @@ public final class NewsActivity extends Activity {
 
     private void addFilterRow(LinearLayout content, String label, int count, boolean current,
                               com.dsh.gamedock.ui.widget.Sheet sheet) {
+        boolean all = "全部游戏".equals(label);
+        boolean unread = "未读".equals(label);
         com.dsh.gamedock.ui.widget.ListRow row =
                 new com.dsh.gamedock.ui.widget.ListRow(this, theme)
                         .title(label)
                         .subtitle(count >= 0 ? count + " 条" : "")
                         .clickable(() -> {
-                            selectedGame = "全部游戏".equals(label) ? "" : label;
-                            unreadOnly = "未读".equals(label);
+                            selectedGame = all ? "" : label;
+                            unreadOnly = unread;
                             animateFilter = true;
                             applyFilter();
                             updateChips();
                             sheet.dismiss();
                         });
         if (current) row.status("当前", theme.primary);
+        if (!all && !unread) {
+            // 星标：钉到筛选外（最多 3 个），再点一次取消。
+            boolean quick = Prefs.get().newsQuickGames().contains(label);
+            android.widget.ImageView star = new android.widget.ImageView(this);
+            star.setImageResource(Icons.of("star"));
+            star.setColorFilter(quick ? theme.primary : Theme.alpha(theme.onSurfaceVariant, 0.5f));
+            int pad = Ui.dp(this, 8);
+            star.setPadding(pad, pad, pad, pad);
+            star.setContentDescription(quick ? "取消快捷" : "设为快捷");
+            star.setOnClickListener(v -> {
+                java.util.LinkedHashSet<String> next =
+                        new java.util.LinkedHashSet<>(Prefs.get().newsQuickGames());
+                if (next.contains(label)) {
+                    next.remove(label);
+                } else if (next.size() < 3) {
+                    next.add(label);
+                } else {
+                    android.widget.Toast.makeText(this, "最多选 3 个快捷游戏",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Prefs.get().setNewsQuickGames(next);
+                buildChips(lastGameSet, lastUnreadTotal);
+                sheet.dismiss();
+                openFilterSheet();
+            });
+            row.trailing(star);
+        }
         content.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
@@ -499,10 +529,19 @@ public final class NewsActivity extends Activity {
         List<String> keys = new ArrayList<>();
         keys.add("ALL");
         if (unreadTotal > 0) keys.add("UNREAD");
-        // 前三个游戏直接露在筛选外，点一下就能切；其余游戏收进「筛选」面板。
+        // 快捷游戏（用户自选，最多 3 个）直接露在筛选外；没选就补前三个。
+        java.util.Set<String> quickSet = Prefs.get().newsQuickGames();
         int quick = 0;
         for (String game : gameSet) {
             if (quick >= 3) break;
+            if (quickSet.contains(game)) {
+                keys.add(game);
+                quick++;
+            }
+        }
+        for (String game : gameSet) {
+            if (quick >= 3) break;
+            if (keys.contains(game)) continue;
             keys.add(game);
             quick++;
         }
