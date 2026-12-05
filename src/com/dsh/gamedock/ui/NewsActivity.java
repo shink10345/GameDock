@@ -363,15 +363,13 @@ public final class NewsActivity extends Activity {
     }
 
     /** 筛选切换：重建列表后整块淡入 + 轻微上移，避免瞬间替换看起来像闪屏。 */
+    /**
+     * 筛选切换：离屏重建后同帧替换即可。原先的整块淡入是从 alpha 0 渐显，
+     * 视觉上是内容先消失再浮现，反而更像「闪」；标签切换要的是干脆。
+     */
     private void renderFilter(Runnable change) {
         change.run();
         render();
-        list.animate().cancel();
-        list.setAlpha(0f);
-        list.setTranslationY(Ui.dp(this, 6));
-        list.animate().alpha(1f).translationY(0f)
-                .setDuration(Motion.duration(180))
-                .setInterpolator(Motion.STANDARD).start();
     }
 
     private void renderChips(LinkedHashSet<String> gameSet, int unreadTotal) {
