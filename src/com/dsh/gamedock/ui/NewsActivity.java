@@ -509,7 +509,9 @@ public final class NewsActivity extends Activity {
         chip.setClickable(true);
         chip.setOnClickListener(v -> {
             if ("ALL".equals(key)) {
+                // 点「全部」同时退出未读筛选，否则只点了未读就切不回全部。
                 selectedGame = "";
+                unreadOnly = false;
             } else if ("UNREAD".equals(key)) {
                 unreadOnly = !unreadOnly;
             } else {
