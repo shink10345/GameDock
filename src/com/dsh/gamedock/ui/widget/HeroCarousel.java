@@ -225,31 +225,16 @@ public final class HeroCarousel extends FrameLayout {
                 : com.dsh.gamedock.util.ImageCache.cached(context, imageUrl);
         Bitmap cover = photo != null ? photo
                 : AppIcons.load(context, game.pkg, Ui.dp(context, 240));
-        ImageView coverView = new ImageView(context);
-        coverView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        if (cover != null) coverView.setImageBitmap(cover);
+        // 封面：上半清晰、往下用 alpha 渐变过渡到模糊（连续过渡，没有分层断层）。
+        CoverImageView coverView = new CoverImageView(context);
+        if (cover != null) coverView.setCover(cover);
         card.addView(coverView, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        // 用 14 段线性插值叠出「从下往上」的连续模糊：
-        // 每段约 6dp 一档、半径差 2px，肉眼几乎看不到断层。
-        if (cover != null && android.os.Build.VERSION.SDK_INT >= 31) {
-            final int steps = 14;
-            final int topH = 122;
-            final int bottomH = 42;
-            final float minR = 3f;
-            final float maxR = 28f;
-            for (int i = 0; i < steps; i++) {
-                float t = i / (float) (steps - 1);
-                int height = Math.round(topH + (bottomH - topH) * t);
-                float radius = minR + (maxR - minR) * t;
-                addBlurZone(card, context, cover, height, radius);
-            }
-        }
         if (photo == null && !imageUrl.isEmpty()) {
             com.dsh.gamedock.util.ImageCache.load(context, imageUrl, Ui.dp(context, 480), bmp -> {
                 if (bmp == null || coverView.getParent() == null) return;
                 coverView.setAlpha(0f);
-                coverView.setImageBitmap(bmp);
+                coverView.setCover(bmp);
                 coverView.animate().alpha(1f).setDuration(Motion.duration(240)).start();
             });
         }
@@ -313,25 +298,6 @@ public final class HeroCarousel extends FrameLayout {
         holder.cta = cta;
         holders.add(holder);
         return card;
-    }
-
-    /** 在卡片底部叠一块「同图 + 指定模糊」的区域，用来做从下往上的渐变模糊。 */
-    private void addBlurZone(FrameLayout card, Context context, Bitmap cover,
-                             int heightDp, float radius) {
-        FrameLayout zone = new FrameLayout(context);
-        zone.setClipChildren(true);
-        card.addView(zone, new FrameLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, Ui.dp(context, heightDp), Gravity.BOTTOM));
-        ImageView img = new ImageView(context);
-        img.setImageBitmap(cover);
-        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, cardHeight, Gravity.TOP);
-        lp.topMargin = -cardHeight + Ui.dp(context, heightDp);
-        zone.addView(img, lp);
-        android.graphics.RenderEffect effect = android.graphics.RenderEffect.createBlurEffect(
-                radius, radius, android.graphics.Shader.TileMode.CLAMP);
-        img.setRenderEffect(effect);
     }
 
     private String lastPlayedText(GameStat stat) {
