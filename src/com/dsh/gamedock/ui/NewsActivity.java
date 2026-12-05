@@ -51,7 +51,7 @@ public final class NewsActivity extends Activity {
 
     private Theme theme;
     private LinearLayout list;
-    private LinearLayout chipsRow;
+    private com.dsh.gamedock.ui.widget.FlowLayout chipsRow;
     private TextView subtitle;
     private ImageView refreshIcon;
     private FrameLayout refreshBox;
@@ -206,14 +206,10 @@ public final class NewsActivity extends Activity {
         moreBox.setContentDescription("资讯设置");
 
         // 筛选行固定在顶栏下，不随列表滚走。
-        HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
-        chipsScroll.setHorizontalScrollBarEnabled(false);
-        chipsScroll.setClipToPadding(false);
-        chipsRow = Ui.row(this);
+        // 游戏筛选铺开成多行（自动换行），游戏再多也不用横向滑动。
+        chipsRow = new com.dsh.gamedock.ui.widget.FlowLayout(this);
         chipsRow.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), Ui.dp(this, 8));
-        chipsScroll.addView(chipsRow, new HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(chipsScroll, new LinearLayout.LayoutParams(
+        root.addView(chipsRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         scroll = new ScrollView(this);
@@ -468,8 +464,7 @@ public final class NewsActivity extends Activity {
         List<String> keys = new ArrayList<>();
         keys.add("ALL");
         if (unreadTotal > 0) keys.add("UNREAD");
-        // 游戏多的时候横向滑动找不动：游戏选择收进「按游戏」面板。
-        keys.add("PICK");
+        keys.addAll(gameSet);
         lastUnreadTotal = unreadTotal;
         if (!keys.equals(chipKeys)) {
             chipKeys.clear();
@@ -498,8 +493,8 @@ public final class NewsActivity extends Activity {
                 label = "未读 " + lastUnreadTotal;
                 selected = unreadOnly;
             } else {
-                label = selectedGame.isEmpty() ? "按游戏" : selectedGame;
-                selected = !selectedGame.isEmpty();
+                label = key;
+                selected = key.equals(selectedGame);
             }
             TextView chip = chipViews.get(i);
             chip.setText(label);
@@ -509,37 +504,6 @@ public final class NewsActivity extends Activity {
                     com.dsh.gamedock.ui.M3E.SHAPE_FULL));
             chip.setSelected(selected);
         }
-    }
-
-    /** 游戏多了以后横向 chips 滑不完：点「按游戏」弹出可滚动的选择面板。 */
-    private void openGameFilter() {
-        com.dsh.gamedock.ui.widget.Sheet sheet =
-                new com.dsh.gamedock.ui.widget.Sheet(this, theme, "选择游戏");
-        LinearLayout content = sheet.content();
-        addGameFilterRow(content, "全部游戏", selectedGame.isEmpty(), sheet);
-        for (String game : lastGameSet) {
-            addGameFilterRow(content, game, game.equals(selectedGame), sheet);
-        }
-        sheet.show();
-    }
-
-    private void addGameFilterRow(LinearLayout content, String label, boolean current,
-                                  com.dsh.gamedock.ui.widget.Sheet sheet) {
-        boolean all = "全部游戏".equals(label);
-        com.dsh.gamedock.ui.widget.ListRow row =
-                new com.dsh.gamedock.ui.widget.ListRow(this, theme)
-                        .title(label)
-                        .clickable(() -> {
-                            selectedGame = all ? "" : label;
-                            unreadOnly = false;
-                            animateFilter = true;
-                            applyFilter();
-                            updateChips();
-                            sheet.dismiss();
-                        });
-        if (current) row.status("当前", theme.primary);
-        content.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private TextView makeChip(String key) {
@@ -554,8 +518,7 @@ public final class NewsActivity extends Activity {
             } else if ("UNREAD".equals(key)) {
                 unreadOnly = !unreadOnly;
             } else {
-                openGameFilter();
-                return;
+                selectedGame = key;
             }
             // 只在已有卡片上切可见性：不重建列表，也就不会闪；
             // 新出现的卡片做一次轻淡入。
