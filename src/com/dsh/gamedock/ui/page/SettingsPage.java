@@ -218,8 +218,8 @@ public final class SettingsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         menuLp.topMargin = Ui.dp(getContext(), 12);
         parent.addView(card, menuLp);
-        int[] icons = {Icons.of("rec_record"), Icons.of("rec_palette"), Icons.of("rec_update"),
-                Icons.of("rec_data"), Icons.of("rec_info")};
+        int[] icons = {Icons.of("bolt"), Icons.of("tune"), Icons.of("download"),
+                Icons.of("upload"), Icons.of("info")};
         // 重要级：外观（最常改）/ 记录（核心功能）/ 资讯推送（高频入口）
         int[] primary = {1, 0};
         boolean first = true;
@@ -231,7 +231,7 @@ public final class SettingsPage extends FrameLayout {
         }
         addDivider(card);
         int unreadNews = com.dsh.gamedock.data.Db.get(getContext()).unreadNews();
-        statusRow(card, Icons.of("rec_newspaper"), "资讯推送",
+        statusRow(card, Icons.of("bell"), "资讯推送",
                 "官网公告与官方账号动态",
                 unreadNews > 0 ? unreadNews + " 条未读" : "", true, host::openNews);
 
@@ -270,7 +270,7 @@ public final class SettingsPage extends FrameLayout {
                 Prefs.get().setRootEnhance(checked);
                 host.snack(checked ? "已开启 Root 增强" : "已关闭 Root 增强");
             });
-            rootCard.addView(toggleRow(getContext(), Icons.of("rec_root"), "Root 增强",
+            rootCard.addView(toggleRow(getContext(), Icons.of("bolt"), "Root 增强",
                             rooted ? "已检测到 root · 返回手势整页位移 + 圆角"
                                     : "未检测到 root · 需在 root 管理器中授权本应用",
                             sw),
@@ -470,12 +470,12 @@ public final class SettingsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addDivider(card);
 
-        RowRef usage = statusRow(card, Icons.of("rec_usage"), "使用情况访问", null,
+        RowRef usage = statusRow(card, Icons.of("bolt"), "使用情况访问", null,
                 "", true, host::requestUsageAccess);
         usageStatus = usage.status;
         addDivider(card);
 
-        RowRef notif = statusRow(card, Icons.of("rec_notif"), "通知权限", null,
+        RowRef notif = statusRow(card, Icons.of("bell"), "通知权限", null,
                 "", true, host::requestNotifications);
         notificationStatus = notif.status;
     }
@@ -492,19 +492,19 @@ public final class SettingsPage extends FrameLayout {
                 com.dsh.gamedock.track.GameWatchService.start(context);
             }
         });
-        LinearLayout autoRow = toggleRow(context, Icons.of("rec_background"), "后台记录", null, autoSwitch);
+        LinearLayout autoRow = toggleRow(context, Icons.of("sync"), "后台记录", null, autoSwitch);
         card.addView(autoRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addDivider(card);
 
-        RowRef battery = statusRow(card, Icons.of("rec_battery"), "电池优化", null,
+        RowRef battery = statusRow(card, Icons.of("battery"), "电池优化", null,
                 "", true, host::grantBatteryExemption);
         batteryStatus = battery.status;
         addDivider(card);
 
         liveSwitch = new M3Switch(context, theme, Prefs.get().liveNotification());
         liveSwitch.setOnCheckedChange(checked -> Prefs.get().setLiveNotification(checked));
-        LinearLayout liveRow = toggleRow(context, Icons.of("rec_live"), "实时通知", null, liveSwitch);
+        LinearLayout liveRow = toggleRow(context, Icons.of("timer"), "实时通知", null, liveSwitch);
         card.addView(liveRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addDivider(card);
@@ -638,20 +638,20 @@ public final class SettingsPage extends FrameLayout {
         addDivider(section);
 
 
-        statusRow(section, Icons.of("rec_card"), "卡片", "继续游玩卡片与全部游戏卡片的背景取色", "", true,
+        statusRow(section, Icons.of("cardstyle"), "卡片", "继续游玩卡片与全部游戏卡片的背景取色", "", true,
                 () -> showPage(CARD_PAGE));
         addDivider(section);
-        statusRow(section, Icons.of("rec_nav"), "底栏", null, "", true, new Runnable() { // from class: com.dsh.gamedock.ui.page.SettingsPage$$ExternalSyntheticLambda30
+        statusRow(section, Icons.of("grid"), "底栏", null, "", true, new Runnable() { // from class: com.dsh.gamedock.ui.page.SettingsPage$$ExternalSyntheticLambda30
             @Override // java.lang.Runnable
             public final void run() {
                 SettingsPage.this.m132lambda$buildAppearance$13$comdshgamedockuipageSettingsPage();
             }
         });
         addDivider(section);
-        statusRow(section, Icons.of("rec_animation"), "动画", "页面切换与动画速率（全局生效）", "", true,
+        statusRow(section, Icons.of("bolt"), "动画", "页面切换与动画速率（全局生效）", "", true,
                 () -> showPage(ANIM_PAGE));
         addDivider(section);
-        int of = Icons.of("rec_hero");
+        int of = Icons.of("play");
         boolean heroEnabled = Prefs.get().heroEnabled();
         final Host host = this.host;
         
@@ -669,7 +669,7 @@ public final class SettingsPage extends FrameLayout {
                 Prefs.get().setFrostedGlass(z2);
             }
         });
-        section.addView(toggleRow(context, Icons.of("rec_blur"), "磨砂面板", null, m3Switch2), new LinearLayout.LayoutParams(-1, -2));
+        section.addView(toggleRow(context, Icons.of("tune"), "磨砂面板", null, m3Switch2), new LinearLayout.LayoutParams(-1, -2));
         addDivider(section);
     }
 
@@ -773,7 +773,7 @@ public final class SettingsPage extends FrameLayout {
         column4.setPadding(0, Ui.dp(context, 2.0f), 0, Ui.dp(context, 2.0f));
         M3Switch followSwitch = new M3Switch(context, this.theme, Prefs.get().animFollowSystem());
         followSwitch.setOnCheckedChange(checked -> Prefs.get().setAnimFollowSystem(checked));
-        column4.addView(toggleRow(context, Icons.of("rec_adaptive"), "跟随系统（自适应）", "", followSwitch));
+        column4.addView(toggleRow(context, Icons.of("bolt"), "跟随系统（自适应）", "", followSwitch));
         stat.addView(column4, new LinearLayout.LayoutParams(-1, -2));
     }
 
@@ -802,7 +802,7 @@ public final class SettingsPage extends FrameLayout {
             // 开关一动就刷新一次头版：开的时候缺图还会立刻抓一次。
             host.refreshHeroCoverIfNeeded();
         });
-        LinearLayout coverRow = toggleRow(context, Icons.of("rec_cover"), "封面图与模糊",
+        LinearLayout coverRow = toggleRow(context, Icons.of("cardstyle"), "封面图与模糊",
                 "", coverSwitch);
         block.addView(coverRow, new LinearLayout.LayoutParams(-1, -2));
         section.addView(block, new LinearLayout.LayoutParams(-1, -2));
@@ -828,7 +828,7 @@ public final class SettingsPage extends FrameLayout {
 
     private void buildNavPage(Context context) {
         LinearLayout card = section(null);
-        switchRow(card, Icons.of("rec_floating"), "悬浮底栏", null,
+        switchRow(card, Icons.of("grid"), "悬浮底栏", null,
                 Prefs.get().floatingNav(), host::setFloatingNav);
         addDivider(card);
 
@@ -1021,7 +1021,7 @@ public final class SettingsPage extends FrameLayout {
 
         M3Switch notify = new M3Switch(context, theme, Prefs.get().updateNotify());
         notify.setOnCheckedChange(checked -> Prefs.get().setUpdateNotify(checked));
-        card.addView(toggleRow(context, Icons.of("rec_update_bell"), "更新提醒", null, notify),
+        card.addView(toggleRow(context, Icons.of("bell"), "更新提醒", null, notify),
                 new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addDivider(card);
@@ -1034,12 +1034,12 @@ public final class SettingsPage extends FrameLayout {
             refreshState();
             if (checked) host.checkUpdates();
         });
-        card.addView(toggleRow(context, Icons.of("rec_cloud"), "联网检查商店更新", null, storeSwitch),
+        card.addView(toggleRow(context, Icons.of("download"), "联网检查商店更新", null, storeSwitch),
                 new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addDivider(card);
 
-        RowRef check = statusRow(card, Icons.of("rec_refresh_check"), "检查游戏更新", null,
+        RowRef check = statusRow(card, Icons.of("sync"), "检查游戏更新", null,
                 "", true, host::checkUpdates);
         updateStatus = check.status;
         // QA：长按“检查游戏更新”可模拟一条“可更新”结果，便于验证提示链路。
@@ -1049,19 +1049,19 @@ public final class SettingsPage extends FrameLayout {
         });
         addDivider(card);
 
-        RowRef available = statusRow(card, Icons.of("rec_update_list"), "可更新游戏", null,
+        RowRef available = statusRow(card, Icons.of("download"), "可更新游戏", null,
                 "", true, host::openStoreUpdates);
         availableStatus = available.status;
         addDivider(card);
 
-        statusRow(card, Icons.of("rec_history"), "更新记录", null, "", true, host::openUpdates);
+        statusRow(card, Icons.of("history"), "更新记录", null, "", true, host::openUpdates);
     }
 
     private void buildData(Context context) {
         LinearLayout card = section(null);
         // 登录 B 站：抓资讯不再被匿名风控限制（扫码或手机号都行）。
         boolean loggedIn = !Prefs.get().biliCookie().isEmpty();
-        statusRow(card, Icons.of("rec_account"), "B 站账号",
+        statusRow(card, Icons.of("verified"), "B 站账号",
                 loggedIn ? "已登录 · 点按退出" : "扫码或手机号登录",
                 loggedIn ? "已登录" : "", true,
                 () -> {
@@ -1077,17 +1077,17 @@ public final class SettingsPage extends FrameLayout {
                             }).show();
                 });
         addDivider(card);
-        switchRow(card, Icons.of("rec_news_sync"), "新游戏自动获取资讯",
+        switchRow(card, Icons.of("sync"), "新游戏自动获取资讯",
                 "连接 Wi-Fi 时抓取资讯与封面", Prefs.get().newsAutoNewGames(), value -> {
                     Prefs.get().setNewsAutoNewGames(value);
                     if (value) host.refreshHeroCoverIfNeeded();
                 });
         addDivider(card);
-        switchRow(card, Icons.of("rec_mobile"), "移动网络下也获取",
+        switchRow(card, Icons.of("phone"), "移动网络下也获取",
                 "默认只在 Wi-Fi 下自动抓取", Prefs.get().newsAutoMobile(),
                 Prefs.get()::setNewsAutoMobile);
         addDivider(card);
-        statusRow(card, Icons.of("rec_backup"), "备份数据", null, "", true, host::backupData);
+        statusRow(card, Icons.of("upload"), "备份数据", null, "", true, host::backupData);
         addDivider(card);
 
         LinearLayout autoBlock = Ui.column(context);
@@ -1105,37 +1105,37 @@ public final class SettingsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addDivider(card);
 
-        RowRef dir = statusRow(card, Icons.of("rec_folder"), "备份位置", null,
+        RowRef dir = statusRow(card, Icons.of("download"), "备份位置", null,
                 "", true, host::chooseBackupFolder);
         backupDirStatus = dir.status;
         addDivider(card);
 
-        statusRow(card, Icons.of("rec_backup_now"), "立即备份", null, "", true, host::backupNow);
+        statusRow(card, Icons.of("sync"), "立即备份", null, "", true, host::backupNow);
         addDivider(card);
 
-        RowRef last = statusRow(card, Icons.of("rec_clock"), "上次备份", null,
+        RowRef last = statusRow(card, Icons.of("clock"), "上次备份", null,
                 "", false, this::showBackupInfo);
         backupTimeStatus = last.status;
         addDivider(card);
-        statusRow(card, Icons.of("rec_restore"), "恢复数据", null, "", true, host::restoreData);
+        statusRow(card, Icons.of("history"), "恢复数据", null, "", true, host::restoreData);
         addDivider(card);
-        statusRow(card, Icons.of("rec_file_export"), "导出 CSV", null, "", true, host::exportCsv);
+        statusRow(card, Icons.of("download"), "导出 CSV", null, "", true, host::exportCsv);
         addDivider(card);
-        statusRow(card, Icons.of("rec_import"), "重新导入历史", null, "", true, host::syncHistory);
+        statusRow(card, Icons.of("refresh"), "重新导入历史", null, "", true, host::syncHistory);
         addDivider(card);
-        RowRef health = statusRow(card, Icons.of("rec_health"), "数据体检", null,
+        RowRef health = statusRow(card, Icons.of("verified"), "数据体检", null,
                 "", true, host::openDataHealth);
         healthStatus = health.status;
         addDivider(card);
-        statusRow(card, Icons.of("rec_bug"), "识别诊断", null, "", true, host::openDiagnostics);
+        statusRow(card, Icons.of("bug"), "识别诊断", null, "", true, host::openDiagnostics);
         sysProcDivider = addDivider(card);
-        sysProcRow = statusRow(card, Icons.of("rec_cpu"), "系统进程",
+        sysProcRow = statusRow(card, Icons.of("grid"), "系统进程",
                 "LSPosed 模块读取系统级运行进程", "", true, host::openSysProc).row;
         addDivider(card);
         applySysProcVisibility();
-        statusRow(card, Icons.of("rec_hide"), "已隐藏的游戏", null, "", true, host::openHiddenGames);
+        statusRow(card, Icons.of("hide"), "已隐藏的游戏", null, "", true, host::openHiddenGames);
         addDivider(card);
-        RowRef clear = statusRow(card, Icons.of("rec_delete"), "清除统计数据", null,
+        RowRef clear = statusRow(card, Icons.of("delete"), "清除统计数据", null,
                 "", true, () -> new M3Dialog(context, theme, "清除统计数据？",
                         "将删除本机记录的全部游玩记录与启动历史，无法恢复。",
                         "取消", "清除", theme.error, host::clearStats).show());
@@ -1221,20 +1221,20 @@ public final class SettingsPage extends FrameLayout {
 
     private void buildAbout(Context context) {
         LinearLayout card = section(null);
-        RowRef version = statusRow(card, Icons.of("rec_info_app"), "游迹 · GameTrace",
+        RowRef version = statusRow(card, Icons.of("info"), "游迹 · GameTrace",
                 versionLabel(context), "点击检查更新", true, () -> checkGithubUpdate(context));
         version.row.setOnLongClickListener(v -> {
             host.simulateUpdate();
             return true;
         });
         addDivider(card);
-        statusRow(card, Icons.of("rec_history_list"), "更新历史", "查看历代版本与主要变化",
+        statusRow(card, Icons.of("history"), "更新历史", "查看历代版本与主要变化",
                 "", true, host::openChangelog);
         addDivider(card);
-        statusRow(card, Icons.of("rec_devices"), "全平台架构",
+        statusRow(card, Icons.of("phone"), "全平台架构",
                 "专注移动板块；PC 板块暂未启用", "", false, this::onArchTap);
         addDivider(card);
-        statusRow(card, Icons.of("rec_license"), "Material Symbols", "Apache License 2.0 · Google LLC", "", false, null);
+        statusRow(card, Icons.of("verified"), "Material Symbols", "Apache License 2.0 · Google LLC", "", false, null);
 
         buildRootSection(context);
         if (Prefs.get().rootEnhance()) refreshRootState();
@@ -1306,7 +1306,7 @@ public final class SettingsPage extends FrameLayout {
         card.setPadding(Ui.dp(context, 6), Ui.dp(context, 4),
                 Ui.dp(context, 6), Ui.dp(context, 4));
 
-        RowRef root = statusRow(card, Icons.of("rec_root_perm"), "Root 权限",
+        RowRef root = statusRow(card, Icons.of("verified"), "Root 权限",
                 "读取系统级数据需要 root", "", false, () -> {
                     com.dsh.gamedock.core.RootBridge.probe();
                     refreshRootState();
@@ -1320,13 +1320,13 @@ public final class SettingsPage extends FrameLayout {
             com.dsh.gamedock.core.RealUsage.invalidate();
             refreshRootState();
         });
-        card.addView(toggleRow(context, Icons.of("rec_timer_live"), "真实使用时长",
+        card.addView(toggleRow(context, Icons.of("timer"), "真实使用时长",
                 "来自 UsagePlus：只在亮屏且解锁时计时", realUsageSwitch),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT));
         addDivider(card);
 
-        RowRef up = statusRow(card, Icons.of("rec_puzzle"), "UsagePlus",
+        RowRef up = statusRow(card, Icons.of("sync"), "UsagePlus",
                 "com.dsh.usageplus · 点按刷新", "", false, () -> {
                     com.dsh.gamedock.core.RealUsage.invalidate();
                     refreshRootState();
