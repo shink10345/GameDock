@@ -68,6 +68,7 @@ public final class GameCard extends FrameLayout {
     /** 标准卡是否套用「封面图 + 模糊」（受头版那个开关控制）。 */
     private boolean coverStyle;
     private CoverImageView coverView;
+    private View coverMask;
 
     public GameCard(Context context, Theme theme, Game game, boolean active,
                     OnGame onClick, OnGame onLongClick) {
@@ -402,6 +403,14 @@ public final class GameCard extends FrameLayout {
         coverView.setCover(cover);
         // 小卡文字分布在中部/底部，按整卡亮度判断反色。
         boolean bright = CoverImageView.isBrightOverall(cover);
+        // 封面上压一层很淡的纱：亮图压白、暗图压黑，把文字对比度拉出来，
+        // 同时让封面"退后"一点，不再和图里的字抢注意力。
+        if (coverMask == null) {
+            coverMask = new View(getContext());
+            addView(coverMask, 1, new LayoutParams(LayoutParams.MATCH_PARENT,
+                    LayoutParams.MATCH_PARENT));
+        }
+        coverMask.setBackgroundColor(bright ? 0x66FFFFFF : 0x59000000);
         onCardTitle = bright ? 0xFF1B1B1F : 0xFFFFFFFF;
         onCardMuted = bright ? 0xB31B1B1F : 0xB3FFFFFF;
         if (titleView != null) {
