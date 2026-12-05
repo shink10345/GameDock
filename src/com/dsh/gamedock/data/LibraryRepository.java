@@ -304,19 +304,6 @@ public final class LibraryRepository {
         prefs.setLastScan(System.currentTimeMillis());
     }
 
-    /** 统计期间可能结束的“进行中”记录，过期后按最后心跳收尾。 */
-    public void repairOpenSessions() {
-        db.closeStale(System.currentTimeMillis(), 120_000L);
-    }
-
-    public Set<String> knownPackages(boolean includeHidden) {
-        HashSet<String> set = new HashSet<>();
-        for (Game g : db.allGames()) {
-            if (g.installed && (includeHidden || !g.hidden)) set.add(g.pkg);
-        }
-        return set;
-    }
-
     public Set<String> trackablePackages() {
         HashSet<String> set = new HashSet<>();
         java.util.Set<String> noTrack = com.dsh.gamedock.data.Prefs.get().noTrack();
@@ -501,19 +488,6 @@ public final class LibraryRepository {
         return d;
     }
 
-    public long[] weekBuckets(String pkg) {
-        long now = System.currentTimeMillis();
-        StatRange.Frame week = StatRange.WEEK.frame(now);
-        long[] out = new long[week.bucketCount()];
-        for (SessionRow row : db.sessionsBetween(week.start, now)) {
-            if (!row.pkg.equals(pkg)) continue;
-            long from = Math.max(week.start, row.start);
-            long to = Math.min(now, row.effectiveEnd(now));
-            if (to > from) week.distribute(from, to, out);
-        }
-        return out;
-    }
-
     public String[] weekLabels() {
         return StatRange.WEEK.frame(System.currentTimeMillis()).labels;
     }
@@ -605,15 +579,4 @@ public final class LibraryRepository {
         return intent;
     }
 
-    /** 在应用内启动时补一次“启动”记录；10 秒内已有时长服务记录的启动则跳过。 */
-    public void noteLaunch(String pkg) {
-        long now = System.currentTimeMillis();
-        if (!db.hasLaunchNear(pkg, now, 10_000L)) {
-            db.insertLaunch(pkg, now, 1);
-        }
-    }
-
-    public void repairAfterCrash() {
-        db.closeStale(System.currentTimeMillis(), 120_000L);
-    }
 }

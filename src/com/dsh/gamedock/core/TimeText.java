@@ -111,11 +111,6 @@ public final class TimeText {
         return MDHM.format(t);
     }
 
-    public static String date(long ts) {
-        if (ts <= 0) return "—";
-        return MD.format(Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()));
-    }
-
     public static String fullDate(long ts) {
         if (ts <= 0) return "—";
         return YMD.format(Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()));

@@ -178,23 +178,8 @@ public final class Sheet extends Dialog {
         panel.setLayoutParams(lp);
     }
 
-    public Sheet setTitle(String title) {
-        titleView.setText(title);
-        titleView.setVisibility(title == null || title.isEmpty() ? View.GONE : View.VISIBLE);
-        return this;
-    }
-
     public LinearLayout content() {
         return content;
-    }
-
-    public void addSectionLabel(String text) {
-        TextView tv = Ui.text(context, text, 12f, theme.primary, Typeface.BOLD);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Ui.dp(context, 14);
-        lp.bottomMargin = Ui.dp(context, 4);
-        content.addView(tv, lp);
     }
 
     /** 面板动作行：与设置页状态行共用 {@link ListRow}，尺寸与配色一致。 */

@@ -61,7 +61,6 @@ public final class LibraryPage extends FrameLayout {
     private View searchWrap;
     private EditText searchInput;
     private View clearButton;
-    private final LinearLayout recentBar;
     private final LinearLayout heroSection;
     private HeroCarousel hero;
     private final View banner;
@@ -150,14 +149,6 @@ public final class LibraryPage extends FrameLayout {
         searchWrap = buildSearchBar(context);
         root.addView(searchWrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        recentBar = Ui.row(context);
-        recentBar.setVisibility(GONE);
-        LinearLayout.LayoutParams recentLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        recentLp.leftMargin = Ui.dp(context, 20);
-        recentLp.rightMargin = Ui.dp(context, 12);
-        root.addView(recentBar, recentLp);
-
         scroll = new ScrollView(context);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
@@ -370,7 +361,6 @@ public final class LibraryPage extends FrameLayout {
         if (!isSearchOpen()) return false;
         searchWrap.setVisibility(GONE);
         clearButton.setVisibility(GONE);
-        recentBar.setVisibility(GONE);
         query = "";
         searchInput.setText("");
         render(false);
@@ -941,35 +931,6 @@ public final class LibraryPage extends FrameLayout {
         android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager)
                 getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
         if (im != null) im.showSoftInput(searchInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
-        refreshRecentBar();
-    }
-
-    private void refreshRecentBar() {
-        recentBar.removeAllViews();
-        List<String> recent = Prefs.get().recentSearch();
-        if (recent.isEmpty()) {
-            recentBar.setVisibility(GONE);
-            return;
-        }
-        recentBar.setVisibility(VISIBLE);
-        recentBar.setPadding(0, Ui.dp(getContext(), 6), 0, 0);
-        recentBar.addView(Ui.text(getContext(), "最近", 11f,
-                theme.onSurfaceVariant, Typeface.NORMAL));
-        for (String q : recent) {
-            TextView chip = Ui.text(getContext(), q, 12f, theme.onSurfaceVariant, Typeface.NORMAL);
-            chip.setPadding(Ui.dp(getContext(), 10), Ui.dp(getContext(), 5),
-                    Ui.dp(getContext(), 10), Ui.dp(getContext(), 5));
-            chip.setBackground(Ui.rounded(getContext(), theme.surfaceContainerHigh, M3E.SHAPE_FULL));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.leftMargin = Ui.dp(getContext(), 8);
-            chip.setClickable(true);
-            chip.setOnClickListener(v -> {
-                searchInput.setText(q);
-                searchInput.setSelection(q.length());
-            });
-            recentBar.addView(chip, lp);
-        }
     }
 
     private void updateSubtitle() {

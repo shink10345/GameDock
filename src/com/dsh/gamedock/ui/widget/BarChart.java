@@ -92,11 +92,6 @@ public final class BarChart extends View {
         textPaint.setTextAlign(Paint.Align.CENTER);
     }
 
-    public void setTheme(Theme theme) {
-        this.theme = theme;
-        invalidate();
-    }
-
     public void setOnSelect(OnSelect listener) {
         this.listener = listener;
     }
@@ -159,11 +154,6 @@ public final class BarChart extends View {
 
     public int selected() {
         return selected;
-    }
-
-    public void clearSelection() {
-        selected = -1;
-        invalidate();
     }
 
     @Override

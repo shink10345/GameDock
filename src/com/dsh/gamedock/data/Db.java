@@ -1231,19 +1231,6 @@ public final class Db extends SQLiteOpenHelper {
     // kv
     // ---------------------------------------------------------------------
 
-    public void putKv(String key, String value) {
-        ContentValues cv = new ContentValues();
-        cv.put("k", key);
-        cv.put("v", value);
-        getWritableDatabase().insertWithOnConflict("kv", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
-    }
-
-    public String getKv(String key) {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT v FROM kv WHERE k=?", new String[]{key})) {
-            return c.moveToFirst() ? c.getString(0) : null;
-        }
-    }
-
     // ------------------------------------------------------------------
     // 资讯
     // ------------------------------------------------------------------

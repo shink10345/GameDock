@@ -211,8 +211,7 @@ gamedock/
 - **通知操作**：`GameWatchService` 三个 action —— `ACTION_PAUSE`（`Prefs.pauseUntil = now + 1h`，`engine.finish` 收尾后
   暂停期间直接丢弃 UsageEvents，到点 `primeState` 恢复）、`ACTION_STOP`、`ACTION_RESUME`；
   「打开详情」用 `DetailActivity.EXTRA_PKG`，无正在玩的游戏时回 `MainActivity`。
-- **搜索**：`util/Pinyin`（ICU Han-Latin 逐字转写 + LRU 缓存）给标题/标签/备注生成首字母与全拼；
-  `Prefs.recentSearch/addRecentSearch/clearRecentSearch` 保存最近 5 条；搜索框展开且关键词为空时显示 chips。
+- **搜索**：`util/Pinyin`（ICU Han-Latin 逐字转写 + LRU 缓存）给标题/标签/备注生成首字母与全拼。
 
 ## 7. 数据模型（v5）
 

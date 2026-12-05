@@ -267,35 +267,6 @@ public final class Prefs {
         return sb.toString();
     }
 
-    /** 最近搜索关键词（最新在前，最多 5 个）。 */
-    public java.util.List<String> recentSearch() {
-        java.util.List<String> list = new java.util.ArrayList<>();
-        String raw = sp.getString("recent_search", "");
-        if (raw == null || raw.isEmpty()) return list;
-        for (String part : raw.split("\u0001")) {
-            if (!part.trim().isEmpty()) list.add(part.trim());
-        }
-        return list;
-    }
-
-    public void addRecentSearch(String query) {
-        String q = query == null ? "" : query.trim();
-        if (q.isEmpty() || q.length() > 40) return;
-        java.util.List<String> list = recentSearch();
-        list.remove(q);
-        list.add(0, q);
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < Math.min(5, list.size()); i++) {
-            if (i > 0) sb.append('\u0001');
-            sb.append(list.get(i));
-        }
-        sp.edit().putString("recent_search", sb.toString()).apply();
-    }
-
-    public void clearRecentSearch() {
-        sp.edit().remove("recent_search").apply();
-    }
-
     /** 通知栏“暂停”的时长（分钟），固定四档。 */
     public int pauseMinutes() {
         int v = sp.getInt("pause_minutes", 60);

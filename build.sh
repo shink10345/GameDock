@@ -22,7 +22,7 @@ BUILD="$ROOT/build"
 DIST="$ROOT/dist"
 KS="$ROOT/gamedock.keystore"
 KS_PASS=gamedock-local
-VERSION_CODE=245
+VERSION_CODE=246
 VERSION_NAME=0.47.3
 
 CLEAN=0
@@ -126,7 +126,7 @@ fi
 # ---- 5. 打包（每次必做，很快）----
 echo "==> package dex"
 cp "$BUILD/app-unsigned.apk" "$BUILD/app-packed.apk"
-( cd "$BUILD/dex" && zip -q -j "$BUILD/app-packed.apk" classes.dex )
+( cd "$BUILD/dex" && touch -d '1980-01-01 00:00:00' classes.dex && zip -q -j "$BUILD/app-packed.apk" classes.dex )
 
 echo "==> zipalign"
 "$BT/zipalign" -f -p 4 "$BUILD/app-packed.apk" "$BUILD/aligned.apk"
@@ -144,6 +144,7 @@ echo "==> sign"
   --ks "$KS" --ks-key-alias gamedock \
   --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
   --min-sdk-version 26 \
+  --v1-signing-enabled false \
   --out "$DIST/GameDock.apk" "$BUILD/aligned.apk"
 
 # ---- 6. 产物自检：签名有效 + 包名/版本与 build.sh 一致 ----

@@ -301,13 +301,4 @@ public final class SwipePager extends FrameLayout {
             animator = null;
         }
     }
-
-    /** 外部（如系统返回）中断拖动时回到最近页。 */
-    public void cancelDrag() {
-        if (!dragging) return;
-        dragging = false;
-        draggingStarted = false;
-        recycleTracker();
-        animateOffset(nearestPage(), SETTLE_MS, true);
-    }
 }

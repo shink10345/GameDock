@@ -343,8 +343,6 @@
 
 - **拼音搜索**：`util/Pinyin` 用系统 ICU 的 Han-Latin 逐字转写生成「首字母 + 全拼」（LRU 缓存 256 条），
   不打包拼音表、不联网。`LibraryPage.filterGames` 先原文匹配，纯 ASCII 关键词再比拼音；标题/标签/备注都参与。
-- **最近搜索**：`Prefs.addRecentSearch` 最多 5 条（`\u0001` 分隔），IME 搜索键、关闭搜索、打开游戏详情时提交；
-  搜索框展开且关键词为空时在列表顶部显示 chips，可单点复用或「清除」。
 - **记录规则**（`core/RecordRules`）：`MIN_SESSION_MS=30s` 丢弃误触；`MERGE_GAP_MS=5s` 内回到同一游戏沿用上一段起点合并计时
   （游戏内启动器/加载界面不再切段，也不算新的启动）；历史回填写入同样按 30 秒过滤。
 - **不记录时间**：`Prefs.noTrack` 保存包名集合，`LibraryRepository.trackablePackages()` 过滤；

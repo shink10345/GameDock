@@ -180,13 +180,17 @@ public final class SegmentedControl extends FrameLayout {
         animator.start();
     }
 
-    /** 深色用 secondaryContainer；浅色用主题主色，明度适中、与页面协调。 */
+    /**
+     * 指示器与轨道背景的对比度：原先深色用 secondaryContainer（L* 30）压在
+     * surfaceContainerHigh（L* 17）上只有约 1.5:1，深色下几乎看不出滑块。
+     * 统一改用主色（深色 L* 80 / 浅色 L* 40），两端都超过 3:1。
+     */
     private static int fillColor(Theme theme) {
-        return theme.dark ? theme.secondaryContainer : theme.primary;
+        return theme.primary;
     }
 
     private static int selectedTextColor(Theme theme) {
-        return theme.dark ? theme.onSecondaryContainer : theme.onPrimary;
+        return theme.onPrimary;
     }
 
     private void cancelIndicatorAnimation() {

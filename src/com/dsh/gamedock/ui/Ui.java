@@ -113,14 +113,6 @@ public final class Ui {
         return rounded(context, theme.surfaceContainerHigh, RADIUS_SECTION);
     }
 
-    /** 圆形色块（底栏点击扩散圆用）。 */
-    public static Drawable oval(Context context, int color) {
-        GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.OVAL);
-        d.setColor(color);
-        return d;
-    }
-
     public static Drawable roundedStroke(Context context, int color, float radiusDp, int strokeColor, float strokeDp) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
