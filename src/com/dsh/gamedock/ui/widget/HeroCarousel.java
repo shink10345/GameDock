@@ -276,13 +276,15 @@ public final class HeroCarousel extends FrameLayout {
         LinearLayout cta = Ui.row(context);
         cta.setGravity(Gravity.CENTER_VERTICAL);
         // 白色胶囊改成透明：半透明白底 + 细白描边 + 白字，和封面融合。
-        cta.setBackground(Ui.roundedStroke(context, 0x59FFFFFF,
+        cta.setBackground(Ui.roundedStroke(context, 0x80FFFFFF,
                 com.dsh.gamedock.ui.M3E.SHAPE_FULL, 0x80FFFFFF, 1));
         cta.setPadding(Ui.dp(context, 14), 0, Ui.dp(context, 18), 0);
         cta.setClickable(true);
         cta.setFocusable(true);
         cta.setContentDescription("启动 " + game.title);
         Ui.pressScale(cta);
+        // 点击动效：白色胶囊上再叠一层按压缩放 + 圆角涟漪。
+        Ui.setRipple(cta, theme, com.dsh.gamedock.ui.M3E.SHAPE_FULL);
         cta.setOnClickListener(v -> {
             if (onLaunch != null) onLaunch.run(game);
         });
