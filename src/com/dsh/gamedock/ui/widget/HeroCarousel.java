@@ -194,11 +194,13 @@ public final class HeroCarousel extends FrameLayout {
                     Theme.alpha(theme.outline, theme.dark ? 0.5f : 0.36f), 1);
             orbColor = Theme.alpha(theme.primary, 0.04f);
         } else if (style == 3) {
-            int mid = Theme.blend(tonal, theme.surfaceContainerHigh, 0.5f);
+            // 图标色只保留约 38%，整体向主题表面色收敛，避免大面积色块太跳。
+            int top = Theme.blend(tonal, theme.surfaceContainerHigh, 0.62f);
+            int mid = Theme.blend(top, theme.surfaceContainerHigh, 0.5f);
             android.graphics.drawable.GradientDrawable grad =
                     new android.graphics.drawable.GradientDrawable(
                             android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                            new int[]{tonal, mid, theme.surfaceContainerHigh});
+                            new int[]{top, mid, theme.surfaceContainerHigh});
             grad.setCornerRadius(Ui.dpF(context, Ui.RADIUS_SECTION));
             cardBackground = grad;
             orbColor = Theme.alpha(Theme.blend(tonal, theme.onSurface, 0.10f),

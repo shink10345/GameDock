@@ -333,10 +333,12 @@ public final class GameCard extends FrameLayout {
         if (tint == 0 && accent != 0) {
             color = com.dsh.gamedock.ui.theme.Tint.of(accent, theme);
         }
-        // 渐变：图标取色在上、向主题表面色淡出。
+        // 渐变：让图标色只保留约 38%，整体向主题表面色收敛；色块感太强会像贴纸。
         if (tint == 3) {
-            int top = accent != 0 ? com.dsh.gamedock.ui.theme.Tint.of(accent, theme)
-                    : theme.surfaceContainerHighest;
+            int top = accent != 0
+                    ? Theme.blend(com.dsh.gamedock.ui.theme.Tint.of(accent, theme),
+                            theme.surfaceContainerHigh, 0.62f)
+                    : Theme.blend(theme.surfaceContainerHighest, theme.surfaceContainerHigh, 0.5f);
             if (bgApplied && boundTint == tint && boundBgColor == top) return;
             bgApplied = true;
             boundTint = tint;
