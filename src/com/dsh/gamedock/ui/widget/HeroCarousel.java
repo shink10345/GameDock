@@ -324,7 +324,7 @@ public final class HeroCarousel extends FrameLayout {
             cta.setBackground(Ui.rounded(context, 0xE6FFFFFF,
                     com.dsh.gamedock.ui.M3E.SHAPE_FULL));
         }
-        cta.setPadding(Ui.dp(context, 14), 0, Ui.dp(context, 18), 0);
+        cta.setPadding(Ui.dp(context, 18), 0, Ui.dp(context, 18), 0);
         cta.setClickable(true);
         cta.setFocusable(true);
         cta.setContentDescription("启动 " + game.title);
@@ -368,17 +368,13 @@ public final class HeroCarousel extends FrameLayout {
                 if (onLaunch != null) onLaunch.run(game);
             }, Motion.duration(160));
         });
-        cta.addView(Ui.icon(context, Icons.of("play"), 14,
-                coverStyle ? 0xFFFFFFFF : 0xFF1B1B1F));
         TextView ctaLabel = Ui.text(context, "继续游玩", 12f,
                 coverStyle ? 0xFFFFFFFF : 0xFF1B1B1F, Typeface.BOLD);
         if (coverStyle) {
             ctaLabel.setShadowLayer(Ui.dp(context, 4), 0, Ui.dp(context, 1), 0x99000000);
         }
-        LinearLayout.LayoutParams ctlp = new LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        ctlp.leftMargin = Ui.dp(context, 5);
-        cta.addView(ctaLabel, ctlp);
+        cta.addView(ctaLabel, new LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams ctaLp = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, Ui.dp(context, 32));
         ctaLp.topMargin = Ui.dp(context, 6);
