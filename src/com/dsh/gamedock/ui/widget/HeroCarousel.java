@@ -230,12 +230,14 @@ public final class HeroCarousel extends FrameLayout {
         if (cover != null) coverView.setImageBitmap(cover);
         card.addView(coverView, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        // 三段模糊叠出「从下往上」的渐变：底部最糊、往上逐级变轻，
-        // 比单层一刀切自然，也不会糊成色块。先加高的（轻），后加低的（重）。
+        // 五段模糊叠出「从下往上」的渐变：底部最糊、往上逐级变轻。
+        // 先加高的（轻），后加低的（重），每层盖住下面几层的一部分。
         if (cover != null && android.os.Build.VERSION.SDK_INT >= 31) {
-            addBlurZone(card, context, cover, 118, 6f);
-            addBlurZone(card, context, cover, 80, 14f);
-            addBlurZone(card, context, cover, 46, 24f);
+            int[] heights = {118, 100, 82, 64, 46};
+            float[] radii = {4f, 8f, 13f, 19f, 25f};
+            for (int i = 0; i < heights.length; i++) {
+                addBlurZone(card, context, cover, heights[i], radii[i]);
+            }
         }
         if (photo == null && !imageUrl.isEmpty()) {
             com.dsh.gamedock.util.ImageCache.load(context, imageUrl, Ui.dp(context, 480), bmp -> {
