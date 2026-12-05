@@ -499,7 +499,13 @@ public final class NewsActivity extends Activity {
         List<String> keys = new ArrayList<>();
         keys.add("ALL");
         if (unreadTotal > 0) keys.add("UNREAD");
-        // 游戏列表收进左侧抽屉，按钮只留一个「筛选」/当前游戏名。
+        // 前三个游戏直接露在筛选外，点一下就能切；其余游戏收进「筛选」面板。
+        int quick = 0;
+        for (String game : gameSet) {
+            if (quick >= 3) break;
+            keys.add(game);
+            quick++;
+        }
         keys.add("PICK");
         lastUnreadTotal = unreadTotal;
         if (!keys.equals(chipKeys)) {
@@ -528,9 +534,12 @@ public final class NewsActivity extends Activity {
             } else if ("UNREAD".equals(key)) {
                 label = "未读 " + lastUnreadTotal;
                 selected = unreadOnly;
+            } else if ("PICK".equals(key)) {
+                label = "筛选";
+                selected = false;
             } else {
-                label = selectedGame.isEmpty() ? "筛选" : selectedGame;
-                selected = !selectedGame.isEmpty();
+                label = key;
+                selected = key.equals(selectedGame);
             }
             TextView chip = chipViews.get(i);
             chip.setText(label);
