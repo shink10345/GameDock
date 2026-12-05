@@ -33,6 +33,26 @@ public final class CoverImageView extends View {
         maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
     }
 
+    /** 整张图偏亮吗：小卡片文字分布在中部与底部，按整卡判断更稳。 */
+    public static boolean isBrightOverall(Bitmap bitmap) {
+        if (bitmap == null) return false;
+        int w = bitmap.getWidth();
+        int h = bitmap.getHeight();
+        int stepX = Math.max(1, w / 16);
+        int stepY = Math.max(1, h / 12);
+        long sum = 0;
+        int count = 0;
+        for (int y = 0; y < h; y += stepY) {
+            for (int x = 0; x < w; x += stepX) {
+                int p = bitmap.getPixel(x, y);
+                sum += (long) (0.299 * ((p >> 16) & 0xff)
+                        + 0.587 * ((p >> 8) & 0xff) + 0.114 * (p & 0xff));
+                count++;
+            }
+        }
+        return count > 0 && (sum / (double) count) / 255.0 > 0.58;
+    }
+
     /** 封面偏亮吗（采样下半文字区）：亮图要用深色字，暗图用白字。 */
     public static boolean isBright(Bitmap bitmap) {
         if (bitmap == null) return false;

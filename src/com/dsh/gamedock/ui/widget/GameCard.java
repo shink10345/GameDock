@@ -396,15 +396,22 @@ public final class GameCard extends FrameLayout {
                     LayoutParams.MATCH_PARENT));
         }
         coverView.setCover(cover);
-        boolean bright = CoverImageView.isBright(cover);
+        // 小卡文字分布在中部/底部，按整卡亮度判断反色。
+        boolean bright = CoverImageView.isBrightOverall(cover);
         onCardTitle = bright ? 0xFF1B1B1F : 0xFFFFFFFF;
         onCardMuted = bright ? 0xB31B1B1F : 0xB3FFFFFF;
         if (titleView != null) {
             titleView.setTextColor(onCardTitle);
-            titleView.setShadowLayer(Ui.dp(getContext(), 4), 0, Ui.dp(getContext(), 1),
-                    bright ? 0x66FFFFFF : 0x99000000);
+            if (bright) {
+                titleView.setShadowLayer(0, 0, 0, 0);
+            } else {
+                // 白字配一圈黑柔边，压在亮部/图内文字上也能认出来。
+                titleView.setShadowLayer(Ui.dp(getContext(), 6), 0,
+                        Ui.dp(getContext(), 2), 0xCC000000);
+            }
         }
         if (infoView != null) infoView.setTextColor(onCardMuted);
+        if (durationView != null) durationView.setTextColor(onCardTitle);
         if (metaView != null) updateMeta();
     }
 
