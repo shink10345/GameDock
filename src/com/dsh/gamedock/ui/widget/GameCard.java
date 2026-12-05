@@ -385,7 +385,7 @@ public final class GameCard extends FrameLayout {
     private void applyCover() {
         if (!coverStyle) return;
         Context context = getContext();
-        String url = com.dsh.gamedock.data.Db.get(context).latestNewsImageForPkg(game.pkg);
+        String url = com.dsh.gamedock.data.Db.get(context).cardImageForPkg(game.pkg);
         Bitmap photo = url.isEmpty() ? null
                 : com.dsh.gamedock.util.ImageCache.cached(context, url);
         Bitmap cover = photo != null ? photo

@@ -287,7 +287,7 @@ public final class LibraryPage extends FrameLayout {
         java.util.List<com.dsh.gamedock.core.GameStat> top = host.repo().topPlayed(3);
         com.dsh.gamedock.data.Db db = com.dsh.gamedock.data.Db.get(getContext());
         for (com.dsh.gamedock.core.GameStat stat : top) {
-            if (db.latestNewsImageForPkg(stat.game.pkg).isEmpty()) return true;
+            if (db.heroImageForPkg(stat.game.pkg).isEmpty()) return true;
         }
         return false;
     }

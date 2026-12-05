@@ -121,7 +121,7 @@ public final class HeroCarousel extends FrameLayout {
         com.dsh.gamedock.data.Db db = com.dsh.gamedock.data.Db.get(context);
         for (Holder holder : holders) {
             if (holder.cover == null || holder.pkg == null) continue;
-            String url = db.latestNewsImageForPkg(holder.pkg);
+            String url = db.heroImageForPkg(holder.pkg);
             if (url.isEmpty()) continue;
             Bitmap cached = com.dsh.gamedock.util.ImageCache.cached(context, url);
             if (cached != null) {
@@ -265,7 +265,7 @@ public final class HeroCarousel extends FrameLayout {
         View fade = null;
         if (coverStyle) {
             imageUrl = com.dsh.gamedock.data.Db.get(context)
-                    .latestNewsImageForPkg(game.pkg);
+                    .heroImageForPkg(game.pkg);
             photo = imageUrl.isEmpty() ? null
                     : com.dsh.gamedock.util.ImageCache.cached(context, imageUrl);
             Bitmap cover = photo != null ? photo
