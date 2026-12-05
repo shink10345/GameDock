@@ -72,30 +72,30 @@ public final class GameEditSheet {
         content.addView(toggleRow(activity, theme, "置顶", "始终排在游戏库最前", pinned),
                 top(activity, 8));
 
-        // 封面也属于"编辑游戏信息"：手动指定或恢复自动。
-        com.dsh.gamedock.ui.widget.ListRow coverRow =
-                new com.dsh.gamedock.ui.widget.ListRow(activity, theme)
-                        .title("指定封面")
-                        .subtitle(hasCover ? "当前使用手动指定的封面" : "当前使用自动选取的封面")
-                        .chevron()
-                        .clickable(() -> {
-                            sheet.dismiss();
-                            if (onPickCover != null) onPickCover.run();
-                        });
-        content.addView(coverRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // 封面也属于"编辑游戏信息"：手动指定或恢复自动（按钮点击比整行更稳）。
+        M3Button coverPick = new M3Button(activity, theme, "指定封面",
+                Icons.of("download"), M3Button.TONAL);
+        LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 48));
+        pickLp.topMargin = Ui.dp(activity, 10);
+        content.addView(coverPick, pickLp);
+        coverPick.setOnClickListener(v -> {
+            sheet.dismiss();
+            if (onPickCover != null) onPickCover.run();
+        });
         if (hasCover) {
-            com.dsh.gamedock.ui.widget.ListRow clearRow =
-                    new com.dsh.gamedock.ui.widget.ListRow(activity, theme)
-                            .title("清除指定封面")
-                            .subtitle("恢复自动选取的封面")
-                            .clickable(() -> {
-                                sheet.dismiss();
-                                if (onClearCover != null) onClearCover.run();
-                            });
-            content.addView(clearRow, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            M3Button coverClear = new M3Button(activity, theme, "清除指定封面",
+                    Icons.of("delete"), M3Button.OUTLINED);
+            LinearLayout.LayoutParams clearLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 48));
+            clearLp.topMargin = Ui.dp(activity, 6);
+            content.addView(coverClear, clearLp);
+            coverClear.setOnClickListener(v -> {
+                sheet.dismiss();
+                if (onClearCover != null) onClearCover.run();
+            });
         }
+
         M3Button save = new M3Button(activity, theme, "保存", Icons.of("check"), M3Button.FILLED);
         LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 52));

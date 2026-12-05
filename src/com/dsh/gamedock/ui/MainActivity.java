@@ -761,6 +761,8 @@ public final class MainActivity extends Activity implements Host {
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         try {
             startActivityForResult(intent, REQ_PICK_COVER);
+            android.widget.Toast.makeText(this, "正在打开相册…", android.widget.Toast.LENGTH_SHORT)
+                    .show();
         } catch (Throwable t) {
             coverPkgPending = null;
             snack("无法打开相册：" + t.getMessage());
