@@ -162,7 +162,7 @@
   B 站接口失败会间隔 1.6s 重试一次，仍失败则静默跳过，等下一轮再补。
 - 新游戏自动加载：`refreshForNewGames()` 对比已安装游戏与 `Prefs.newsKnownPkgs()`，
   发现新包名立即后台抓它对应的来源；应用启动与每次扫描结束后各调一次。
-- 存储：数据库 v7 新增 `news` 表（id/pkg/game/source/title/url/published_at/fetched_at/read），
+- 存储：数据库 v7 新增 `news` 表（id/pkg/game/source/title/url/published_at/fetched_at/read；v8 补索引），
   按 `id` 去重，保留 60 天；备份 schema 仍为 6（资讯不进备份）。
 - 调度：`NewsJobService` 每 6 小时一次（联网触发），`App` 启动与开机时确保任务存在；
   打开软件/资讯页时 6 小时节流刷新。

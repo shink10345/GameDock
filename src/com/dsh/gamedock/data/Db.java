@@ -38,7 +38,7 @@ import java.util.Locale;
 public final class Db extends SQLiteOpenHelper {
 
     private static final String NAME = "gamedock.db";
-    private static final int VERSION = 7;
+    private static final int VERSION = 8;
     private static volatile Db instance;
 
     private static final String GAME_COLS =
@@ -142,10 +142,18 @@ public final class Db extends SQLiteOpenHelper {
                 + "published_at INTEGER NOT NULL DEFAULT 0,"
                 + "fetched_at INTEGER NOT NULL DEFAULT 0,"
                 + "read INTEGER NOT NULL DEFAULT 0)");
+        // 资讯按时间倒序查询是热路径，给排序键和包名建索引。
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_published ON news(published_at)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_pkg ON news(pkg)");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 8) {
+            // v8：资讯表补索引（旧库升级路径）。
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_published ON news(published_at)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_pkg ON news(pkg)");
+        }
         if (oldVersion < 7) {
             createNewsTable(db);
         }
@@ -1234,6 +1242,14 @@ public final class Db extends SQLiteOpenHelper {
     // ------------------------------------------------------------------
     // 资讯
     // ------------------------------------------------------------------
+
+    /** 未读资讯条数（未按游戏/筛选区分）。 */
+    public int unreadNewsCount() {
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM news WHERE read=0", null)) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
 
     /** 全部资讯 id，插入前用来判断哪些是真正新增的。 */
     public java.util.Set<String> newsIds() {

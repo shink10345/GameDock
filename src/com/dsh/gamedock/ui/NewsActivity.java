@@ -68,6 +68,7 @@ public final class NewsActivity extends Activity {
     private boolean animateFilter;
     private TextView emptyFilterSub;
     private int lastUnreadTotal;
+    private int lastUnreadCount;
     private String lastSubtitle = "";
     private final Runnable restoreSubtitle = () -> {
         if (subtitle != null) subtitle.setText(lastSubtitle);
@@ -126,8 +127,10 @@ public final class NewsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         // 首次进入由 onCreate 的 post(render) 负责播放入场动画；
-        // 之后每次从详情返回再刷新未读状态（否则会把首屏动画当场覆盖掉）。
-        if (list != null && !firstRender) render();
+        // 之后从详情返回时，只有未读状态真变了才重建列表（上百张卡片重建有开销）。
+        if (list != null && !firstRender && Db.get(this).unreadNewsCount() != lastUnreadCount) {
+            render();
+        }
     }
 
     private static String nz(String s) {
@@ -273,6 +276,7 @@ public final class NewsActivity extends Activity {
         for (NewsDigest.Group g : groups) {
             if (groupUnread(g)) unreadTotal++;
         }
+        lastUnreadCount = unreadTotal;
         buildChips(gameSet, unreadTotal);
 
         cardViews.clear();
