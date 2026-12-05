@@ -65,6 +65,9 @@ public final class GameCard extends FrameLayout {
     private int onCardMuted;
     private Bitmap boundIcon;
     private String boundChannel = "";
+    /** 标准卡是否套用「封面图 + 模糊」（受头版那个开关控制）。 */
+    private boolean coverStyle;
+    private CoverImageView coverView;
 
     public GameCard(Context context, Theme theme, Game game, boolean active,
                     OnGame onClick, OnGame onLongClick) {
@@ -80,6 +83,7 @@ public final class GameCard extends FrameLayout {
         this.onLongClick = onLongClick;
 
         boolean compact = style == STYLE_COMPACT;
+        coverStyle = !compact && com.dsh.gamedock.data.Prefs.get().heroCoverStyle();
         int cardRadius = compact ? com.dsh.gamedock.ui.M3E.SHAPE_M
                 : com.dsh.gamedock.ui.M3E.SHAPE_L;
         applyCardBackground();
@@ -368,6 +372,42 @@ public final class GameCard extends FrameLayout {
         updateTextColors();
     }
 
+    /** 封面图 + 模糊背景（标准卡）：文字按封面亮度反色，保证读得清。 */
+    private void applyCover() {
+        if (!coverStyle) return;
+        Context context = getContext();
+        String url = com.dsh.gamedock.data.Db.get(context).latestNewsImageForPkg(game.pkg);
+        Bitmap photo = url.isEmpty() ? null
+                : com.dsh.gamedock.util.ImageCache.cached(context, url);
+        Bitmap cover = photo != null ? photo
+                : com.dsh.gamedock.util.AppIcons.load(context, game.pkg, Ui.dp(context, 240));
+        if (cover != null) applyCoverBitmap(cover);
+        if (photo == null && !url.isEmpty()) {
+            com.dsh.gamedock.util.ImageCache.load(context, url, Ui.dp(context, 320), bmp -> {
+                if (bmp != null) applyCoverBitmap(bmp);
+            });
+        }
+    }
+
+    private void applyCoverBitmap(Bitmap cover) {
+        if (coverView == null) {
+            coverView = new CoverImageView(getContext());
+            addView(coverView, 0, new LayoutParams(LayoutParams.MATCH_PARENT,
+                    LayoutParams.MATCH_PARENT));
+        }
+        coverView.setCover(cover);
+        boolean bright = CoverImageView.isBright(cover);
+        onCardTitle = bright ? 0xFF1B1B1F : 0xFFFFFFFF;
+        onCardMuted = bright ? 0xB31B1B1F : 0xB3FFFFFF;
+        if (titleView != null) {
+            titleView.setTextColor(onCardTitle);
+            titleView.setShadowLayer(Ui.dp(getContext(), 4), 0, Ui.dp(getContext(), 1),
+                    bright ? 0x66FFFFFF : 0x99000000);
+        }
+        if (infoView != null) infoView.setTextColor(onCardMuted);
+        if (metaView != null) updateMeta();
+    }
+
     /** 背景亮度决定文字反色，避免浅底白字/深底黑字看不清。 */
     private void updateTextColors() {
         int bg = boundBgColor == 0 ? theme.surfaceContainerHigh : boundBgColor;
@@ -396,6 +436,7 @@ public final class GameCard extends FrameLayout {
         this.active = active;
         this.totalMs = Math.max(0, totalMs);
         applyCardBackground();
+        applyCover();
         setContentDescription(game.title + "，"
                 + (game.channelName.isEmpty() ? "未知渠道" : game.channelName));
 
