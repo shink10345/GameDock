@@ -270,6 +270,10 @@ public final class NewsActivity extends Activity {
         for (NewsItem item : all) {
             if (item.game != null && !item.game.isEmpty()) gameSet.add(item.game);
         }
+        // 已配置来源的游戏即使暂时没抓到内容，也出现在筛选里（如蓝色星原）。
+        for (String configured : NewsFetcher.configuredGames()) {
+            if (configured != null && !configured.isEmpty()) gameSet.add(configured);
+        }
 
         List<NewsDigest.Group> groups = NewsDigest.group(all);
         int unreadTotal = 0;

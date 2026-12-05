@@ -360,42 +360,61 @@ public final class NewsFetcher {
      */
     private static List<NewsItem> fromBiliSearch(Source source) {
         ArrayList<NewsItem> out = new ArrayList<>();
-        String json;
+        String keyword;
         try {
-            json = biliJson("https://api.bilibili.com/x/web-interface/search/type"
-                    + "?search_type=video&keyword="
-                    + java.net.URLEncoder.encode(source.game, "UTF-8"));
+            // 搜索词去掉冒号等标点：官方账号名是「蓝色星原旅谣」，带冒号搜不到。
+            String query = source.game.replace("：", "").replace(":", "")
+                    .replace(" ", "").replace("　", "");
+            keyword = java.net.URLEncoder.encode(query, "UTF-8");
         } catch (Throwable t) {
             return out;
         }
-        if (json == null) return out;
-        try {
-            org.json.JSONObject root = new org.json.JSONObject(json);
-            if (root.optInt("code", -1) != 0) return out;
-            org.json.JSONObject data = root.optJSONObject("data");
-            if (data == null) return out;
-            org.json.JSONArray list = data.optJSONArray("result");
-            if (list == null) return out;
-            for (int i = 0; i < Math.min(list.length(), 20); i++) {
-                org.json.JSONObject v = list.optJSONObject(i);
-                if (v == null) continue;
-                if (v.optLong("mid", 0) != source.uid) continue;
-                String bvid = v.optString("bvid", "");
-                if (bvid.isEmpty()) continue;
-                NewsItem item = new NewsItem();
-                item.id = "bili:" + bvid;
-                item.pkg = source.pkgs[0];
-                item.game = source.game;
-                item.source = "B站";
-                item.title = stripTags(v.optString("title", ""));
-                item.url = "https://www.bilibili.com/video/" + bvid;
-                item.imageUrl = biliImage(v.optString("pic", ""));
-                item.publishedAt = v.optLong("pubdate", 0) * 1000L;
-                out.add(item);
+        // 官方账号的视频在搜索结果里排名不一定靠前，翻几页按 mid 过滤。
+        for (int page = 1; page <= 5; page++) {
+            String json = biliJson("https://api.bilibili.com/x/web-interface/search/type"
+                    + "?search_type=video&keyword=" + keyword + "&ps=20&pn=" + page);
+            if (json == null) break;
+            try {
+                org.json.JSONObject root = new org.json.JSONObject(json);
+                if (root.optInt("code", -1) != 0) break;
+                org.json.JSONObject data = root.optJSONObject("data");
+                if (data == null) break;
+                org.json.JSONArray list = data.optJSONArray("result");
+                if (list == null || list.length() == 0) break;
+                for (int i = 0; i < list.length(); i++) {
+                    org.json.JSONObject v = list.optJSONObject(i);
+                    if (v == null) continue;
+                    if (v.optLong("mid", 0) != source.uid) continue;
+                    String bvid = v.optString("bvid", "");
+                    if (bvid.isEmpty()) continue;
+                    NewsItem item = new NewsItem();
+                    item.id = "bili:" + bvid;
+                    item.pkg = source.pkgs[0];
+                    item.game = source.game;
+                    item.source = "B站";
+                    item.title = stripTags(v.optString("title", ""));
+                    item.url = "https://www.bilibili.com/video/" + bvid;
+                    item.imageUrl = biliImage(v.optString("pic", ""));
+                    item.publishedAt = v.optLong("pubdate", 0) * 1000L;
+                    out.add(item);
+                }
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable t) {
+            try {
+                Thread.sleep(1200);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
         }
         return out;
+    }
+
+    /** 已配置资讯来源的游戏名（资讯页筛选 chips 用，即使暂时没抓到内容）。 */
+    public static java.util.List<String> configuredGames() {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        for (Source source : sources()) out.add(source.game);
+        return new java.util.ArrayList<>(out);
     }
 
     // ------------------------------------------------------------------
