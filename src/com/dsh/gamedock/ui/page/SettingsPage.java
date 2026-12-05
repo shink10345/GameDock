@@ -810,11 +810,10 @@ public final class SettingsPage extends FrameLayout {
                 Ui.dp(context, 14.0f), Ui.dp(context, 12.0f));
         TextView gridLabel = Ui.text(context, "全部游戏卡片背景", 15.0f, this.theme.onSurface, 1);
         block2.addView(gridLabel);
-        // 图标取色已限制在继续游玩卡上，库卡片只留三档。
         SegmentedControl grid = new SegmentedControl(context, this.theme,
-                new String[]{"跟随主题", "描边", "渐变"}, Prefs.get().cardTint() - 1,
+                new String[]{"图标取色", "跟随主题", "描边", "渐变"}, Prefs.get().cardTint(),
                 index -> {
-                    Prefs.get().setCardTint(index + 1);
+                    Prefs.get().setCardTint(index);
                     // 立刻重绘游戏库卡片，不必等下次刷新。
                     host.reloadLibrary();
                 });

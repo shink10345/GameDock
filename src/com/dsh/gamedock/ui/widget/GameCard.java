@@ -330,6 +330,11 @@ public final class GameCard extends FrameLayout {
         }
         int color = theme.surfaceContainerHigh;
         int accent = 0;
+        if (tint == 0) {
+            int[] icon = com.dsh.gamedock.util.IconColors.of(getContext(), game.pkg,
+                    game.versionCode, theme);
+            if (icon != null && icon.length > 0) accent = icon[0];
+        }
         if (game != null) {
             int[] icon = com.dsh.gamedock.util.IconColors.of(getContext(), game.pkg,
                     game.versionCode, theme);
