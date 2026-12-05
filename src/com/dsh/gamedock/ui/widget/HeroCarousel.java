@@ -288,7 +288,7 @@ public final class HeroCarousel extends FrameLayout {
         cta.setOnTouchListener((v, event) -> {
             if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
                 v.animate().cancel();
-                v.animate().scaleX(0.90f).scaleY(0.90f)
+                v.animate().scaleX(0.85f).scaleY(0.85f)
                         .setDuration(Motion.duration(80))
                         .setInterpolator(Motion.STANDARD).start();
             } else if (event.getActionMasked()
@@ -306,7 +306,7 @@ public final class HeroCarousel extends FrameLayout {
             // 启动很快，先把反馈做足：按下态弹到 1.06 再回落，稍等一拍再启动，
             // 否则页面瞬间切走，用户根本看不到按钮动过。
             v.animate().cancel();
-            v.animate().scaleX(1.06f).scaleY(1.06f)
+            v.animate().scaleX(1.03f).scaleY(1.03f)
                     .setDuration(Motion.duration(120))
                     .setInterpolator(Motion.STANDARD)
                     .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f)
