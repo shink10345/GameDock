@@ -107,8 +107,8 @@ public final class GameCard extends FrameLayout {
             iconSize = Ui.dp(context, 50);
             buildStandard(context);
         }
-        setPadding(Ui.dp(context, compact ? 10 : 12), Ui.dp(context, compact ? 8 : 12),
-                Ui.dp(context, compact ? 12 : 12), Ui.dp(context, compact ? 8 : 11));
+        // 内边距放到内容容器里，卡片自身不留白——封面才能铺满整卡。
+        setPadding(0, 0, 0, 0);
         setMinimumHeight(Ui.dp(context, compact ? 72 : 128));
         bind(game, active);
     }
@@ -116,6 +116,8 @@ public final class GameCard extends FrameLayout {
     /** 标准 2 列：图标 + 标记一行 → 名称 → 累计时长 / 状态 → 版本与渠道。 */
     private void buildStandard(Context context) {
         LinearLayout column = Ui.column(context);
+        column.setPadding(Ui.dp(context, 12), Ui.dp(context, 12),
+                Ui.dp(context, 12), Ui.dp(context, 11));
         addView(column, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         LinearLayout top = Ui.row(context);
@@ -166,6 +168,8 @@ public final class GameCard extends FrameLayout {
     private void buildCompact(Context context) {
         LinearLayout row = Ui.row(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(context, 10), Ui.dp(context, 8),
+                Ui.dp(context, 12), Ui.dp(context, 8));
         addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         row.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
@@ -392,14 +396,8 @@ public final class GameCard extends FrameLayout {
     private void applyCoverBitmap(Bitmap cover) {
         if (coverView == null) {
             coverView = new CoverImageView(getContext());
-            // 负边距抵消卡片自身的 padding，封面才会真正铺满整张卡。
-            LayoutParams lp = new LayoutParams(LayoutParams.MATCH_PARENT,
-                    LayoutParams.MATCH_PARENT);
-            lp.leftMargin = -getPaddingLeft();
-            lp.topMargin = -getPaddingTop();
-            lp.rightMargin = -getPaddingRight();
-            lp.bottomMargin = -getPaddingBottom();
-            addView(coverView, 0, lp);
+            addView(coverView, 0, new LayoutParams(LayoutParams.MATCH_PARENT,
+                    LayoutParams.MATCH_PARENT));
         }
         coverView.setCover(cover);
         // 小卡文字分布在中部/底部，按整卡亮度判断反色。
