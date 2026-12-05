@@ -99,8 +99,9 @@ public final class DetailActivity extends Activity {
             glass.setImageBitmap(backdrop);
             if (Build.VERSION.SDK_INT >= 31) {
                 try {
+                    // 模糊半径加大一点，磨砂更绵密；快照本身的缩小会再柔和一层。
                     glass.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
-                            Ui.dpF(this, 12), Ui.dpF(this, 12),
+                            Ui.dpF(this, 18), Ui.dpF(this, 18),
                             android.graphics.Shader.TileMode.CLAMP));
                 } catch (Throwable ignored) {
                 }
@@ -118,6 +119,11 @@ public final class DetailActivity extends Activity {
             glass.setScaleX(1.04f);
             glass.setScaleY(1.04f);
             windowRoot.addView(glass, new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            // 磨砂上再压一层很淡的表面色：统一观感，不会因为底图太亮而晃眼。
+            android.view.View scrim = new android.view.View(this);
+            scrim.setBackgroundColor(com.dsh.gamedock.ui.theme.Theme.alpha(theme.surface, 0.16f));
+            windowRoot.addView(scrim, new android.widget.FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
         // 不透明表面层：稳态时盖住磨砂底；进出场时和内容一起淡入淡出，
