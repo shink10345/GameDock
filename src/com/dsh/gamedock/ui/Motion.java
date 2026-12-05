@@ -45,7 +45,16 @@ public final class Motion {
 
     /** 按“动画速率”设置缩放时长；所有可见动效都应走这里。 */
     public static long duration(long base) {
-        return Math.max(40L, Math.round(base * animSpeed()));
+        float speed = animSpeed();
+        // 自适应模式下系统关掉动画（缩放为 0）：直接跳变，不播。
+        if (speed <= 0f) return 0L;
+        return Math.max(40L, Math.round(base * speed));
+    }
+
+    /** 错落入场/延迟同样跟随速率：快速档更紧、舒缓档更松，关掉动画时归零。 */
+    public static long delay(long base) {
+        float speed = animSpeed();
+        return speed <= 0f ? 0L : Math.round(base * speed);
     }
 
     /** 弹簧逐帧回调。 */

@@ -763,7 +763,16 @@ public final class SettingsPage extends FrameLayout {
             }
         });
         stat.addView(column3, new LinearLayout.LayoutParams(-1, -2));
-        
+
+        // 自适应：动画跟随系统缩放；系统关掉动画（缩放 0）时本应用也直接跳过。
+        addDivider(stat);
+        LinearLayout column4 = Ui.column(context);
+        column4.setPadding(0, Ui.dp(context, 2.0f), 0, Ui.dp(context, 2.0f));
+        M3Switch followSwitch = new M3Switch(context, this.theme, Prefs.get().animFollowSystem());
+        followSwitch.setOnCheckedChange(checked -> Prefs.get().setAnimFollowSystem(checked));
+        column4.addView(toggleRow(context, Icons.of("bolt"), "跟随系统（自适应）",
+                "按系统动画缩放调整；系统关闭动画时，本应用也直接跳过", followSwitch));
+        stat.addView(column4, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void buildCardPage(Context context) {

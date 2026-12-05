@@ -281,7 +281,7 @@ public final class NewsActivity extends Activity {
                 card.setAlpha(0f);
                 card.setTranslationY(Ui.dp(this, 10));
                 card.animate().alpha(1f).translationY(0f)
-                        .setStartDelay(entered * 14L)
+                        .setStartDelay(Motion.delay(entered * 14L))
                         .setDuration(Motion.duration(200))
                         .setInterpolator(Motion.STANDARD)
                         .start();

@@ -402,7 +402,7 @@ public final class LibraryPage extends FrameLayout {
             if (!sameOrder) grid.addView(card, cardParams());
             if (animate && created) {
                 card.setAlpha(0f);
-                card.animate().alpha(1f).setStartDelay(Math.min(i * 14L, 220L))
+                card.animate().alpha(1f).setStartDelay(Math.min(Motion.delay(i * 14L), Motion.delay(220L)))
                         .setDuration(Motion.duration(200)).start();
             }
         }

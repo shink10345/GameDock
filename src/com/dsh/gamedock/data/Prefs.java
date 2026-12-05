@@ -10,6 +10,7 @@ public final class Prefs {
     private static Prefs instance;
 
     private final SharedPreferences sp;
+    private static Context appContext;
     /** {@link #noTrack()} 的解析缓存；写入时置空。 */
     private volatile java.util.Set<String> noTrackCache;
 
@@ -18,7 +19,10 @@ public final class Prefs {
     }
 
     public static synchronized void init(Context context) {
-        if (instance == null) instance = new Prefs(context);
+        if (instance == null) {
+            appContext = context.getApplicationContext();
+            instance = new Prefs(context);
+        }
     }
 
     public static Prefs get() {
@@ -415,8 +419,28 @@ public final class Prefs {
                 Math.max(0.5f, Math.min(2.0f, value))).apply();
     }
 
-    /** 全局动画时长倍率（>1 更慢）。 */
+    /** 自适应：跟随系统动画缩放（开发者选项 / 无障碍里的动画倍率，0 = 关闭动画）。 */
+    public boolean animFollowSystem() {
+        return sp.getBoolean("anim_follow_system", false);
+    }
+
+    public void setAnimFollowSystem(boolean value) {
+        sp.edit().putBoolean("anim_follow_system", value).apply();
+    }
+
+    private float systemAnimScale() {
+        if (appContext == null) return 1f;
+        try {
+            return android.provider.Settings.Global.getFloat(appContext.getContentResolver(),
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+        } catch (Throwable ignored) {
+            return 1f;
+        }
+    }
+
+    /** 全局动画时长倍率（>1 更慢）。自适应时由系统动画缩放决定，0 表示跳过动画。 */
     public float animSpeed() {
+        if (animFollowSystem()) return systemAnimScale();
         int preset = animPreset();
         if (preset >= 0 && preset < ANIM_PRESETS.length) return ANIM_PRESETS[preset];
         return animCustomSpeed();
