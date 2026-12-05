@@ -70,6 +70,18 @@ public final class ChannelResolver {
             {".wn", "wn", "应用汇服"},
     };
 
+    /** 去掉包名里的渠道后缀，得到同一游戏的基包名（识别“不同服”用）。 */
+    public static String stripSuffix(String pkg) {
+        if (pkg == null) return "";
+        String lower = pkg.toLowerCase(Locale.ROOT);
+        for (String[] row : SUFFIXES) {
+            if (lower.endsWith(row[0])) {
+                return pkg.substring(0, pkg.length() - row[0].length());
+            }
+        }
+        return pkg;
+    }
+
     private static final String[][] PUBLISHERS = {
             {"com.tencent.tmgp.", "tencent", "腾讯游戏"},
             {"com.tencent.ig", "tencent", "腾讯游戏"},

@@ -50,11 +50,26 @@ public final class DetailActivity extends Activity {
     private int topInset;
     private int bottomInset;
     private GameDetail detail;
+    private View siblingButton;
+    private java.util.List<Game> siblings = new java.util.ArrayList<>();
     /** 打开详情前由游戏库抓的磨砂底快照（一次性，用完即清）。 */
     private static android.graphics.Bitmap pendingBackdrop;
 
     public static void setBackdrop(android.graphics.Bitmap bitmap) {
         pendingBackdrop = bitmap;
+    }
+
+    /** 以指定包名打开详情（同游戏切换服务器时复用）。 */
+    public static void open(android.content.Context context, String pkg) {
+        android.content.Intent intent = new android.content.Intent(context, DetailActivity.class)
+                .putExtra(EXTRA_PKG, pkg);
+        if (!(context instanceof Activity)) {
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        context.startActivity(intent);
+        if (context instanceof Activity) {
+            ((Activity) context).overridePendingTransition(0, 0);
+        }
     }
 
     private View sceneRoot;
@@ -145,7 +160,8 @@ public final class DetailActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.START | Gravity.CENTER_VERTICAL);
         titleLp.leftMargin = Ui.dp(this, 60);
-        titleLp.rightMargin = Ui.dp(this, 60);
+        // 右侧可能同时有「切换服务器」与「更多」两个按钮，标题给它们留足空间。
+        titleLp.rightMargin = Ui.dp(this, 104);
         topBar.addView(titleBar, titleLp);
 
         View more = Ui.iconButton(this, theme, Icons.of("more"), 22, theme.onSurfaceVariant,
@@ -155,6 +171,16 @@ public final class DetailActivity extends Activity {
         moreLp.rightMargin = Ui.dp(this, 8);
         more.setContentDescription("更多操作");
         topBar.addView(more, moreLp);
+
+        // 同游戏有其它渠道服时才出现：切换服务器不用回游戏库。
+        siblingButton = Ui.iconButton(this, theme, Icons.of("sync"), 20, theme.onSurfaceVariant,
+                v -> showSiblings());
+        FrameLayout.LayoutParams siblingLp = new FrameLayout.LayoutParams(
+                Ui.dp(this, 44), Ui.dp(this, 44), Gravity.END | Gravity.CENTER_VERTICAL);
+        siblingLp.rightMargin = Ui.dp(this, 52);
+        siblingButton.setContentDescription("切换服务器");
+        siblingButton.setVisibility(View.GONE);
+        topBar.addView(siblingButton, siblingLp);
 
         scroll = new ScrollView(this);
         scroll.setClipToPadding(false);
@@ -293,9 +319,46 @@ public final class DetailActivity extends Activity {
                             Typeface.NORMAL));
                     return;
                 }
+                siblings = com.dsh.gamedock.core.GameSiblings.of(
+                        com.dsh.gamedock.data.Db.get(this).allGames(), d.game);
+                updateSiblingsButton();
                 render();
             });
         });
+    }
+
+    private void updateSiblingsButton() {
+        if (siblingButton != null) {
+            siblingButton.setVisibility(siblings.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+    }
+
+    /** 切换服务器：列出同一游戏的其它已安装渠道服，选中后以该包名重开详情。 */
+    private void showSiblings() {
+        if (siblings.isEmpty()) return;
+        Sheet sheet = new Sheet(this, theme, "切换服务器");
+        LinearLayout box = sheet.content();
+        addSiblingRow(sheet, box, detail.game, true);
+        for (Game g : siblings) addSiblingRow(sheet, box, g, false);
+        sheet.show();
+    }
+
+    private void addSiblingRow(Sheet sheet, LinearLayout parent, Game g, boolean current) {
+        ListRow row = new ListRow(this, theme)
+                .appIcon(com.dsh.gamedock.util.AppIcons.load(this, g.pkg, Ui.dp(this, 38)), g.title)
+                .title(g.title)
+                .subtitle(g.channelName == null || g.channelName.isEmpty() ? "未知渠道" : g.channelName)
+                .status(current ? "当前" : "切换",
+                        current ? theme.onSurfaceVariant : theme.primary)
+                .clickable(() -> {
+                    sheet.dismiss();
+                    if (!current) {
+                        finish();
+                        open(DetailActivity.this, g.pkg);
+                    }
+                });
+        parent.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     /** 该游戏匹配的资讯：详情页内一块可关闭的卡片，多渠道同一条合并显示。 */
