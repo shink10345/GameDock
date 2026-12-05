@@ -794,17 +794,6 @@ public final class SettingsPage extends FrameLayout {
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, Ui.dp(context, 44.0f));
         hlp.topMargin = Ui.dp(context, 8.0f);
         block.addView(hero, hlp);
-        // 封面样式开关：开 = 封面图 + 模糊 + 透明按钮；关 = 纯渐变卡片 + 白胶囊按钮。
-        M3Switch coverSwitch = new M3Switch(context, this.theme, Prefs.get().heroCoverStyle());
-        coverSwitch.setOnCheckedChange(checked -> {
-            Prefs.get().setHeroCoverStyle(checked);
-            host.reloadLibrary();
-            // 开关一动就刷新一次头版：开的时候缺图还会立刻抓一次。
-            host.refreshHeroCoverIfNeeded();
-        });
-        LinearLayout coverRow = toggleRow(context, Icons.of("cardstyle"), "封面图与模糊",
-                "", coverSwitch);
-        block.addView(coverRow, new LinearLayout.LayoutParams(-1, -2));
         section.addView(block, new LinearLayout.LayoutParams(-1, -2));
         addDivider(section);
 
@@ -831,6 +820,12 @@ public final class SettingsPage extends FrameLayout {
                 Ui.dp(context, 14.0f), Ui.dp(context, 12.0f));
         block3.addView(Ui.text(context, "封面图", 15.0f, this.theme.onSurface, 1));
 
+        M3Switch coverSwitch = new M3Switch(context, this.theme, Prefs.get().heroCoverStyle());
+        coverSwitch.setOnCheckedChange(checked -> {
+            Prefs.get().setHeroCoverStyle(checked);
+            host.reloadLibrary();
+            host.refreshHeroCoverIfNeeded();
+        });
         block3.addView(toggleRow(context, Icons.of("cardstyle"), "继续游玩卡封面图",
                 "封面图 + 渐变模糊", coverSwitch), new LinearLayout.LayoutParams(-1, -2));
         M3Switch gridCoverSwitch = new M3Switch(context, this.theme, Prefs.get().cardCoverStyle());
