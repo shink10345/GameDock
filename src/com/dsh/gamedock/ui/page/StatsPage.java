@@ -238,16 +238,13 @@ public final class StatsPage extends FrameLayout {
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         insightCard.addView(insightHead);
 
-        // 「较上期」用两条归一化的横条对比，不再堆百分比：上期基数很小的时候
-        // +993% 这种数字既没有参照也看不懂，条长一眼就能比出来。
+        // 卡内分四块：较上期 → 本期概览 → 活跃时段 → 单次游玩。
+        // 每块前面加一行小节标题，原来所有内容挤在一起没有层次。
         compareBlock = Ui.column(context);
-        TextView compareTitle = Ui.text(context, "较上期", 10f,
-                theme.onSurfaceVariant, Typeface.NORMAL);
-        LinearLayout.LayoutParams ctlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ctlp.topMargin = Ui.dp(context, 10);
-        compareBlock.addView(compareTitle, ctlp);
+        compareBlock.addView(sectionTitle(context, "较上期", 14));
 
+        // 「较上期」用两条归一化的横条对比：上期基数很小的时候 +993% 这种数字
+        // 既没有参照也看不懂，条长一眼就能比出来。
         thisBar = new com.dsh.gamedock.ui.widget.CompareBar(context, theme);
         thisBar.setBarColor(theme.primary);
         thisValue = compareValue(context);
@@ -259,10 +256,11 @@ public final class StatsPage extends FrameLayout {
         compareBlock.addView(compareRow(context, "上期", lastBar, lastValue));
         insightCard.addView(compareBlock);
 
+        insightCard.addView(sectionTitle(context, "本期概览", 16));
         LinearLayout insightRow = Ui.row(context);
         LinearLayout.LayoutParams irlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        irlp.topMargin = Ui.dp(context, 10);
+        irlp.topMargin = Ui.dp(context, 8);
         insightCard.addView(insightRow, irlp);
         LinearLayout streakCol = miniCol(context, "连续活跃");
         streakText = (TextView) streakCol.getChildAt(1);
@@ -276,10 +274,11 @@ public final class StatsPage extends FrameLayout {
         sessionsText = (TextView) sessionsCol.getChildAt(1);
         insightRow.addView(sessionsCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        insightCard.addView(sectionTitle(context, "活跃时段", 16));
         hourBars = new HourBars(context, theme);
         LinearLayout.LayoutParams hblp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 84));
-        hblp.topMargin = Ui.dp(context, 12);
+        hblp.topMargin = Ui.dp(context, 8);
         insightCard.addView(hourBars, hblp);
         // 「最常玩时段」：左标签 11sp，右侧值 12.5sp 粗体，百分比用主题色。
         LinearLayout hourRow = Ui.row(context);
@@ -297,10 +296,11 @@ public final class StatsPage extends FrameLayout {
         hourRow.addView(trendHourPct);
         LinearLayout.LayoutParams hrlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hrlp.topMargin = Ui.dp(context, 8);
+        hrlp.topMargin = Ui.dp(context, 6);
         insightCard.addView(hourRow, hrlp);
 
         // 「单次游玩」：轨道 + 分段条 + 图例（标签与数值分开，不再挤成一句话）。
+        insightCard.addView(sectionTitle(context, "单次游玩", 16));
         FrameLayout track = new FrameLayout(context);
         track.setBackground(Ui.rounded(context, Theme.alpha(theme.surfaceVariant, 0.22f), 6));
         track.setPadding(Ui.dp(context, 2), Ui.dp(context, 2),
@@ -310,7 +310,7 @@ public final class StatsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout.LayoutParams lblp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 10));
-        lblp.topMargin = Ui.dp(context, 10);
+        lblp.topMargin = Ui.dp(context, 8);
         insightCard.addView(track, lblp);
 
         LinearLayout legendRow = Ui.row(context);
@@ -571,6 +571,16 @@ public final class StatsPage extends FrameLayout {
         lp.rightMargin = Ui.dp(getContext(), 8);
         lp.gravity = Gravity.CENTER_VERTICAL;
         return lp;
+    }
+
+    /** 卡片内小节标题：11sp 粗体、次要色，靠上边距拉开与上一块的距离。 */
+    private TextView sectionTitle(Context context, String text, int topMarginDp) {
+        TextView tv = Ui.text(context, text, 11f, theme.onSurfaceVariant, Typeface.BOLD);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(context, topMarginDp);
+        tv.setLayoutParams(lp);
+        return tv;
     }
 
     private LinearLayout miniCol(Context context, String label) {
