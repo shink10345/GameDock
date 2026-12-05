@@ -908,6 +908,14 @@ public final class LibraryPage extends FrameLayout {
         sheet.addAction(Icons.of("edit"), "编辑信息", "修改名称、渠道、标签与备注",
                 () -> GameEditSheet.show((Activity) getContext(), theme, game,
                         host::reloadLibrary));
+        sheet.addAction(Icons.of("download"), "指定封面", "从相册选一张图作为卡片封面",
+                () -> host.pickCover(game));
+        if (com.dsh.gamedock.util.CoverStore.has(getContext(), game.pkg)) {
+            sheet.addAction(Icons.of("delete"), "清除指定封面", "恢复自动选取的封面", () -> {
+                com.dsh.gamedock.util.CoverStore.clear(getContext(), game.pkg);
+                host.reloadLibrary();
+            });
+        }
         sheet.addAction(Icons.of("hide"), "从游戏库隐藏", "可在设置里恢复",
                 () -> new M3Dialog(getContext(), theme, "隐藏这款游戏？",
                         "游戏仍会保留在设备上，可随时在设置 → 数据 → 已隐藏的游戏里恢复。",

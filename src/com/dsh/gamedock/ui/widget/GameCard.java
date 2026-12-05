@@ -84,7 +84,7 @@ public final class GameCard extends FrameLayout {
         this.onLongClick = onLongClick;
 
         boolean compact = style == STYLE_COMPACT;
-        coverStyle = !compact && com.dsh.gamedock.data.Prefs.get().heroCoverStyle();
+        coverStyle = !compact && com.dsh.gamedock.data.Prefs.get().cardCoverStyle();
         int cardRadius = compact ? com.dsh.gamedock.ui.M3E.SHAPE_M
                 : com.dsh.gamedock.ui.M3E.SHAPE_L;
         applyCardBackground();
@@ -388,7 +388,9 @@ public final class GameCard extends FrameLayout {
         String url = com.dsh.gamedock.data.Db.get(context).cardImageForPkg(game.pkg);
         Bitmap photo = url.isEmpty() ? null
                 : com.dsh.gamedock.util.ImageCache.cached(context, url);
-        Bitmap cover = photo != null ? photo
+        Bitmap manual = com.dsh.gamedock.util.CoverStore.load(context, game.pkg);
+        Bitmap cover = manual != null ? manual
+                : photo != null ? photo
                 : com.dsh.gamedock.util.AppIcons.load(context, game.pkg, Ui.dp(context, 240));
         if (cover != null) applyCoverBitmap(cover);
         if (photo == null && !url.isEmpty()) {

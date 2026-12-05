@@ -121,6 +121,8 @@ public final class HeroCarousel extends FrameLayout {
         com.dsh.gamedock.data.Db db = com.dsh.gamedock.data.Db.get(context);
         for (Holder holder : holders) {
             if (holder.cover == null || holder.pkg == null) continue;
+            // 手动指定的封面优先，自动检索不覆盖它。
+            if (com.dsh.gamedock.util.CoverStore.has(context, holder.pkg)) continue;
             String url = db.heroImageForPkg(holder.pkg);
             if (url.isEmpty()) continue;
             Bitmap cached = com.dsh.gamedock.util.ImageCache.cached(context, url);
@@ -268,7 +270,9 @@ public final class HeroCarousel extends FrameLayout {
                     .heroImageForPkg(game.pkg);
             photo = imageUrl.isEmpty() ? null
                     : com.dsh.gamedock.util.ImageCache.cached(context, imageUrl);
-            Bitmap cover = photo != null ? photo
+            Bitmap manual = com.dsh.gamedock.util.CoverStore.load(context, game.pkg);
+            Bitmap cover = manual != null ? manual
+                    : photo != null ? photo
                     : AppIcons.load(context, game.pkg, Ui.dp(context, 240));
             // 封面：上半清晰、往下用 alpha 渐变过渡到模糊（连续过渡，没有分层断层）。
             CoverImageView coverView = new CoverImageView(context);

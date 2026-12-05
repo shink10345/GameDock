@@ -491,6 +491,15 @@ public final class Prefs {
         sp.edit().putInt("hero_style", Math.max(0, Math.min(3, value))).apply();
     }
 
+    /** 全部游戏卡是否也用封面图 + 模糊（与头版开关独立，默认开）。 */
+    public boolean cardCoverStyle() {
+        return sp.getBoolean("card_cover_style", true);
+    }
+
+    public void setCardCoverStyle(boolean value) {
+        sp.edit().putBoolean("card_cover_style", value).apply();
+    }
+
     /** 新游戏添加后自动搜寻资讯与封面（默认开）。 */
     public boolean newsAutoNewGames() {
         return sp.getBoolean("news_auto_new_games", true);

@@ -805,6 +805,15 @@ public final class SettingsPage extends FrameLayout {
         LinearLayout coverRow = toggleRow(context, Icons.of("cardstyle"), "封面图与模糊",
                 "", coverSwitch);
         block.addView(coverRow, new LinearLayout.LayoutParams(-1, -2));
+        // 全部游戏卡片的封面开关（与继续游玩卡分开）。
+        M3Switch gridCoverSwitch = new M3Switch(context, this.theme, Prefs.get().cardCoverStyle());
+        gridCoverSwitch.setOnCheckedChange(checked -> {
+            Prefs.get().setCardCoverStyle(checked);
+            host.reloadLibrary();
+        });
+        LinearLayout gridCoverRow = toggleRow(context, Icons.of("grid"), "全部游戏卡封面图",
+                "", gridCoverSwitch);
+        block.addView(gridCoverRow, new LinearLayout.LayoutParams(-1, -2));
         section.addView(block, new LinearLayout.LayoutParams(-1, -2));
         addDivider(section);
 
