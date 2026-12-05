@@ -60,6 +60,9 @@ public final class GameCard extends FrameLayout {
     private int boundBgColor;
     private int boundTint = -1;
     private boolean bgApplied;
+    /** 按卡片背景亮度选的文字色：亮底用深字、暗底用白字。 */
+    private int onCardTitle;
+    private int onCardMuted;
     private Bitmap boundIcon;
     private String boundChannel = "";
 
@@ -319,8 +322,10 @@ public final class GameCard extends FrameLayout {
             if (bgApplied && boundTint == tint) return;
             bgApplied = true;
             boundTint = tint;
+            boundBgColor = theme.surfaceContainerLow;
             setBackground(Ui.roundedStroke(getContext(), theme.surfaceContainerLow,
                     radius, Theme.alpha(theme.outline, theme.dark ? 0.5f : 0.36f), 1));
+            updateTextColors();
             return;
         }
         int color = theme.surfaceContainerHigh;
@@ -350,6 +355,7 @@ public final class GameCard extends FrameLayout {
                             new int[]{top, mid, theme.surfaceContainerHigh});
             g.setCornerRadius(Ui.dpF(getContext(), radius));
             setBackground(g);
+            updateTextColors();
             return;
         }
         if (bgApplied && boundTint == tint && color == boundBgColor) return;
@@ -357,6 +363,20 @@ public final class GameCard extends FrameLayout {
         boundTint = tint;
         boundBgColor = color;
         setBackground(Ui.rounded(getContext(), color, radius));
+        updateTextColors();
+    }
+
+    /** 背景亮度决定文字反色，避免浅底白字/深底黑字看不清。 */
+    private void updateTextColors() {
+        int bg = boundBgColor == 0 ? theme.surfaceContainerHigh : boundBgColor;
+        double lum = (0.299 * ((bg >> 16) & 0xff) + 0.587 * ((bg >> 8) & 0xff)
+                + 0.114 * (bg & 0xff)) / 255.0;
+        boolean darkText = lum > 0.62;
+        onCardTitle = darkText ? 0xFF1B1B1F : 0xFFFFFFFF;
+        onCardMuted = darkText ? 0xB31B1B1F : 0xB3FFFFFF;
+        if (titleView != null) titleView.setTextColor(onCardTitle);
+        if (infoView != null) infoView.setTextColor(onCardMuted);
+        if (metaView != null) updateMeta();
     }
 
     public Game game() {
@@ -410,6 +430,7 @@ public final class GameCard extends FrameLayout {
         }
 
         titleView.setText(game.title);
+        titleView.setTextColor(onCardTitle == 0 ? theme.onSurface : onCardTitle);
         transitionMark(starView, boundFavorite, game.favorite);
         transitionMark(pinView, boundPinned, game.pinned);
         boundFavorite = game.favorite;
@@ -482,7 +503,7 @@ public final class GameCard extends FrameLayout {
     private void updateMeta() {
         long now = System.currentTimeMillis();
         String meta;
-        int metaColor = theme.onSurfaceVariant;
+        int metaColor = onCardMuted == 0 ? theme.onSurfaceVariant : onCardMuted;
         if (active) {
             meta = "正在游玩";
             metaColor = theme.success;

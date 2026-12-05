@@ -484,7 +484,8 @@ public final class NewsActivity extends Activity {
             String label;
             if ("ALL".equals(key)) {
                 label = "全部";
-                selected = selectedGame.isEmpty();
+                // 未读筛选开着时「全部」不能同时高亮。
+                selected = selectedGame.isEmpty() && !unreadOnly;
             } else if ("UNREAD".equals(key)) {
                 label = "未读 " + lastUnreadTotal;
                 selected = unreadOnly;
@@ -548,11 +549,13 @@ public final class NewsActivity extends Activity {
 
         if (unread) {
             View bar = new View(this);
-            bar.setBackground(Ui.rounded(this, theme.primary, 2));
+            // 4dp、柔化的主色条，上下各留 16dp，不与卡片圆角打架。
+            bar.setBackground(Ui.rounded(this, com.dsh.gamedock.ui.theme.Theme.alpha(
+                    theme.primary, 0.7f), 2));
             FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
-                    Ui.dp(this, 3), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START);
-            blp.topMargin = Ui.dp(this, 14);
-            blp.bottomMargin = Ui.dp(this, 14);
+                    Ui.dp(this, 4), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START);
+            blp.topMargin = Ui.dp(this, 16);
+            blp.bottomMargin = Ui.dp(this, 16);
             wrap.addView(bar, blp);
         }
 

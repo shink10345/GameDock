@@ -75,8 +75,8 @@ public final class NewsFetcher {
         // 蓝色星原：旅谣（蛮啾）B 站官方账号「蓝色星原旅谣」。
         String[] azur = {"com.manjuu.promilia"};
         // 空间视频接口对她的风控比较严，改用搜索接口按账号过滤。
-        list.add(new Source("蓝色星原：旅谣", azur, "bili", "", 3546569015336L));
-        list.add(new Source("蓝色星原：旅谣", azur, "biliSearch", "", 3546569015336L));
+        list.add(new Source("蓝色星原：旅谣", azur, "bili", "", 3546569016085336L));
+        list.add(new Source("蓝色星原：旅谣", azur, "biliSearch", "", 3546569016085336L));
         return list;
     }
 
