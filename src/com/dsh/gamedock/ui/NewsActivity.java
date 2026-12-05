@@ -56,6 +56,7 @@ public final class NewsActivity extends Activity {
     private ImageView refreshIcon;
     private FrameLayout refreshBox;
     private long lastRefreshAt;
+    private ScrollView scroll;
 
     private String filterGame = "";
     private String selectedGame = "";
@@ -185,7 +186,7 @@ public final class NewsActivity extends Activity {
         root.addView(chipsScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll, new LinearLayout.LayoutParams(
@@ -217,7 +218,33 @@ public final class NewsActivity extends Activity {
         firstRender = false;
         enterQueue.clear();
         enterPending = false;
-        list.removeAllViews();
+
+        // 离屏构建新列表再整体替换：原地 removeAllViews + 重建会让 ScrollView
+        // 中间闪出一帧空白，刷新完成时看起来就是「闪一下」。
+        LinearLayout old = list;
+        LinearLayout fresh = Ui.column(this);
+        fresh.setPadding(old.getPaddingLeft(), old.getPaddingTop(),
+                old.getPaddingRight(), old.getPaddingBottom());
+        if (old.getLayoutParams() != null) fresh.setLayoutParams(old.getLayoutParams());
+        list = fresh;
+        try {
+            renderContent(enter);
+        } finally {
+            swapList(old, fresh);
+        }
+    }
+
+    private void swapList(LinearLayout old, LinearLayout fresh) {
+        ViewGroup parent = old.getParent() instanceof ViewGroup
+                ? (ViewGroup) old.getParent() : null;
+        if (parent == null) return;
+        int scrollY = scroll == null ? 0 : scroll.getScrollY();
+        parent.removeView(old);
+        parent.addView(fresh);
+        if (scroll != null) scroll.post(() -> scroll.scrollTo(0, scrollY));
+    }
+
+    private void renderContent(boolean enter) {
         List<NewsItem> all = Db.get(this).latestNews(PAGE_LIMIT);
 
         LinkedHashSet<String> gameSet = new LinkedHashSet<>();
