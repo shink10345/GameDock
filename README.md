@@ -3,7 +3,7 @@
 > 一个本地优先的 Android 游戏管理器：自动识别已安装的游戏与渠道，一键启动，记录**真实游玩时长**，
 > 并把时间变成能看懂的数据。界面使用 Material 3 Expressive 设计，纯 Java 自绘，无第三方 UI 框架。
 
-**当前版本：0.47.3（versionCode 245）** · 最低 Android 8.0（API 26） · 目标 Android 15（API 35）
+**当前版本：0.47.4（versionCode 260）** · 最低 Android 8.0（API 26） · 目标 Android 15（API 35）
 
 [⬇️ 下载最新版本](https://github.com/shink10345/GameDock/releases/latest) ·
 [📄 更新记录](https://github.com/shink10345/GameDock/releases) ·
