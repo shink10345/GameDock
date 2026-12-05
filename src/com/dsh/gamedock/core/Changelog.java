@@ -648,8 +648,15 @@ public final class Changelog {
     }
 
     /** 每个大版本的简短概括（更新历史里显示在大版本行下方）。 */
+    /**
+     * 每个大版本系列的一句话概括，更新历史分组头直接显示，扫读时不必展开。
+     * 概括按系列主线提炼，不是逐条罗列。
+     */
     public static String summaryOf(String series) {
         switch (series) {
+            case "0.47": return "游戏资讯模块、信息流改版与动效";
+            case "0.46": return "PC 板块预览（已回撤）";
+            case "0.45": return "图标重做、系统进程与发布规范";
             case "0.44": return "取色刷新、时段坐标轴与历史概括";
             case "0.43": return "统计时间格式与游戏排行";
             case "0.42": return "小窗计时与切回游戏";
@@ -668,6 +675,31 @@ public final class Changelog {
             case "0.29": return "统计总览卡分层";
             case "0.28": return "M3E 组件第二轮";
             case "0.26": return "磨砂面板与预测性返回";
+            case "0.25": return "返回缩放开关与磨砂面板";
+            case "0.24": return "弹簧手感修正与详情开场";
+            case "0.23": return "预测性返回开关与磨砂底";
+            case "0.22": return "动画速率三档与退出提速";
+            case "0.21": return "详情页层级与设置重排";
+            case "0.20": return "磨砂面板与物理弹簧";
+            case "0.19": return "数据体检排版与翻页";
+            case "0.18": return "读屏与无障碍补全";
+            case "0.17": return "更新历史命名与措辞";
+            case "0.16": return "排序扩展与报告面板";
+            case "0.15": return "详情页总览排版";
+            case "0.14": return "悬浮底栏响应与报告流畅";
+            case "0.13": return "悬浮底栏与灵动动效";
+            case "0.12": return "分段滑块裁切修复";
+            case "0.11": return "滑块动画与过冲修正";
+            case "0.10": return "卡片原生色块与图标底色";
+            case "0.9": return "游戏库复用与增量刷新";
+            case "0.8": return "主题切换底色稳定";
+            case "0.7": return "莫奈取色与 8 套配色";
+            case "0.6": return "术语统一与说明校准";
+            case "0.5": return "主题切换保留滚动位置";
+            case "0.4": return "批量面板间距";
+            case "0.3": return "移除重复卡片与图标预览移出";
+            case "0.2": return "收藏标签与编辑覆盖保护";
+            case "0.1": return "首个手机板块";
             default: return "";
         }
     }
