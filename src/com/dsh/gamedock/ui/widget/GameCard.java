@@ -123,7 +123,10 @@ public final class GameCard extends FrameLayout {
 
         LinearLayout top = Ui.row(context);
         top.setGravity(Gravity.TOP);
-        top.addView(iconBox(context), new LinearLayout.LayoutParams(iconSize, iconSize));
+        View icon = iconBox(context);
+        top.addView(icon, new LinearLayout.LayoutParams(iconSize, iconSize));
+        // 封面样式下封面已经占满卡片，左上角图标就多余了。
+        if (coverStyle) icon.setVisibility(View.GONE);
         View spacer = new View(context);
         top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         top.addView(markRow(context));
