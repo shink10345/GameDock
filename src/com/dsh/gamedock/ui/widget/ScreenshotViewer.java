@@ -308,27 +308,13 @@ public final class ScreenshotViewer extends FrameLayout {
         LinearLayout card = new LinearLayout(getContext());
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Ui.rounded(getContext(), theme.surfaceContainerHigh, 28));
-        card.setPadding(Ui.dp(getContext(), 24), Ui.dp(getContext(), 22),
-                Ui.dp(getContext(), 24), Ui.dp(getContext(), 14));
-
-        TextView title = Ui.text(getContext(), "这张截图", 22f, theme.onSurface, Typeface.BOLD);
-        card.addView(title);
-        TextView name = Ui.text(getContext(), shot.name, 12f, theme.onSurfaceVariant,
-                Typeface.NORMAL);
-        name.setSingleLine(true);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nlp.topMargin = Ui.dp(getContext(), 8);
-        card.addView(name, nlp);
+        card.setPadding(Ui.dp(getContext(), 8), Ui.dp(getContext(), 8),
+                Ui.dp(getContext(), 8), Ui.dp(getContext(), 8));
 
         LinearLayout actions = new LinearLayout(getContext());
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.END);
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        alp.topMargin = Ui.dp(getContext(), 18);
-        card.addView(actions, alp);
+        actions.setGravity(Gravity.CENTER);
+        card.addView(actions);
 
         TextView share = dialogButton("分享", theme.primary, () -> {
             dialog.dismiss();
