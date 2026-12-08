@@ -156,11 +156,13 @@ public final class GameScreenshotsActivity extends Activity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tlp.leftMargin = Ui.dp(this, 8);
         titleRow.addView(title, tlp);
+        // 日历按钮做成主题色圆钮：primaryContainer 底 + onPrimaryContainer 图标 + ripple。
         dateButton = Ui.iconButton(this, theme, Icons.of("calendar"), 20,
-                theme.onSurfaceVariant, v -> showDatePicker());
+                theme.onPrimaryContainer, v -> showDatePicker());
+        dateButton.setBackground(Ui.rounded(this, theme.primaryContainer, M3E.SHAPE_FULL));
         dateButton.setContentDescription("按日期查找截图");
         titleRow.addView(dateButton, new LinearLayout.LayoutParams(
-                Ui.dp(this, 40), Ui.dp(this, 40)));
+                Ui.dp(this, 44), Ui.dp(this, 44)));
 
         cancelButton = Ui.text(this, "取消", 13f, theme.primary, Typeface.BOLD);
         cancelButton.setPadding(Ui.dp(this, 12), Ui.dp(this, 6),
