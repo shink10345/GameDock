@@ -34,6 +34,8 @@ public final class CalendarDialog extends Dialog {
     private final TextView title;
     private int year;
     private int month;
+    /** true 时显示年份网格（点标题切换）。 */
+    private boolean yearMode;
 
     public CalendarDialog(Context context, Theme theme, Set<LocalDate> marked, OnPick pick) {
         super(context, R.style.Theme_GameDock_Dialog);
@@ -55,6 +57,13 @@ public final class CalendarDialog extends Dialog {
         header.addView(prev, new LinearLayout.LayoutParams(Ui.dp(context, 44), Ui.dp(context, 44)));
         title = Ui.text(context, "", 16f, theme.onSurface, Typeface.BOLD);
         title.setGravity(Gravity.CENTER);
+        title.setClickable(true);
+        title.setFocusable(true);
+        title.setContentDescription("切换年份");
+        title.setOnClickListener(v -> {
+            yearMode = !yearMode;
+            refreshGrid();
+        });
         header.addView(title, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView next = monthButton("›", 1);
@@ -106,6 +115,11 @@ public final class CalendarDialog extends Dialog {
     }
 
     private void shiftMonth(int delta) {
+        if (yearMode) {
+            year += delta;
+            refreshGrid();
+            return;
+        }
         month += delta;
         if (month < 1) {
             month = 12;
@@ -119,6 +133,10 @@ public final class CalendarDialog extends Dialog {
 
     private void refreshGrid() {
         grid.removeAllViews();
+        if (yearMode) {
+            refreshYears();
+            return;
+        }
         YearMonth yearMonth = YearMonth.of(year, month);
         LocalDate first = yearMonth.atDay(1);
         int leading = first.getDayOfWeek().getValue() - 1;
@@ -167,5 +185,38 @@ public final class CalendarDialog extends Dialog {
             grid.addView(row);
         }
         title.setText(year + "年" + month + "月");
+    }
+
+    /** 年份网格：最近 16 年，四列；点年份回到月视图。 */
+    private void refreshYears() {
+        int start = year - 15;
+        int columns = 4;
+        int rows = 16 / columns;
+        for (int r = 0; r < rows; r++) {
+            LinearLayout row = Ui.row(getContext());
+            for (int c = 0; c < columns; c++) {
+                final int y = start + r * columns + c;
+                TextView cell = Ui.text(getContext(), String.valueOf(y), 13f,
+                        theme.onSurface, Typeface.NORMAL);
+                cell.setGravity(Gravity.CENTER);
+                if (y == year) {
+                    cell.setBackground(Ui.rounded(getContext(),
+                            theme.primaryContainer, M3E.SHAPE_FULL));
+                    cell.setTextColor(theme.onPrimaryContainer);
+                    cell.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                }
+                cell.setClickable(true);
+                cell.setFocusable(true);
+                cell.setOnClickListener(v -> {
+                    year = y;
+                    yearMode = false;
+                    refreshGrid();
+                });
+                row.addView(cell, new LinearLayout.LayoutParams(
+                        0, Ui.dp(getContext(), 40), 1f));
+            }
+            grid.addView(row);
+        }
+        title.setText("选择年份");
     }
 }
