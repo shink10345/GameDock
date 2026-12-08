@@ -124,6 +124,16 @@ public final class ScreenshotsActivity extends Activity {
         image.setTransitionName(SHARED_NAME);
         image.setListener(new ZoomableImageView.Listener() {
             @Override
+            public void onDragStart() {
+                image.animate().cancel();
+                neighbor.animate().cancel();
+                image.setTranslationX(0);
+                neighborIndex = -1;
+                neighbor.setVisibility(View.GONE);
+                neighbor.setTranslationX(0);
+            }
+
+            @Override
             public void onDrag(float dx) {
                 dragTo(dx);
             }
@@ -348,13 +358,11 @@ public final class ScreenshotsActivity extends Activity {
         if (closing || shots.size() < 2) return;
         int width = image.getWidth() > 0 ? image.getWidth()
                 : getResources().getDisplayMetrics().widthPixels;
-        image.setScaleX(1f);
-        image.setScaleY(1f);
         int target = dx < 0 ? index + 1 : index - 1;
         boolean canGo = target >= 0 && target < shots.size();
         if (!canGo) {
-            // 第一张往右 / 最后一张往左：只跟一小段，松手回弹。
-            image.setTranslationX(dx * 0.35f);
+            // 第一张往右 / 最后一张往左：只跟一半，松手回弹。
+            image.setTranslationX(dx * 0.55f);
             neighbor.setVisibility(View.GONE);
             return;
         }
@@ -413,6 +421,12 @@ public final class ScreenshotsActivity extends Activity {
         final Screenshots.Shot shot = shots.get(target);
         final int maxPx = Math.max(getResources().getDisplayMetrics().widthPixels,
                 getResources().getDisplayMetrics().heightPixels);
+        // 预加载通常已命中缓存，直接贴上去，拖动时不闪。
+        Bitmap cached = ShotThumbs.peek(shot.id, maxPx);
+        if (cached != null) {
+            neighbor.setImageBitmap(cached);
+            return;
+        }
         io.execute(() -> {
             final Bitmap bitmap = ShotThumbs.getFull(this, shot, maxPx);
             runOnUiThread(() -> {
@@ -450,6 +464,7 @@ public final class ScreenshotsActivity extends Activity {
             image.setImageBitmap(cached);
             image.setAlpha(1f);
         }
+        io.execute(() -> preloadNeighbors(position, maxPx));
         io.execute(() -> {
             final Bitmap bitmap = ShotThumbs.getFull(this, shot, maxPx);
             preloadNeighbors(position, maxPx);

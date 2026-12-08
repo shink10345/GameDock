@@ -16,6 +16,9 @@ import com.dsh.gamedock.ui.Ui;
 public final class ZoomableImageView extends ImageView {
 
     public interface Listener {
+        /** 按下：给上层机会取消正在进行的翻页动画，避免拖动和动画打架。 */
+        void onDragStart();
+
         /** 缩小状态下的水平拖动：dx 是相对按下点的位移，用于跟手翻页。 */
         void onDrag(float dx);
 
@@ -141,6 +144,7 @@ public final class ZoomableImageView extends ImageView {
                 if (velocityTracker == null) velocityTracker = VelocityTracker.obtain();
                 else velocityTracker.clear();
                 velocityTracker.addMovement(event);
+                if (listener != null) listener.onDragStart();
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
                 multiTouch = true;
@@ -165,11 +169,8 @@ public final class ZoomableImageView extends ImageView {
                     lastY = event.getY();
                 } else {
                     float dx = event.getX() - downX;
-                    float dy = event.getY() - downY;
-                    if (Math.abs(dx) > dp(6) && Math.abs(dx) > Math.abs(dy)) {
-                        dragging = true;
-                        if (listener != null) listener.onDrag(dx);
-                    }
+                    if (!dragging && Math.abs(dx) > dp(3)) dragging = true;
+                    if (dragging && listener != null) listener.onDrag(dx);
                     lastX = event.getX();
                     lastY = event.getY();
                 }
