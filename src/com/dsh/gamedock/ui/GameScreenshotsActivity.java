@@ -65,6 +65,8 @@ public final class GameScreenshotsActivity extends Activity {
     private boolean requesting;
     private boolean closing;
     private View rootView;
+    private View maskView;
+    private View columnView;
     private int insetsTop;
     private int insetsBottom;
     private int loadToken;
@@ -96,13 +98,20 @@ public final class GameScreenshotsActivity extends Activity {
         }
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(theme.surface);
+        root.setBackgroundColor(0);
         setContentView(root);
         rootView = root;
+
+        // 遮罩层：进入/退出时单独淡入淡出，避免半透明窗口整页透出背后的详情页。
+        maskView = new View(this);
+        maskView.setBackgroundColor(theme.surface);
+        root.addView(maskView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout column = Ui.column(this);
         root.addView(column, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        columnView = column;
 
         LinearLayout header = Ui.column(this);
         header.setBackgroundColor(theme.surface);
@@ -189,31 +198,36 @@ public final class GameScreenshotsActivity extends Activity {
         playEnter();
     }
 
-    /** 入场：从略小、半透明展开到全屏，不用系统转场。 */
+    /** 入场：遮罩先从背后详情页渐显，内容再略缩放展开，不用系统转场。 */
     private void playEnter() {
-        rootView.setAlpha(0f);
-        rootView.setScaleX(0.96f);
-        rootView.setScaleY(0.96f);
-        rootView.setTranslationY(Ui.dp(this, 18));
-        rootView.post(() -> {
+        maskView.setAlpha(0f);
+        columnView.setAlpha(0f);
+        columnView.setScaleX(0.97f);
+        columnView.setScaleY(0.97f);
+        columnView.setTranslationY(Ui.dp(this, 16));
+        columnView.post(() -> {
             if (closing) return;
-            rootView.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+            maskView.animate().alpha(1f)
+                    .setDuration(Motion.duration(140)).start();
+            columnView.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
                     .setDuration(Motion.duration(220))
                     .setInterpolator(Motion.EMPHASIZED).start();
         });
     }
 
-    /** 退场：缩小淡出后关闭，转场固定 0,0。 */
+    /** 退场：内容缩小淡出、遮罩最后淡出，转场固定 0,0。 */
     private void closeWithAnimation() {
         if (closing) return;
         closing = true;
-        rootView.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
-                .translationY(Ui.dp(this, 18))
-                .setDuration(Motion.duration(180)).setInterpolator(Motion.ACCELERATE)
+        columnView.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f)
+                .translationY(Ui.dp(this, 16))
+                .setDuration(Motion.duration(170)).setInterpolator(Motion.ACCELERATE)
                 .withEndAction(() -> {
                     finish();
                     overridePendingTransition(0, 0);
                 }).start();
+        maskView.animate().alpha(0f).setDuration(Motion.duration(120))
+                .setStartDelay(Motion.duration(70)).start();
     }
 
     private LinearLayout buildSelectionBar() {

@@ -63,6 +63,7 @@ public final class ScreenshotsActivity extends Activity {
     private TextView metaText;
     private TextView nameText;
     private View rootView;
+    private View maskView;
     private int[] originBounds;
     private boolean entered;
     private boolean awaitingAccess;
@@ -100,12 +101,17 @@ public final class ScreenshotsActivity extends Activity {
         setupWindow();
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.BLACK);
+        root.setBackgroundColor(0);
         originBounds = getIntent().getIntArrayExtra(EXTRA_BOUNDS);
-        // 有缩略图原点时从透明窗口淡入；没有原点（查看全部）直接黑底。
-        if (originBounds == null) root.setAlpha(1f);
         setContentView(root);
         rootView = root;
+
+        // 黑色遮罩单独一层：进入/退出淡入淡出，只影响背景，不带着图片一起变透明。
+        maskView = new View(this);
+        maskView.setBackgroundColor(Color.BLACK);
+        if (originBounds == null) maskView.setAlpha(1f);
+        root.addView(maskView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         image = new ZoomableImageView(this);
         image.setListener(new ZoomableImageView.Listener() {
@@ -506,7 +512,7 @@ public final class ScreenshotsActivity extends Activity {
     private void playEnter() {
         float[] from = thumbnailTransform();
         if (from == null) {
-            rootView.setAlpha(1f);
+            maskView.setAlpha(1f);
             image.setAlpha(1f);
             return;
         }
@@ -516,7 +522,7 @@ public final class ScreenshotsActivity extends Activity {
         image.setTranslationY(from[2]);
         image.setAlpha(0.6f);
         // 黑底从透明淡入：从缩略图页过渡过来不闪黑，像图库的共享元素。
-        rootView.animate().alpha(1f).setDuration(Motion.duration(120)).start();
+        maskView.animate().alpha(1f).setDuration(Motion.duration(140)).start();
         image.animate().scaleX(1f).scaleY(1f)
                 .translationX(0f).translationY(0f).alpha(1f)
                 .setDuration(Motion.duration(ENTER_MS)).setInterpolator(Motion.EMPHASIZED)
@@ -559,8 +565,8 @@ public final class ScreenshotsActivity extends Activity {
                     finish();
                     overridePendingTransition(0, 0);
                 }).start();
-        // 黑底最后 120ms 淡出，露出下面的缩略图页，退出是渐隐不是硬切。
-        rootView.animate().alpha(0f).setDuration(Motion.duration(120))
+        // 黑遮罩最后 120ms 淡出，露出下面的缩略图页，退出是渐隐不是硬切。
+        maskView.animate().alpha(0f).setDuration(Motion.duration(120))
                 .setStartDelay(Motion.duration(80)).start();
     }
 }
