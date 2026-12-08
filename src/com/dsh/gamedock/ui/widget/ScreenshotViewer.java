@@ -75,13 +75,23 @@ public final class ScreenshotViewer extends FrameLayout {
             }
 
             @Override
-            public boolean onTouchEvent(android.view.MotionEvent ev) {
-                if (tracker == null) tracker = android.view.VelocityTracker.obtain();
-                tracker.addMovement(ev);
+            public boolean onInterceptTouchEvent(android.view.MotionEvent ev) {
+                // 页面的 ImageView 带点击监听会消费 DOWN，父容器的 onTouchEvent
+                // 可能在整次手势里都不被调用，所以起点必须在拦截阶段记录。
                 if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
                     downPage = pageWidth > 0
                             ? Math.round(getScrollX() / (float) pageWidth) : 0;
+                    if (tracker == null) tracker = android.view.VelocityTracker.obtain();
+                    else tracker.clear();
+                    tracker.addMovement(ev);
                 }
+                return super.onInterceptTouchEvent(ev);
+            }
+
+            @Override
+            public boolean onTouchEvent(android.view.MotionEvent ev) {
+                if (tracker == null) tracker = android.view.VelocityTracker.obtain();
+                tracker.addMovement(ev);
                 boolean handled = super.onTouchEvent(ev);
                 int action = ev.getActionMasked();
                 if (action == android.view.MotionEvent.ACTION_UP
