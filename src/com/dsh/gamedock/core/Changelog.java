@@ -91,11 +91,6 @@ public final class Changelog {
         list.add(new Entry("0.47.0", "2026-12-04", 224,
                 "回撤 PC 板块与 Steam 导入，界面回到单纯的移动板块；本机已有的 PC 聚合记录保留在数据库里，但不再显示",
                 "版本节奏回到移动板块（0.47.0 起）"));
-        list.add(new Entry("0.46.0", "2026-12-03", 205,
-                "游戏库加入 PC 板块：可导入 Steam 或手动添加 PC 游戏，支持平台筛选，聚合时长只进累计",
-                "统计页显示 PC 累计（聚合值），并注明不计入周期趋势",
-                "PC 记录可以单条删除，也能一次清掉「手动添加」的记录（Steam 导入不受影响）",
-                "统计页新增「全平台」总览：手机本期会话与 PC 累计聚合分列展示"));
         list.add(new Entry("0.45.31", "2026-12-03", 189,
                 "启动与切换主题更快：设置页二级页面改为点开时才构建",
                 "游戏库刷新更省：图标提前在后台准备，卡片重绑不再重复换背景与图标",
@@ -693,7 +688,6 @@ public final class Changelog {
     public static String summaryOf(String series) {
         switch (series) {
             case "0.47": return "游戏资讯模块、信息流改版与动效";
-            case "0.46": return "PC 板块预览（已回撤）";
             case "0.45": return "图标重做、系统进程与发布规范";
             case "0.44": return "取色刷新、时段坐标轴与历史概括";
             case "0.43": return "统计时间格式与游戏排行";
