@@ -47,7 +47,6 @@ public final class HeroCarousel extends FrameLayout {
     private final Scroller scroller;
     private final LinearLayout track;
     private final LinearLayout dots;
-    private final View dimView;
     private final OnGame onClick;
     private final OnGame onLaunch;
     private final OnGame onLongClick;
@@ -99,14 +98,6 @@ public final class HeroCarousel extends FrameLayout {
         scroller.addView(track, new HorizontalScrollView.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, cardHeight));
         addView(scroller, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cardHeight));
-
-        // 左右滑动时的透明遮罩：只盖住卡片区，不挡触摸，松手即消失。
-        dimView = new View(context);
-        dimView.setBackgroundColor(0x1F000000);
-        dimView.setAlpha(0f);
-        dimView.setClickable(false);
-        dimView.setFocusable(false);
-        addView(dimView, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cardHeight));
 
         dots = Ui.row(context);
         dots.setGravity(Gravity.CENTER);
@@ -725,9 +716,6 @@ public final class HeroCarousel extends FrameLayout {
                     break;
                 case MotionEvent.ACTION_MOVE:
                     if (tracker != null) tracker.addMovement(ev);
-                    int slop = android.view.ViewConfiguration.get(getContext())
-                            .getScaledTouchSlop();
-                    if (Math.abs(ev.getX() - downX) > slop) showDim(true);
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
@@ -741,7 +729,6 @@ public final class HeroCarousel extends FrameLayout {
                     }
                     float dx = downX - ev.getX();
                     boolean handled = super.onTouchEvent(ev);
-                    showDim(false);
                     snap(dx, vx);
                     return handled;
                 default:
@@ -762,14 +749,6 @@ public final class HeroCarousel extends FrameLayout {
             updateDots(l);
             maybeArrive(l);
         }
-    }
-
-    /** 滑动时显示半透明遮罩，停手后淡出。 */
-    private void showDim(boolean show) {
-        dimView.animate().cancel();
-        dimView.animate().alpha(show ? 1f : 0f)
-                .setDuration(Motion.duration(show ? 120 : 160))
-                .setInterpolator(Motion.STANDARD).start();
     }
 
     private ValueAnimator snapAnimator;
