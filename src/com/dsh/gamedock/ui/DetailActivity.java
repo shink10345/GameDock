@@ -452,7 +452,14 @@ public final class DetailActivity extends Activity {
                 break;
             }
         }
-        final int insertAt = index >= 0 ? index : content.getChildCount();
+        int insertAt = content.getChildCount();
+        for (int i = 0; i < content.getChildCount(); i++) {
+            if ("news-card".equals(content.getChildAt(i).getTag())) {
+                insertAt = i + 1;
+                break;
+            }
+        }
+        final int finalInsertAt = insertAt;
         final String target = detail.game.pkg;
         if (!Screenshots.hasPermission(this)) {
             buildScreenshotPermissionCard(content);
@@ -471,7 +478,7 @@ public final class DetailActivity extends Activity {
             runOnUiThread(() -> {
                 if (detail == null || detail.game == null
                         || !target.equals(detail.game.pkg)) return;
-                buildScreenshotCard(content, group, insertAt);
+                buildScreenshotCard(content, group, finalInsertAt);
             });
         });
     }
@@ -492,7 +499,14 @@ public final class DetailActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(this, 12);
-        parent.addView(card, lp);
+        int at = parent.getChildCount();
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            if ("news-card".equals(parent.getChildAt(i).getTag())) {
+                at = i + 1;
+                break;
+            }
+        }
+        parent.addView(card, at, lp);
 
         LinearLayout head = Ui.row(this);
         head.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -513,6 +527,16 @@ public final class DetailActivity extends Activity {
     }
 
     private void buildScreenshotCard(LinearLayout parent, Screenshots.Group group, int insertIndex) {
+        if (insertIndex < 0) {
+            // 默认放在资讯卡下方；没有资讯卡就放最后。
+            insertIndex = parent.getChildCount();
+            for (int i = 0; i < parent.getChildCount(); i++) {
+                if ("news-card".equals(parent.getChildAt(i).getTag())) {
+                    insertIndex = i + 1;
+                    break;
+                }
+            }
+        }
         LinearLayout card = Ui.column(this);
         card.setTag("screenshot-card");
         card.setBackground(Ui.card(this, theme));
@@ -594,6 +618,7 @@ public final class DetailActivity extends Activity {
         }
 
         LinearLayout card = Ui.column(this);
+        card.setTag("news-card");
         card.setBackground(Ui.card(this, theme));
         card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 6));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -1042,8 +1067,8 @@ public final class DetailActivity extends Activity {
             }
         }
 
-        addScreenshotCard(content);
         addNewsCard(content);
+        addScreenshotCard(content);
 
         // 信息
         LinearLayout info = Ui.column(this);
