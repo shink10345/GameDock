@@ -46,6 +46,8 @@ public final class DetailActivity extends Activity {
     public static final String EXTRA_PKG = "pkg";
     /** 请求相册权限（详情页截图卡入口）。 */
     private static final int REQ_SCREENSHOTS = 3001;
+    /** 游戏截图列表页返回：有删除就刷新详情页（删光后截图卡消失）。 */
+    private static final int REQ_SCREENS_LIST = 3002;
 
     private Theme theme;
     private String pkg;
@@ -59,6 +61,7 @@ public final class DetailActivity extends Activity {
     private boolean switching;
     /** 从截图查看/列表页返回时跳过 onResume 的整页重载，避免页面跳动。 */
     private boolean skipNextResume;
+    private boolean refreshOnResume;
     /** 打开详情前由游戏库抓的磨砂底快照（一次性，用完即清）。 */
     private static android.graphics.Bitmap pendingBackdrop;
 
@@ -226,11 +229,22 @@ public final class DetailActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        boolean refresh = refreshOnResume;
+        refreshOnResume = false;
         if (skipNextResume) {
             skipNextResume = false;
-            return;
+            if (!refresh) return;
         }
         if (detail != null) load();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SCREENS_LIST && resultCode == RESULT_OK) {
+            // 列表页里删了图：返回时刷新详情，删光后截图卡自然消失。
+            refreshOnResume = true;
+        }
     }
 
     @Override
@@ -421,6 +435,13 @@ public final class DetailActivity extends Activity {
         });
     }
 
+    private void openScreenshotList(String pkg) {
+        Intent intent = new Intent(this, GameScreenshotsActivity.class)
+                .putExtra(GameScreenshotsActivity.EXTRA_PKG, pkg);
+        startActivityForResult(intent, REQ_SCREENS_LIST);
+        overridePendingTransition(0, 0);
+    }
+
     /** 没有相册权限时给一个授权入口（独立截图页已移除，这里是唯一入口）。 */
     private void buildScreenshotPermissionCard(LinearLayout parent) {
         LinearLayout card = Ui.column(this);
@@ -484,7 +505,7 @@ public final class DetailActivity extends Activity {
             cell.setContentDescription("查看截图");
             cell.setOnClickListener(v -> {
                 skipNextResume = true;
-                GameScreenshotsActivity.open(this, group.pkg);
+                openScreenshotList(group.pkg);
             });
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(size, size);
             if (i > 0) clp.leftMargin = gap;
@@ -499,7 +520,7 @@ public final class DetailActivity extends Activity {
                     .chevron()
                     .clickable(() -> {
                         skipNextResume = true;
-                        GameScreenshotsActivity.open(this, group.pkg);
+                        openScreenshotList(group.pkg);
                     });
             card.addView(more, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

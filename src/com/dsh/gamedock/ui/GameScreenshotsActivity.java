@@ -355,7 +355,14 @@ public final class GameScreenshotsActivity extends Activity {
             try {
                 if (getContentResolver().delete(shot.uri(), null, null) > 0) {
                     Screenshots.invalidate();
+                    shots.remove(shot);
                     viewer.dismiss();
+                    if (shots.isEmpty()) {
+                        // 删光了：带退出动画回到详情页，并让详情页刷新隐藏截图入口。
+                        setResult(RESULT_OK);
+                        closeWithAnimation();
+                        return;
+                    }
                     lastSignature = "";
                     load(false);
                     toast("已删除");
@@ -650,9 +657,19 @@ public final class GameScreenshotsActivity extends Activity {
                 // 单张失败不影响其它。
             }
         }
+        for (long id : ids) {
+            for (int i = shots.size() - 1; i >= 0; i--) {
+                if (shots.get(i).id == id) shots.remove(i);
+            }
+        }
         selected.clear();
         setSelecting(false);
         Screenshots.invalidate();
+        if (shots.isEmpty()) {
+            setResult(RESULT_OK);
+            closeWithAnimation();
+            return;
+        }
         lastSignature = "";
         load(false);
         if (removed > 0) toast("已删除 " + removed + " 张截图");
