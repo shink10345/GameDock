@@ -215,11 +215,15 @@ public final class BarChart extends View {
             }
 
             if (isSelected && values[i] > 0) {
+                // 柱顶数值只在放得下时画；长文本（如「4 小时 42 分 50 秒」）留给底部文案显示，
+                // 避免被柱间距裁成半截。
+                String compact = TimeText.compact(values[i]);
                 textPaint.setColor(theme.onSurface);
                 textPaint.setTypeface(SANS_BOLD);
                 textPaint.setTextSize(dp(10f));
-                canvas.drawText(TimeText.compact(values[i]), cx,
-                        Math.max(dp(11), barTop - dp(6)), textPaint);
+                if (textPaint.measureText(compact) < slot * 0.92f) {
+                    canvas.drawText(compact, cx, Math.max(dp(11), barTop - dp(6)), textPaint);
+                }
             }
         }
     }
