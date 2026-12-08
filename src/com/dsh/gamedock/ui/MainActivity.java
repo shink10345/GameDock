@@ -37,7 +37,6 @@ import com.dsh.gamedock.track.StoreUpdateChecker;
 import com.dsh.gamedock.track.UpdateCenter;
 import com.dsh.gamedock.track.UsageAccess;
 import com.dsh.gamedock.ui.page.LibraryPage;
-import com.dsh.gamedock.ui.page.ScreenshotsPage;
 import com.dsh.gamedock.ui.page.SettingsPage;
 import com.dsh.gamedock.ui.page.StatsPage;
 import com.dsh.gamedock.ui.theme.Theme;
@@ -75,7 +74,6 @@ public final class MainActivity extends Activity implements Host {
     private LibraryPage libraryPage;
     private StatsPage statsPage;
     private SettingsPage settingsPage;
-    private ScreenshotsPage screenshotsPage;
     private View[] pages;
     private int current = 0;
     private int navInset;
@@ -211,7 +209,6 @@ public final class MainActivity extends Activity implements Host {
                             View oldRoot, float centerX, float centerY) {
         theme = Theme.get(this);
         final StatsPage oldStats = statsPage;
-        final ScreenshotsPage oldScreenshots = screenshotsPage;
         final int settingsSub = settingsPage != null ? settingsPage.subPage() : -1;
         final FrameLayout scene = new FrameLayout(this);
         scene.setBackgroundColor(theme.surface);
@@ -239,9 +236,8 @@ public final class MainActivity extends Activity implements Host {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         navBar = new NavBar(this, theme,
-                new int[]{Icons.of("gamepad"), Icons.of("stats"), Icons.of("photo"),
-                        Icons.of("settings")},
-                new String[]{"游戏库", "统计", "截图", "设置"}, 0, this::switchTo);
+                new int[]{Icons.of("gamepad"), Icons.of("stats"), Icons.of("settings")},
+                new String[]{"游戏库", "统计", "设置"}, 0, this::switchTo);
         FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         scene.addView(navBar, navLp);
@@ -251,11 +247,10 @@ public final class MainActivity extends Activity implements Host {
         libraryPage.setHeroStyle(Prefs.get().heroStyle());
         contentHost.setTouchExclusion(libraryPage.heroView());
         statsPage = new StatsPage(this, this);
-        screenshotsPage = new ScreenshotsPage(this, this);
         settingsPage = new SettingsPage(this, this, pendingThemeModeFrom);
         pendingThemeModeFrom = -1;
         if (settingsSub > 0) settingsPage.setSubPage(settingsSub);
-        pages = new View[]{libraryPage, statsPage, screenshotsPage, settingsPage};
+        pages = new View[]{libraryPage, statsPage, settingsPage};
         for (View page : pages) {
             contentHost.addView(page, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -277,8 +272,7 @@ public final class MainActivity extends Activity implements Host {
         bootstrapped = false;
         bootstrap(false);
         if (tab == 1) statsPage.onShown();
-        else if (tab == 2) screenshotsPage.onShown();
-        else if (tab == 3) settingsPage.onShown();
+        else if (tab == 2) settingsPage.onShown();
         libraryPage.restoreScroll(libraryY);
         statsPage.restoreScroll(statsY);
         settingsPage.restoreScroll(settingsY);
@@ -297,16 +291,15 @@ public final class MainActivity extends Activity implements Host {
             int height = scene.getHeight();
             if (width <= 0 || height <= 0) {
                 scene.postDelayed(() -> revealScene(scene, previous, oldStats,
-                        oldScreenshots, centerX, centerY), 16);
+                        centerX, centerY), 16);
                 return;
             }
-            revealScene(scene, previous, oldStats, oldScreenshots, centerX, centerY);
+            revealScene(scene, previous, oldStats, centerX, centerY);
         });
     }
 
     private void revealScene(final FrameLayout scene, final View oldRoot,
-                             final StatsPage oldStats, final ScreenshotsPage oldScreenshots,
-                             float centerX, float centerY) {
+                             final StatsPage oldStats, float centerX, float centerY) {
         if (!alive() || scene.getParent() == null) return;
         int width = scene.getWidth();
         int height = scene.getHeight();
@@ -332,7 +325,6 @@ public final class MainActivity extends Activity implements Host {
                 } catch (Throwable ignored) {
                 }
                 if (oldStats != null) oldStats.dispose();
-                if (oldScreenshots != null) oldScreenshots.dispose();
                 sceneHost.setBackgroundColor(theme.surface);
                 getWindow().setBackgroundDrawable(
                         new android.graphics.drawable.ColorDrawable(theme.surface));
@@ -385,8 +377,6 @@ public final class MainActivity extends Activity implements Host {
                 contentHost.setCurrent(current, false);
             });
         }
-        // 从截图查看页返回时刷新截图页（删除 / 新增图片要立刻反映出来）。
-        if (current == 2 && screenshotsPage != null) screenshotsPage.onShown();
         checkStartupUpdate();
         internalNavigation = false;
         if (libraryPage != null) {
@@ -394,7 +384,7 @@ public final class MainActivity extends Activity implements Host {
             // 资讯可能在后台抓到了新图：回到前台时刷新头版封面，不必杀进程重启。
             libraryPage.refreshHeroCovers();
         }
-        if (current == 3 && settingsPage != null) settingsPage.refreshState();
+        if (current == 2 && settingsPage != null) settingsPage.refreshState();
         if (UsageAccess.has(this) && Prefs.get().autoTrack()) {
             GameWatchService.start(this);
         }
@@ -440,7 +430,7 @@ public final class MainActivity extends Activity implements Host {
             libraryPage.closeSearch();
             return;
         }
-        if (current == 3 && settingsPage.goBack()) {
+        if (current == 2 && settingsPage.goBack()) {
             return;
         }
         if (current != 0) {
@@ -456,7 +446,7 @@ public final class MainActivity extends Activity implements Host {
 
     private void switchTo(int index) {
         if (index < 0 || index >= pages.length) return;
-        if (index != 3 && settingsPage != null) settingsPage.setFromStats(false);
+        if (index != 2 && settingsPage != null) settingsPage.setFromStats(false);
         if (index == current) {
             onPageShown(index);
             return;
@@ -639,7 +629,6 @@ public final class MainActivity extends Activity implements Host {
         for (View page : pages) {
             if (page == libraryPage) libraryPage.setInsets(insetTop, navInset + navHeight);
             else if (page == statsPage) statsPage.setInsets(insetTop, navInset + navHeight);
-            else if (page == screenshotsPage) screenshotsPage.setInsets(insetTop, navInset + navHeight);
             else if (page == settingsPage) settingsPage.setInsets(insetTop, navInset + navHeight);
         }
     }
@@ -655,7 +644,7 @@ public final class MainActivity extends Activity implements Host {
     @Override
     public void openRecordSettings() {
         if (!alive()) return;
-        switchTo(3);
+        switchTo(2);
         settingsPage.setSubPage(0);
         settingsPage.setFromStats(true);
     }
@@ -684,8 +673,6 @@ public final class MainActivity extends Activity implements Host {
         if (index == 1) {
             statsPage.onShown();
         } else if (index == 2) {
-            screenshotsPage.onShown();
-        } else if (index == 3) {
             settingsPage.onShown();
         } else {
             libraryPage.setUsageGranted(UsageAccess.has(this));
@@ -1222,9 +1209,6 @@ public final class MainActivity extends Activity implements Host {
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             snack("通知权限已开启");
         }
-        if (requestCode == ScreenshotsPage.REQ_SHOTS && screenshotsPage != null) {
-            screenshotsPage.onPermissionChanged();
-        }
         settingsPage.refreshState();
     }
 
@@ -1344,7 +1328,7 @@ public final class MainActivity extends Activity implements Host {
                 if (!alive()) return;
                 storeChecking = false;
                 libraryPage.setUpdateInfo(installed, store);
-                if (current == 3) settingsPage.refreshState();
+                if (current == 2) settingsPage.refreshState();
                 if (finalFound > 0) reloadLibrary();
             });
         });

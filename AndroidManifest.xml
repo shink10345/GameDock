@@ -42,6 +42,12 @@
 
         <!-- 关闭预测性返回、半透明窗口：退出动画自己控制（黑底淡出 + 缩回缩略图），避免生硬切回。 -->
         <activity
+            android:name=".ui.GameScreenshotsActivity"
+            android:exported="false"
+            android:enableOnBackInvokedCallback="false"
+            android:theme="@style/Theme.GameDock" />
+
+        <activity
             android:name=".ui.ScreenshotsActivity"
             android:exported="false"
             android:enableOnBackInvokedCallback="false"

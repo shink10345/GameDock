@@ -44,6 +44,8 @@ import java.util.concurrent.Executors;
 public final class DetailActivity extends Activity {
 
     public static final String EXTRA_PKG = "pkg";
+    /** 请求相册权限（详情页截图卡入口）。 */
+    private static final int REQ_SCREENSHOTS = 3001;
 
     private Theme theme;
     private String pkg;
@@ -55,6 +57,8 @@ public final class DetailActivity extends Activity {
     private GameDetail detail;
     private java.util.List<Game> siblings = new java.util.ArrayList<>();
     private boolean switching;
+    /** 从截图查看/列表页返回时跳过 onResume 的整页重载，避免页面跳动。 */
+    private boolean skipNextResume;
     /** 打开详情前由游戏库抓的磨砂底快照（一次性，用完即清）。 */
     private static android.graphics.Bitmap pendingBackdrop;
 
@@ -222,7 +226,21 @@ public final class DetailActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (skipNextResume) {
+            skipNextResume = false;
+            return;
+        }
         if (detail != null) load();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_SCREENSHOTS) {
+            if (Screenshots.hasPermission(this) && detail != null) load();
+            else if (detail != null) render();
+        }
     }
 
     @Override
@@ -380,7 +398,10 @@ public final class DetailActivity extends Activity {
     /** 该游戏的截图：最新 3 张缩略图，点开进入整组全屏浏览。 */
     private void addScreenshotCard(LinearLayout parent) {
         if (detail == null || detail.game == null) return;
-        if (!Screenshots.hasPermission(this)) return;
+        if (!Screenshots.hasPermission(this)) {
+            buildScreenshotPermissionCard(parent);
+            return;
+        }
         final String target = detail.game.pkg;
         io.execute(() -> {
             Screenshots.Group found = null;
@@ -398,6 +419,30 @@ public final class DetailActivity extends Activity {
                 buildScreenshotCard(parent, group);
             });
         });
+    }
+
+    /** 没有相册权限时给一个授权入口（独立截图页已移除，这里是唯一入口）。 */
+    private void buildScreenshotPermissionCard(LinearLayout parent) {
+        LinearLayout card = Ui.column(this);
+        card.setBackground(Ui.card(this, theme));
+        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 12);
+        parent.addView(card, lp);
+
+        LinearLayout head = Ui.row(this);
+        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        head.addView(Ui.text(this, "截图", 14f, theme.onSurface, Typeface.BOLD),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ListRow grant = new ListRow(this, theme)
+                .title("授权查看截图")
+                .status("相册")
+                .chevron()
+                .clickable(() -> requestPermissions(Screenshots.permissions(), REQ_SCREENSHOTS));
+        card.addView(head);
+        card.addView(grant, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private void buildScreenshotCard(LinearLayout parent, Screenshots.Group group) {
@@ -437,7 +482,10 @@ public final class DetailActivity extends Activity {
             cell.setClickable(true);
             cell.setFocusable(true);
             cell.setContentDescription("查看截图");
-            cell.setOnClickListener(v -> ScreenshotsActivity.open(this, group.pkg, shot.id, cell));
+            cell.setOnClickListener(v -> {
+                skipNextResume = true;
+                ScreenshotsActivity.open(this, group.pkg, shot.id, cell);
+            });
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(size, size);
             if (i > 0) clp.leftMargin = gap;
             row.addView(cell, clp);
@@ -449,8 +497,10 @@ public final class DetailActivity extends Activity {
                     .title("查看全部 " + group.shots.size() + " 张")
                     .status("截图")
                     .chevron()
-                    .clickable(() -> ScreenshotsActivity.open(this, group.pkg,
-                            group.shots.get(0).id, null));
+                    .clickable(() -> {
+                        skipNextResume = true;
+                        GameScreenshotsActivity.open(this, group.pkg);
+                    });
             card.addView(more, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }

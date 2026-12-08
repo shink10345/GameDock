@@ -1,0 +1,587 @@
+package com.dsh.gamedock.ui;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import com.dsh.gamedock.R;
+import com.dsh.gamedock.core.Game;
+import com.dsh.gamedock.data.Db;
+import com.dsh.gamedock.data.Screenshots;
+import com.dsh.gamedock.ui.theme.Theme;
+import com.dsh.gamedock.ui.widget.M3Dialog;
+import com.dsh.gamedock.util.ShotThumbs;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * 某个游戏的全部截图列表（从详情页「查看全部」进入）。
+ * 点缩略图进全屏查看，长按进入批量分享/删除。
+ */
+public final class GameScreenshotsActivity extends Activity {
+
+    public static final String EXTRA_PKG = "pkg";
+    private static final int REQ_SHOTS = 1006;
+    private static final int COLUMNS = 3;
+
+    private Theme theme;
+    private String pkg;
+    private String gameTitle = "截图";
+    private final ArrayList<Screenshots.Shot> shots = new ArrayList<>();
+    private final LinkedHashSet<Long> selected = new LinkedHashSet<>();
+    private final HashMap<Long, View> markers = new HashMap<>();
+    private final HashMap<Long, View> cells = new HashMap<>();
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final android.os.Handler mainHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private android.database.ContentObserver observer;
+    private TextView subtitle;
+    private TextView cancelButton;
+    private ScrollView scroll;
+    private LinearLayout content;
+    private LinearLayout selectionBar;
+    private TextView selectAllButton;
+    private TextView shareButton;
+    private TextView deleteButton;
+    private boolean selecting;
+    private boolean requesting;
+    private int insetsTop;
+    private int insetsBottom;
+    private int loadToken;
+    private String lastSignature = "";
+
+    public static void open(Context context, String pkg) {
+        Intent intent = new Intent(context, GameScreenshotsActivity.class)
+                .putExtra(EXTRA_PKG, pkg);
+        if (!(context instanceof Activity)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+            return;
+        }
+        Activity activity = (Activity) context;
+        activity.startActivity(intent);
+        activity.overridePendingTransition(0, 0);
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        theme = Theme.get(this);
+        pkg = getIntent().getStringExtra(EXTRA_PKG);
+        Ui.edgeToEdge(this, theme);
+
+        if (pkg != null) {
+            Game game = Db.get(this).gameMap().get(pkg);
+            if (game != null && !game.title.isEmpty()) gameTitle = game.title;
+        }
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(theme.surface);
+        setContentView(root);
+
+        LinearLayout column = Ui.column(this);
+        root.addView(column, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout header = Ui.column(this);
+        header.setBackgroundColor(theme.surface);
+        LinearLayout titleRow = Ui.row(this);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        View back = Ui.iconButton(this, theme, Icons.of("back"), 22,
+                theme.onSurfaceVariant, v -> onBackPressed());
+        back.setContentDescription("返回");
+        titleRow.addView(back, new LinearLayout.LayoutParams(
+                Ui.dp(this, 40), Ui.dp(this, 40)));
+        TextView title = Ui.text(this, gameTitle, M3E.HEADLINE_SMALL,
+                theme.onSurface, Typeface.BOLD);
+        title.setMaxLines(1);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.leftMargin = Ui.dp(this, 8);
+        titleRow.addView(title, tlp);
+        cancelButton = Ui.text(this, "取消", 13f, theme.primary, Typeface.BOLD);
+        cancelButton.setPadding(Ui.dp(this, 12), Ui.dp(this, 6),
+                Ui.dp(this, 12), Ui.dp(this, 6));
+        cancelButton.setClickable(true);
+        cancelButton.setFocusable(true);
+        cancelButton.setBackground(Ui.circleRipple(theme, theme.primary));
+        cancelButton.setOnClickListener(v -> setSelecting(false));
+        cancelButton.setVisibility(View.GONE);
+        titleRow.addView(cancelButton);
+        header.addView(titleRow);
+
+        subtitle = Ui.text(this, "截图", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(this, 2);
+        slp.leftMargin = Ui.dp(this, 48);
+        header.addView(subtitle, slp);
+        column.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        scroll = new ScrollView(this);
+        scroll.setClipToPadding(false);
+        scroll.setVerticalScrollBarEnabled(false);
+        content = Ui.column(this);
+        content.setPadding(Ui.dp(this, 16), Ui.dp(this, 4),
+                Ui.dp(this, 16), Ui.dp(this, 24));
+        scroll.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        column.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        selectionBar = buildSelectionBar();
+        selectionBar.setVisibility(View.GONE);
+        column.addView(selectionBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Ui.listenInsets(root, (top, bottom) -> {
+            insetsTop = top;
+            insetsBottom = bottom;
+            header.setPadding(Ui.dp(this, 16), top + Ui.dp(this, 8),
+                    Ui.dp(this, 16), Ui.dp(this, 8));
+            content.setPadding(Ui.dp(this, 16), Ui.dp(this, 4),
+                    Ui.dp(this, 16), bottom + Ui.dp(this, 24));
+            selectionBar.setPadding(Ui.dp(this, 16), Ui.dp(this, 8),
+                    Ui.dp(this, 16), bottom + Ui.dp(this, 8));
+        });
+
+        observer = new android.database.ContentObserver(mainHandler) {
+            @Override
+            public void onChange(boolean selfChange) {
+                Screenshots.invalidate();
+                load(false);
+            }
+        };
+        try {
+            getContentResolver().registerContentObserver(
+                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    true, observer);
+        } catch (Throwable ignored) {
+            // 退化为手动刷新。
+        }
+        load(false);
+    }
+
+    private LinearLayout buildSelectionBar() {
+        LinearLayout bar = Ui.row(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(theme.surfaceContainer);
+
+        selectAllButton = Ui.text(this, "全选", 13f, theme.primary, Typeface.BOLD);
+        selectAllButton.setPadding(Ui.dp(this, 10), Ui.dp(this, 8),
+                Ui.dp(this, 10), Ui.dp(this, 8));
+        selectAllButton.setClickable(true);
+        selectAllButton.setFocusable(true);
+        selectAllButton.setBackground(Ui.circleRipple(theme, theme.primary));
+        selectAllButton.setOnClickListener(v -> toggleSelectAll());
+        bar.addView(selectAllButton);
+
+        View spacer = new View(this);
+        bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        shareButton = pillButton(Icons.of("share"), "分享",
+                theme.primaryContainer, theme.onPrimaryContainer, this::shareSelected);
+        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40));
+        shLp.leftMargin = Ui.dp(this, 6);
+        bar.addView(shareButton, shLp);
+
+        deleteButton = pillButton(Icons.of("delete"), "删除",
+                theme.errorContainer, theme.onErrorContainer, this::confirmDeleteSelected);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40));
+        dlp.leftMargin = Ui.dp(this, 8);
+        bar.addView(deleteButton, dlp);
+
+        updateSelectionUi();
+        return bar;
+    }
+
+    private TextView pillButton(int iconRes, String text, int background,
+                                int foreground, Runnable action) {
+        TextView pill = Ui.text(this, text, 13f, foreground, Typeface.BOLD);
+        pill.setGravity(Gravity.CENTER);
+        pill.setCompoundDrawablePadding(Ui.dp(this, 6));
+        android.graphics.drawable.Drawable icon = getDrawable(iconRes);
+        if (icon != null) {
+            icon = icon.mutate();
+            icon.setTint(foreground);
+            icon.setBounds(0, 0, Ui.dp(this, 18), Ui.dp(this, 18));
+            pill.setCompoundDrawables(icon, null, null, null);
+        }
+        pill.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
+        pill.setBackground(Ui.rounded(this, background, M3E.SHAPE_FULL));
+        pill.setClickable(true);
+        pill.setFocusable(true);
+        pill.setOnClickListener(v -> action.run());
+        return pill;
+    }
+
+    private void load(boolean refresh) {
+        if (!Screenshots.hasPermission(this)) {
+            renderPermission();
+            return;
+        }
+        final int token = ++loadToken;
+        io.execute(() -> {
+            List<Screenshots.Group> groups = Screenshots.load(this, refresh);
+            ArrayList<Screenshots.Shot> all = new ArrayList<>();
+            for (Screenshots.Group group : groups) {
+                if (pkg == null ? group.pkg == null : pkg.equals(group.pkg)) {
+                    all.addAll(group.shots);
+                }
+            }
+            all.sort((a, b) -> Long.compare(b.date, a.date));
+            runOnUiThread(() -> {
+                if (token != loadToken) return;
+                shots.clear();
+                shots.addAll(all);
+                render();
+            });
+        });
+    }
+
+    private void renderPermission() {
+        lastSignature = "";
+        content.removeAllViews();
+        subtitle.setText("截图");
+        LinearLayout card = Ui.column(this);
+        card.setBackground(Ui.card(this, theme));
+        card.setPadding(Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18));
+        card.addView(Ui.text(this, "需要相册权限", 15f, theme.onSurface, Typeface.BOLD));
+        TextView body = Ui.text(this,
+                "读相册是为了找出游戏截屏和游戏保存的图片；不会上传。",
+                13f, theme.onSurfaceVariant, Typeface.NORMAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = Ui.dp(this, 8);
+        card.addView(body, blp);
+        com.dsh.gamedock.ui.widget.M3Button grant = new com.dsh.gamedock.ui.widget.M3Button(
+                this, theme, "授权查看截图", Icons.of("lock"),
+                com.dsh.gamedock.ui.widget.M3Button.TONAL);
+        grant.setOnClickListener(v -> requestPermission());
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52));
+        glp.topMargin = Ui.dp(this, 16);
+        card.addView(grant, glp);
+        content.addView(card);
+    }
+
+    private void requestPermission() {
+        if (requesting) return;
+        requesting = true;
+        Screenshots.request(this, REQ_SHOTS);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_SHOTS) {
+            requesting = false;
+            load(true);
+        }
+    }
+
+    private void render() {
+        int total = shots.size();
+        subtitle.setText(selecting
+                ? "已选 " + selected.size() + " 张"
+                : total + " 张截图 · 长按可批量选择");
+        StringBuilder signature = new StringBuilder();
+        for (Screenshots.Shot shot : shots) signature.append(shot.id).append(',');
+        String next = signature.toString();
+        if (next.equals(lastSignature) && content.getChildCount() > 0) return;
+        lastSignature = next;
+        rebuild();
+    }
+
+    private void rebuild() {
+        int keepScroll = scroll.getScrollY();
+        content.removeAllViews();
+        markers.clear();
+        cells.clear();
+        if (shots.isEmpty()) {
+            renderEmpty();
+            return;
+        }
+        int size = thumbSize();
+        int gap = Ui.dp(this, 6);
+        for (int start = 0; start < shots.size(); start += COLUMNS) {
+            LinearLayout row = Ui.row(this);
+            int end = Math.min(shots.size(), start + COLUMNS);
+            for (int i = start; i < end; i++) {
+                View cell = thumbCell(shots.get(i), size);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+                if (i > start) lp.leftMargin = gap;
+                row.addView(cell, lp);
+            }
+            content.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        if (keepScroll > 0) scroll.post(() -> scroll.scrollTo(0, keepScroll));
+    }
+
+    private void renderEmpty() {
+        LinearLayout card = Ui.column(this);
+        card.setBackground(Ui.card(this, theme));
+        card.setPadding(Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18));
+        card.addView(Ui.text(this, "没有这个游戏的截图", 15f, theme.onSurface, Typeface.BOLD));
+        card.addView(Ui.text(this,
+                "相册里没有能确认属于这个游戏的截屏或图片。",
+                13f, theme.onSurfaceVariant, Typeface.NORMAL));
+        content.addView(card);
+    }
+
+    private View thumbCell(Screenshots.Shot shot, int size) {
+        FrameLayout cell = new FrameLayout(this);
+        cell.setBackground(Ui.rounded(this, theme.surfaceContainerHighest, M3E.SHAPE_S));
+        cell.setClipToOutline(true);
+        ImageView image = new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        cell.addView(image, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ShotThumbs.load(image, shot, size);
+
+        View marker = selectionMarker();
+        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(
+                Ui.dp(this, 24), Ui.dp(this, 24), Gravity.TOP | Gravity.END);
+        mlp.topMargin = Ui.dp(this, 6);
+        mlp.rightMargin = Ui.dp(this, 6);
+        cell.addView(marker, mlp);
+        markers.put(shot.id, marker);
+        cells.put(shot.id, cell);
+        applyMarker(shot.id, selected.contains(shot.id));
+
+        cell.setClickable(true);
+        cell.setFocusable(true);
+        cell.setContentDescription("查看截图");
+        cell.setOnClickListener(v -> {
+            if (selecting) toggleSelect(shot.id);
+            else ScreenshotsActivity.open(this, pkg, shot.id, cell);
+        });
+        cell.setOnLongClickListener(v -> {
+            if (!selecting) {
+                setSelecting(true);
+                toggleSelect(shot.id);
+            }
+            return true;
+        });
+        return cell;
+    }
+
+    private View selectionMarker() {
+        FrameLayout mark = new FrameLayout(this);
+        ImageView check = new ImageView(this);
+        check.setImageResource(R.drawable.ic_check_circle);
+        check.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        mark.addView(check, new FrameLayout.LayoutParams(
+                Ui.dp(this, 16), Ui.dp(this, 16), Gravity.CENTER));
+        return mark;
+    }
+
+    private void applyMarker(long id, boolean checked) {
+        View marker = markers.get(id);
+        if (marker == null) return;
+        FrameLayout mark = (FrameLayout) marker;
+        ImageView check = (ImageView) mark.getChildAt(0);
+        mark.setBackground(Ui.rounded(this, checked ? theme.primary : 0x66000000,
+                M3E.SHAPE_FULL));
+        check.setColorFilter(checked ? theme.onPrimary : 0x00FFFFFF);
+    }
+
+    private void toggleSelect(long id) {
+        if (selected.contains(id)) selected.remove(id);
+        else selected.add(id);
+        applyMarker(id, selected.contains(id));
+        updateSelectionUi();
+        updateSubtitle();
+    }
+
+    private void updateSubtitle() {
+        subtitle.setText(selecting ? "已选 " + selected.size() + " 张"
+                : shots.size() + " 张截图 · 长按可批量选择");
+    }
+
+    private void setSelecting(boolean on) {
+        selecting = on;
+        cancelButton.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on) selected.clear();
+        selectionBar.setVisibility(on ? View.VISIBLE : View.GONE);
+        rebuild();
+        updateSelectionUi();
+        updateSubtitle();
+    }
+
+    private void updateSelectionUi() {
+        int count = selected.size();
+        shareButton.setText(count > 0 ? "分享 " + count : "分享");
+        deleteButton.setText(count > 0 ? "删除 " + count : "删除");
+        boolean enabled = count > 0;
+        shareButton.setAlpha(enabled ? 1f : 0.4f);
+        deleteButton.setAlpha(enabled ? 1f : 0.4f);
+        shareButton.setEnabled(enabled);
+        deleteButton.setEnabled(enabled);
+        selectAllButton.setText(count >= shots.size() && !shots.isEmpty() ? "取消全选" : "全选");
+        selectAllButton.setAlpha(shots.isEmpty() ? 0.4f : 1f);
+    }
+
+    private void toggleSelectAll() {
+        if (shots.isEmpty()) return;
+        if (selected.size() >= shots.size()) {
+            selected.clear();
+        } else {
+            for (Screenshots.Shot shot : shots) selected.add(shot.id);
+        }
+        for (Screenshots.Shot shot : shots) {
+            applyMarker(shot.id, selected.contains(shot.id));
+        }
+        updateSelectionUi();
+        updateSubtitle();
+    }
+
+    private boolean hasFileAccess() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            return android.os.Environment.isExternalStorageManager();
+        }
+        return true;
+    }
+
+    private void confirmDeleteSelected() {
+        if (selected.isEmpty()) return;
+        if (!hasFileAccess()) {
+            new M3Dialog(this, theme, "需要文件访问权限",
+                    "允许游迹访问手机文件后，删除截图只需在这里确认一次，不会再弹出系统确认框。",
+                    "取消", "去开启", theme.primary, () -> {
+                        try {
+                            startActivity(new Intent(
+                                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                    Uri.parse("package:" + getPackageName())));
+                        } catch (Throwable t) {
+                            try {
+                                startActivity(new Intent(android.provider.Settings
+                                        .ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                            } catch (Throwable ignored) {
+                                toast("无法打开权限设置");
+                            }
+                        }
+                    }).show();
+            return;
+        }
+        new M3Dialog(this, theme, "删除 " + selected.size() + " 张截图？",
+                "将从相册中永久删除，无法恢复。", "取消", "删除", theme.error,
+                this::deleteSelectedNow).show();
+    }
+
+    private void deleteSelectedNow() {
+        final ArrayList<Long> ids = new ArrayList<>(selected);
+        boolean animated = false;
+        for (long id : ids) {
+            View cell = cells.get(id);
+            if (cell == null) continue;
+            animated = true;
+            cell.animate().scaleX(0.72f).scaleY(0.72f).alpha(0f)
+                    .setDuration(Motion.duration(170)).setInterpolator(Motion.ACCELERATE)
+                    .start();
+        }
+        mainHandler.postDelayed(() -> doDeleteSelected(ids),
+                animated ? Motion.duration(190) : 0);
+    }
+
+    private void doDeleteSelected(List<Long> ids) {
+        int removed = 0;
+        for (long id : ids) {
+            Screenshots.Shot shot = findShot(id);
+            if (shot == null) continue;
+            try {
+                if (getContentResolver().delete(shot.uri(), null, null) > 0) removed++;
+            } catch (Throwable ignored) {
+                // 单张失败不影响其它。
+            }
+        }
+        selected.clear();
+        setSelecting(false);
+        Screenshots.invalidate();
+        lastSignature = "";
+        load(false);
+        if (removed > 0) toast("已删除 " + removed + " 张截图");
+        else if (!ids.isEmpty()) toast("删除失败：没有文件访问权限");
+    }
+
+    private void shareSelected() {
+        if (selected.isEmpty()) return;
+        ArrayList<Uri> uris = new ArrayList<>();
+        for (long id : selected) {
+            Screenshots.Shot shot = findShot(id);
+            if (shot != null) uris.add(shot.uri());
+        }
+        if (uris.isEmpty()) return;
+        Intent send = new Intent(Intent.ACTION_SEND_MULTIPLE)
+                .setType("image/*")
+                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(Intent.createChooser(send, "分享截图"));
+        } catch (Throwable t) {
+            toast("没有可以分享的应用");
+        }
+    }
+
+    private Screenshots.Shot findShot(long id) {
+        for (Screenshots.Shot shot : shots) {
+            if (shot.id == id) return shot;
+        }
+        return null;
+    }
+
+    private void toast(String message) {
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (selecting) {
+            setSelecting(false);
+            return;
+        }
+        super.onBackPressed();
+        overridePendingTransition(0, 0);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        try {
+            getContentResolver().unregisterContentObserver(observer);
+        } catch (Throwable ignored) {
+            // 已注销。
+        }
+        io.shutdownNow();
+    }
+
+    private int thumbSize() {
+        int screen = getResources().getDisplayMetrics().widthPixels;
+        int padding = Ui.dp(this, 16) * 2;
+        int gap = Ui.dp(this, 6) * (COLUMNS - 1);
+        return Math.max(Ui.dp(this, 72), (screen - padding - gap) / COLUMNS);
+    }
+}
