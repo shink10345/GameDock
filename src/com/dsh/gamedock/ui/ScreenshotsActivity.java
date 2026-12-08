@@ -32,8 +32,7 @@ import com.dsh.gamedock.data.Db;
 import com.dsh.gamedock.data.Screenshots;
 import com.dsh.gamedock.ui.theme.Theme;
 import com.dsh.gamedock.ui.widget.M3Dialog;
-import com.dsh.gamedock.ui.widget.ScreenshotPager;
-import com.dsh.gamedock.ui.widget.ZoomPage;
+import com.dsh.gamedock.ui.widget.ZoomableImageView;
 import com.dsh.gamedock.util.ShotThumbs;
 
 import java.io.File;
@@ -58,10 +57,16 @@ public final class ScreenshotsActivity extends Activity {
 
     private final ExecutorService io = Executors.newFixedThreadPool(2);
     private final ArrayList<Screenshots.Shot> shots = new ArrayList<>();
-    private final ArrayList<ZoomPage> pages = new ArrayList<>();
     private Theme theme;
-    /** 横向翻页容器：滚动与甩动交给系统，天然平滑。 */
-    private ScreenshotPager pager;
+    private ZoomableImageView image;
+    /** 翻页时显示相邻的一张。 */
+    private ImageView neighbor;
+    private int neighborIndex = -1;
+    /** 拖动起点：上一次翻页动画被打断时保留当前平移，避免拖回 0 跳动。 */
+    private float dragBaseX;
+    private boolean draggingLayer;
+    /** 拖动期间用的低清采样宽度，松手后换回高清。 */
+    private int lowPx;
     private LinearLayout topBar;
     private LinearLayout bottomBar;
     private TextView counter;
@@ -75,10 +80,9 @@ public final class ScreenshotsActivity extends Activity {
     private boolean entered;
     private boolean awaitingAccess;
     private int index;
-    private int count;
+    private int loadToken;
     private boolean barsVisible = true;
     private boolean closing;
-    private int pageWidth;
 
     /** 从缩略图处打开：缩略图作为共享元素放大到全屏（系统相册式），返回时缩回。 */
     public static void open(Context context, String pkg, long shotId, View origin) {
@@ -121,10 +125,55 @@ public final class ScreenshotsActivity extends Activity {
         setContentView(root);
         rootView = root;
 
-        pageWidth = getResources().getDisplayMetrics().widthPixels;
-        pager = new ScreenshotPager(this);
-        pager.setListener(this::onPageChanged);
-        root.addView(pager, new FrameLayout.LayoutParams(
+        image = new ZoomableImageView(this);
+        image.setTransitionName(SHARED_NAME);
+        image.setTouchEnabled(false);
+        image.setListener(new ZoomableImageView.Listener() {
+            @Override
+            public void onDragStart() {
+                image.animate().cancel();
+                neighbor.animate().cancel();
+                // 保留当前平移作为拖动基准：动画中途再拖不会跳回 0。
+                dragBaseX = image.getTranslationX();
+                neighborIndex = -1;
+                neighbor.setVisibility(View.GONE);
+                neighbor.setTranslationX(0);
+                dropDragLayers();
+                // 拖动期间改用低清图，减小每帧绘制量。
+                if (lowPx > 0 && index >= 0 && index < shots.size()) {
+                    Bitmap low = ShotThumbs.peek(shots.get(index).id, lowPx);
+                    if (low != null) image.setImageBitmap(low);
+                }
+            }
+
+            @Override
+            public void onDrag(float dx) {
+                if (!draggingLayer) {
+                    draggingLayer = true;
+                    // 拖动时把两张全屏图放进硬件图层，平移不再逐帧重绘位图。
+                    image.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                    neighbor.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                }
+                dragTo(dragBaseX + dx);
+            }
+
+            @Override
+            public void onDragEnd(float dx, float velocityX) {
+                endDrag(dx, velocityX);
+            }
+
+            @Override
+            public void onTap() {
+                toggleBars();
+            }
+        });
+        root.addView(image, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        neighbor = new ImageView(this);
+        neighbor.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        neighbor.setVisibility(View.GONE);
+        root.addView(neighbor, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         topBar = buildTopBar();
@@ -317,64 +366,144 @@ public final class ScreenshotsActivity extends Activity {
                     finish();
                     return;
                 }
-                setupPages(Math.max(0, Math.min(shots.size() - 1, first)));
+                index = Math.max(0, Math.min(shots.size() - 1, first));
+                show(index, false);
             });
         });
     }
 
-    /** 建页：每张截图一页，先低清后高清；当前页挂共享元素名。 */
-    private void setupPages(int start) {
-        pager.clearPages();
-        pages.clear();
-        index = start;
-        count = shots.size();
-        pager.setPageWidth(pageWidth);
-        final int maxPx = Math.max(pageWidth,
-                getResources().getDisplayMetrics().heightPixels);
-        final int lowPx = Math.max(480, maxPx / 3);
-        for (int i = 0; i < shots.size(); i++) {
-            ZoomPage page = new ZoomPage(this);
-            page.setHost(this::toggleBars);
-            if (i == start) page.setTransitionName(SHARED_NAME);
-            pages.add(page);
-            pager.addPage(page);
-            final Screenshots.Shot shot = shots.get(i);
-            io.execute(() -> {
-                Bitmap low = ShotThumbs.getFull(this, shot, lowPx);
-                runOnUiThread(() -> page.setImageBitmap(low));
-                Bitmap hd = ShotThumbs.getFull(this, shot, maxPx);
-                runOnUiThread(() -> page.setImageBitmap(hd));
-            });
+    /** 拖动中：主图跟手，相邻图贴在旁边；到头了给阻尼。 */
+    private void dragTo(float position) {
+        if (closing || shots.size() < 2) return;
+        int width = image.getWidth() > 0 ? image.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        int target = position < 0 ? index + 1 : index - 1;
+        boolean canGo = target >= 0 && target < shots.size();
+        if (!canGo) {
+            // 第一张往右 / 最后一张往左：只跟一半，松手回弹。
+            image.setTranslationX(position * 0.55f);
+            neighbor.setVisibility(View.GONE);
+            return;
         }
-        updateLabels(start);
-        pager.post(() -> {
-            pager.jumpTo(start);
-            if (!entered) {
-                entered = true;
-                startPostponedEnterTransition();
-                pager.postDelayed(this::showGestureHint, Motion.duration(600));
-            }
+        image.setTranslationX(position);
+        if (neighborIndex != target) {
+            neighborIndex = target;
+            loadNeighbor(target);
+        }
+        neighbor.setTranslationX(position + (position < 0 ? width : -width));
+        if (neighbor.getVisibility() != View.VISIBLE) neighbor.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * 松手：位移超过 1/5 屏宽、或者甩得快（>900px/s）就翻页，否则回弹。
+     * 翻页时长按剩余距离和甩动速度算，甩得越快收得越快，接近系统相册的手感。
+     */
+    private void endDrag(float dx, float velocityX) {
+        if (closing) return;
+        float position = dragBaseX + dx;
+        int width = image.getWidth() > 0 ? image.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        int target = position < 0 ? index + 1 : index - 1;
+        boolean canGo = target >= 0 && target < shots.size();
+        float speed = Math.abs(velocityX);
+        boolean go = canGo && (Math.abs(position) > width / 5f || speed > 900f);
+        if (go) {
+            float to = position < 0 ? -width : width;
+            float remaining = Math.abs(to - position);
+            long dur = (long) Math.max(90,
+                    Math.min(320, remaining / Math.max(speed, 380f) * 1000f));
+            image.animate().translationX(to).setDuration(dur)
+                    .setInterpolator(Motion.EMPHASIZED).start();
+            neighbor.animate().translationX(0).setDuration(dur)
+                    .setInterpolator(Motion.EMPHASIZED)
+                    .withEndAction(() -> {
+                        dropDragLayers();
+                        finishFlip(target);
+                    }).start();
+        } else {
+            long dur = Motion.duration(200);
+            image.animate().translationX(0).setDuration(dur)
+                    .setInterpolator(Motion.EMPHASIZED).start();
+            neighbor.animate().translationX(position < 0 ? width : -width).setDuration(dur)
+                    .setInterpolator(Motion.EMPHASIZED)
+                    .withEndAction(() -> {
+                        dropDragLayers();
+                        neighborIndex = -1;
+                        neighbor.setVisibility(View.GONE);
+                        neighbor.setTranslationX(0);
+                        restoreHighRes(index);
+                    }).start();
+        }
+    }
+
+    /** 把主图换回高清（同一张图，位置不变，不会闪现）。 */
+    private void restoreHighRes(final int position) {
+        if (position < 0 || position >= shots.size()) return;
+        final Screenshots.Shot shot = shots.get(position);
+        final int maxPx = Math.max(getResources().getDisplayMetrics().widthPixels,
+                getResources().getDisplayMetrics().heightPixels);
+        io.execute(() -> {
+            final Bitmap hd = ShotThumbs.getFull(this, shot, maxPx);
+            runOnUiThread(() -> {
+                if (closing || index != position || hd == null) return;
+                image.setImageBitmap(hd);
+            });
         });
     }
 
-    private void onPageChanged(int page) {
-        if (page < 0 || page >= shots.size() || page == index) return;
-        index = page;
-        updateLabels(page);
-        // 只给当前页挂共享元素名，退出时从这张缩回去。
-        for (int i = 0; i < pages.size(); i++) {
-            pages.get(i).setTransitionName(i == page ? SHARED_NAME : "none" + i);
-        }
-        prefetch(page + 1);
-        prefetch(page - 1);
+    private void dropDragLayers() {
+        if (!draggingLayer) return;
+        draggingLayer = false;
+        image.setLayerType(View.LAYER_TYPE_NONE, null);
+        neighbor.setLayerType(View.LAYER_TYPE_NONE, null);
     }
 
-    private void prefetch(int page) {
-        if (page < 0 || page >= shots.size()) return;
-        final Screenshots.Shot shot = shots.get(page);
-        final int maxPx = Math.max(pageWidth,
+    /** 翻页收尾：直接复用已经贴在旁边的图，避免再走 show() 的重新加载造成抽动。 */
+    private void finishFlip(int target) {
+        Bitmap next = null;
+        if (neighbor.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
+            next = ((android.graphics.drawable.BitmapDrawable) neighbor.getDrawable()).getBitmap();
+        }
+        neighborIndex = -1;
+        neighbor.setVisibility(View.GONE);
+        neighbor.setTranslationX(0);
+        if (next == null) {
+            show(target, false);
+            return;
+        }
+        index = target;
+        image.setScaleX(1f);
+        image.setScaleY(1f);
+        image.setTranslationX(0);
+        image.setImageBitmap(next);
+        image.setAlpha(1f);
+        updateLabels(target);
+        final int maxPx = Math.max(getResources().getDisplayMetrics().widthPixels,
                 getResources().getDisplayMetrics().heightPixels);
-        io.execute(() -> ShotThumbs.getFull(this, shot, maxPx));
+        lowPx = Math.max(480, maxPx / 3);
+        restoreHighRes(target);
+        io.execute(() -> preloadNeighbors(target, maxPx));
+    }
+
+    private void loadNeighbor(final int target) {
+        final Screenshots.Shot shot = shots.get(target);
+        final int maxPx = Math.max(getResources().getDisplayMetrics().widthPixels,
+                getResources().getDisplayMetrics().heightPixels);
+        // 拖动期间用低清图，先看缓存，没有再后台解。
+        final int px = lowPx > 0 ? lowPx : maxPx;
+        Bitmap cached = ShotThumbs.peek(shot.id, px);
+        if (cached != null) {
+            neighbor.setImageBitmap(cached);
+            return;
+        }
+        io.execute(() -> {
+            final Bitmap bitmap = ShotThumbs.getFull(this, shot, px);
+            runOnUiThread(() -> {
+                if (neighborIndex == target && bitmap != null) {
+                    neighbor.setImageBitmap(bitmap);
+                }
+            });
+        });
     }
 
     private void updateLabels(int position) {
@@ -386,6 +515,64 @@ public final class ScreenshotsActivity extends Activity {
                 ? shot.width + "×" + shot.height + " · " : "")
                 + TimeText.bytes(shot.size));
         nameText.setText(shot.name);
+    }
+
+    private void show(int position, boolean animate) {
+        if (position < 0 || position >= shots.size()) return;
+        index = position;
+        neighborIndex = -1;
+        neighbor.setVisibility(View.GONE);
+        neighbor.setTranslationX(0);
+        image.setTranslationX(0);
+        image.setScaleX(1f);
+        image.setScaleY(1f);
+        final Screenshots.Shot shot = shots.get(position);
+        updateLabels(position);
+        if (entered) image.reset(false);
+
+        final int token = ++loadToken;
+        final int maxPx = Math.max(getResources().getDisplayMetrics().widthPixels,
+                getResources().getDisplayMetrics().heightPixels);
+        lowPx = Math.max(480, maxPx / 3);
+        // 预先准备拖动用的低清图，拖动时直接换、不用等解码。
+        io.execute(() -> ShotThumbs.getFull(this, shot, lowPx));
+        // 翻页交接时缓存通常已就绪：直接显示，免得等异步加载闪一帧。
+        Bitmap cached = ShotThumbs.peek(shot.id, maxPx);
+        if (cached != null) {
+            image.setImageBitmap(cached);
+            image.setAlpha(1f);
+        }
+        io.execute(() -> preloadNeighbors(position, maxPx));
+        io.execute(() -> {
+            final Bitmap bitmap = ShotThumbs.getFull(this, shot, maxPx);
+            preloadNeighbors(position, maxPx);
+            runOnUiThread(() -> {
+                if (token != loadToken || closing) return;
+                if (bitmap != null) image.setImageBitmap(bitmap);
+                if (!entered) {
+                    entered = true;
+                    startPostponedEnterTransition();
+                    // 共享元素转场期间先别接手势，转场结束再开放拖动。
+                    image.postDelayed(() -> image.setTouchEnabled(true),
+                            Motion.duration(420));
+                    image.postDelayed(ScreenshotsActivity.this::showGestureHint,
+                            Motion.duration(600));
+                } else if (bitmap != null) {
+                    image.setAlpha(animate ? 0f : 1f);
+                    image.animate().alpha(1f)
+                            .setDuration(Motion.duration(animate ? 160 : 0)).start();
+                }
+            });
+        });
+    }
+
+    private void preloadNeighbors(int position, int maxPx) {
+        for (int delta : new int[]{-1, 1}) {
+            int next = position + delta;
+            if (next >= 0 && next < shots.size()) {
+                ShotThumbs.getFull(this, shots.get(next), maxPx);
+            }
+        }
     }
 
     private void toggleBars() {
@@ -582,7 +769,8 @@ public final class ScreenshotsActivity extends Activity {
             closeActivity();
             return;
         }
-        setupPages(Math.min(position, shots.size() - 1));
+        index = Math.min(position, shots.size() - 1);
+        show(index, false);
     }
 
     private void toast(String message) {
@@ -597,10 +785,13 @@ public final class ScreenshotsActivity extends Activity {
     private void closeActivity() {
         if (closing) return;
         closing = true;
+        image.setTouchEnabled(false);
         // 放大过就先回到 1 倍，再交给共享元素转场缩回缩略图。
-        if (index >= 0 && index < pages.size() && pages.get(index).isZoomed()) {
-            pages.get(index).reset(false);
+        if (image.isZoomed()) {
+            image.reset(false);
+            image.post(this::finishAfterTransition);
+        } else {
+            finishAfterTransition();
         }
-        finishAfterTransition();
     }
 }

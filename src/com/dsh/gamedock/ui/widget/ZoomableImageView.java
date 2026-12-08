@@ -2,6 +2,7 @@ package com.dsh.gamedock.ui.widget;
 
 import android.content.Context;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.VelocityTracker;
 import android.view.ScaleGestureDetector;
 import android.widget.ImageView;
@@ -59,9 +60,15 @@ public final class ZoomableImageView extends ImageView {
                 new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                     @Override
                     public boolean onScale(ScaleGestureDetector detector) {
-                        float next = Math.max(1f, Math.min(MAX_SCALE,
-                                scale * detector.getScaleFactor()));
-                        setTransform(next, offsetX, offsetY);
+                        float factor = detector.getScaleFactor();
+                        float next = Math.max(1f, Math.min(MAX_SCALE, scale * factor));
+                        float ratio = next / scale;
+                        // 以双指中点为中心缩放：焦点下的内容保持不动。
+                        float fx = detector.getFocusX() - getWidth() / 2f;
+                        float fy = detector.getFocusY() - getHeight() / 2f;
+                        setTransform(next,
+                                offsetX + fx * scale * (1f - ratio),
+                                offsetY + fy * scale * (1f - ratio));
                         return true;
                     }
 
@@ -149,6 +156,7 @@ public final class ZoomableImageView extends ImageView {
             case MotionEvent.ACTION_POINTER_DOWN:
                 multiTouch = true;
                 removeCallbacks(tapRunnable);
+                setLayerType(View.LAYER_TYPE_HARDWARE, null);
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (event.getPointerCount() > 1) {
@@ -176,6 +184,9 @@ public final class ZoomableImageView extends ImageView {
                 }
                 return true;
             case MotionEvent.ACTION_UP:
+                if (getLayerType() == View.LAYER_TYPE_HARDWARE) {
+                    setLayerType(View.LAYER_TYPE_NONE, null);
+                }
                 float dx = event.getX() - downX;
                 float dy = event.getY() - downY;
                 if (!multiTouch && !isZoomed() && dragging) {
@@ -200,8 +211,14 @@ public final class ZoomableImageView extends ImageView {
                             && Math.abs(event.getY() - lastTapY) < dp(44)) {
                         lastTapAt = 0;
                         removeCallbacks(tapRunnable);
-                        if (isZoomed()) animateTo(1f, 0f, 0f);
-                        else animateTo(DOUBLE_SCALE, 0f, 0f);
+                        if (isZoomed()) {
+                            animateTo(1f, 0f, 0f);
+                        } else {
+                            float fx = event.getX() - getWidth() / 2f;
+                            float fy = event.getY() - getHeight() / 2f;
+                            animateTo(DOUBLE_SCALE,
+                                    fx * (1f - DOUBLE_SCALE), fy * (1f - DOUBLE_SCALE));
+                        }
                     } else {
                         lastTapAt = now;
                         lastTapX = event.getX();
@@ -214,6 +231,9 @@ public final class ZoomableImageView extends ImageView {
             case MotionEvent.ACTION_CANCEL:
                 multiTouch = false;
                 dragging = false;
+                if (getLayerType() == View.LAYER_TYPE_HARDWARE) {
+                    setLayerType(View.LAYER_TYPE_NONE, null);
+                }
                 if (velocityTracker != null) {
                     velocityTracker.recycle();
                     velocityTracker = null;
