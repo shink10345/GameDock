@@ -520,11 +520,14 @@ public final class ScreenshotsActivity extends Activity {
         image.setScaleY(from[0]);
         image.setTranslationX(from[1]);
         image.setTranslationY(from[2]);
-        image.setAlpha(0.6f);
-        // 黑底从透明淡入：从缩略图页过渡过来不闪黑，像图库的共享元素。
-        maskView.animate().alpha(1f).setDuration(Motion.duration(140)).start();
+        image.setAlpha(0f);
+        // 先让黑遮罩铺满，图片延迟淡入并从缩略图位置展开，避免「图比背景先出现」。
+        maskView.setAlpha(0f);
+        maskView.animate().alpha(1f)
+                .setDuration(Motion.duration(100)).start();
         image.animate().scaleX(1f).scaleY(1f)
                 .translationX(0f).translationY(0f).alpha(1f)
+                .setStartDelay(Motion.duration(80))
                 .setDuration(Motion.duration(ENTER_MS)).setInterpolator(Motion.EMPHASIZED)
                 .start();
     }
