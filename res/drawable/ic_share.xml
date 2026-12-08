@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols Rounded "share" (Apache 2.0, Google LLC) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <group android:translateX="-0" android:translateY="960">
+    <path android:fillColor="#FFFFFFFF"  android:pathData="M680-160q-50 0-85-35t-35-85q0-8 1-16t3-16L274-446q-15 14-36 22t-44 8q-49 0-84.5-35.5T74-536q0-49 35.5-84.5T194-656q23 0 44 8t36 22l290-134q-2-8-3-16t-1-16q0-50 35-85t85-35q50 0 85 35t35 85q0 50-35 85t-85 35q-23 0-44-8t-36-22L310-566q2 8 3 16t1 16q0 8-1 16t-3 16l290 134q15-14 36-22t44-8q50 0 85 35t35 85q0 50-35 85t-85 35Z"/>
+    </group>
+</vector>

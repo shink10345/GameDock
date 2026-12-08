@@ -266,7 +266,7 @@ public final class ScreenshotsPage extends FrameLayout {
         row.addView(label, llp);
         row.setOnClickListener(v -> {
             long first = group.shots.isEmpty() ? -1L : group.shots.get(0).id;
-            ScreenshotsActivity.open(getContext(), group.pkg, first);
+            ScreenshotsActivity.open(getContext(), group.pkg, first, row);
         });
         return row;
     }
@@ -284,7 +284,7 @@ public final class ScreenshotsPage extends FrameLayout {
         cell.setClickable(true);
         cell.setFocusable(true);
         cell.setContentDescription("查看截图");
-        cell.setOnClickListener(v -> ScreenshotsActivity.open(getContext(), group.pkg, shot.id));
+        cell.setOnClickListener(v -> ScreenshotsActivity.open(getContext(), group.pkg, shot.id, cell));
         return cell;
     }
 

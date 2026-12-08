@@ -437,7 +437,7 @@ public final class DetailActivity extends Activity {
             cell.setClickable(true);
             cell.setFocusable(true);
             cell.setContentDescription("查看截图");
-            cell.setOnClickListener(v -> ScreenshotsActivity.open(this, group.pkg, shot.id));
+            cell.setOnClickListener(v -> ScreenshotsActivity.open(this, group.pkg, shot.id, cell));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(size, size);
             if (i > 0) clp.leftMargin = gap;
             row.addView(cell, clp);
@@ -450,7 +450,7 @@ public final class DetailActivity extends Activity {
                     .status("截图")
                     .chevron()
                     .clickable(() -> ScreenshotsActivity.open(this, group.pkg,
-                            group.shots.get(0).id));
+                            group.shots.get(0).id, null));
             card.addView(more, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }

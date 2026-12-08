@@ -1,0 +1,186 @@
+package com.dsh.gamedock.ui.widget;
+
+import android.content.Context;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.widget.ImageView;
+
+import com.dsh.gamedock.ui.Motion;
+import com.dsh.gamedock.ui.Ui;
+
+/**
+ * 可缩放的截图视图：双击放大/还原、双指捏合、放大后拖动平移；
+ * 缩放为 1 时水平滑动交给翻页，单击交给上层切换界面。
+ */
+public final class ZoomableImageView extends ImageView {
+
+    public interface Listener {
+        /** -1 上一张，1 下一张。 */
+        void onSwipe(int direction);
+
+        void onTap();
+    }
+
+    private static final float MAX_SCALE = 5f;
+    private static final float DOUBLE_SCALE = 2.4f;
+    private static final long DOUBLE_TAP_MS = 280L;
+
+    private final ScaleGestureDetector scaleDetector;
+    private Listener listener;
+    private final Runnable tapRunnable = () -> {
+        if (listener != null) listener.onTap();
+    };
+    private float scale = 1f;
+    private float offsetX;
+    private float offsetY;
+    private float downX;
+    private float downY;
+    private float lastX;
+    private float lastY;
+    private long lastTapAt;
+    private float lastTapX;
+    private float lastTapY;
+    private boolean multiTouch;
+
+    public ZoomableImageView(Context context) {
+        super(context);
+        setScaleType(ScaleType.FIT_CENTER);
+        scaleDetector = new ScaleGestureDetector(context,
+                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    @Override
+                    public boolean onScale(ScaleGestureDetector detector) {
+                        float next = Math.max(1f, Math.min(MAX_SCALE,
+                                scale * detector.getScaleFactor()));
+                        setTransform(next, offsetX, offsetY);
+                        return true;
+                    }
+
+                    @Override
+                    public void onScaleEnd(ScaleGestureDetector detector) {
+                        if (scale < 1.02f) animateTo(1f, 0f, 0f);
+                    }
+                });
+    }
+
+    public void setListener(Listener listener) {
+        this.listener = listener;
+    }
+
+    public boolean isZoomed() {
+        return scale > 1.02f;
+    }
+
+    /** 切换图片时复位。 */
+    public void reset(boolean animate) {
+        animate().cancel();
+        scale = 1f;
+        offsetX = 0f;
+        offsetY = 0f;
+        setScaleX(1f);
+        setScaleY(1f);
+        setTranslationX(0f);
+        setTranslationY(0f);
+        if (animate) setAlpha(1f);
+    }
+
+    private void setTransform(float nextScale, float nextX, float nextY) {
+        scale = nextScale;
+        offsetX = clampOffset(nextX, getWidth(), scale);
+        offsetY = clampOffset(nextY, getHeight(), scale);
+        setScaleX(scale);
+        setScaleY(scale);
+        setTranslationX(offsetX);
+        setTranslationY(offsetY);
+    }
+
+    private static float clampOffset(float value, int size, float scale) {
+        float max = Math.max(0f, (scale - 1f) * size / 2f);
+        return Math.max(-max, Math.min(max, value));
+    }
+
+    private void animateTo(float targetScale, float targetX, float targetY) {
+        animate().cancel();
+        scale = targetScale;
+        offsetX = targetX;
+        offsetY = targetY;
+        animate().scaleX(targetScale).scaleY(targetScale)
+                .translationX(targetX).translationY(targetY)
+                .setDuration(Motion.duration(220)).setInterpolator(Motion.EMPHASIZED)
+                .start();
+    }
+
+    private float dp(float value) {
+        return Ui.dp(getContext(), value);
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        scaleDetector.onTouchEvent(event);
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = event.getX();
+                downY = event.getY();
+                lastX = downX;
+                lastY = downY;
+                multiTouch = false;
+                return true;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                multiTouch = true;
+                removeCallbacks(tapRunnable);
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (event.getPointerCount() > 1) {
+                    multiTouch = true;
+                    float focusX = (event.getX(0) + event.getX(1)) / 2f;
+                    float focusY = (event.getY(0) + event.getY(1)) / 2f;
+                    if (isZoomed()) {
+                        setTransform(scale, offsetX + (focusX - lastX),
+                                offsetY + (focusY - lastY));
+                    }
+                    lastX = focusX;
+                    lastY = focusY;
+                } else if (isZoomed()) {
+                    float dx = event.getX() - lastX;
+                    float dy = event.getY() - lastY;
+                    setTransform(scale, offsetX + dx, offsetY + dy);
+                    lastX = event.getX();
+                    lastY = event.getY();
+                } else {
+                    lastX = event.getX();
+                    lastY = event.getY();
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+                float dx = event.getX() - downX;
+                float dy = event.getY() - downY;
+                boolean tap = Math.abs(dx) < dp(12) && Math.abs(dy) < dp(12) && !multiTouch;
+                if (tap) {
+                    long now = System.currentTimeMillis();
+                    if (now - lastTapAt < DOUBLE_TAP_MS
+                            && Math.abs(event.getX() - lastTapX) < dp(44)
+                            && Math.abs(event.getY() - lastTapY) < dp(44)) {
+                        lastTapAt = 0;
+                        removeCallbacks(tapRunnable);
+                        if (isZoomed()) animateTo(1f, 0f, 0f);
+                        else animateTo(DOUBLE_SCALE, 0f, 0f);
+                    } else {
+                        lastTapAt = now;
+                        lastTapX = event.getX();
+                        lastTapY = event.getY();
+                        postDelayed(tapRunnable, DOUBLE_TAP_MS);
+                    }
+                } else if (!multiTouch && !isZoomed()
+                        && Math.abs(dx) > dp(56) && Math.abs(dx) > Math.abs(dy) * 1.3f) {
+                    if (listener != null) listener.onSwipe(dx < 0 ? 1 : -1);
+                }
+                multiTouch = false;
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                multiTouch = false;
+                removeCallbacks(tapRunnable);
+                return true;
+            default:
+                return true;
+        }
+    }
+}
