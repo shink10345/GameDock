@@ -15,8 +15,11 @@ import com.dsh.gamedock.ui.Ui;
 public final class ZoomableImageView extends ImageView {
 
     public interface Listener {
-        /** -1 上一张，1 下一张。 */
-        void onSwipe(int direction);
+        /** 缩小状态下的水平拖动：dx 是相对按下点的位移，用于跟手翻页。 */
+        void onDrag(float dx);
+
+        /** 松手：按位移决定翻页或回弹。 */
+        void onDragEnd(float dx);
 
         void onTap();
     }
@@ -42,6 +45,7 @@ public final class ZoomableImageView extends ImageView {
     private float lastTapY;
     private boolean multiTouch;
     private boolean touchEnabled = true;
+    private boolean dragging;
 
     public ZoomableImageView(Context context) {
         super(context);
@@ -130,6 +134,7 @@ public final class ZoomableImageView extends ImageView {
                 lastX = downX;
                 lastY = downY;
                 multiTouch = false;
+                dragging = false;
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
                 multiTouch = true;
@@ -153,6 +158,12 @@ public final class ZoomableImageView extends ImageView {
                     lastX = event.getX();
                     lastY = event.getY();
                 } else {
+                    float dx = event.getX() - downX;
+                    float dy = event.getY() - downY;
+                    if (Math.abs(dx) > dp(6) && Math.abs(dx) > Math.abs(dy)) {
+                        dragging = true;
+                        if (listener != null) listener.onDrag(dx);
+                    }
                     lastX = event.getX();
                     lastY = event.getY();
                 }
@@ -160,6 +171,11 @@ public final class ZoomableImageView extends ImageView {
             case MotionEvent.ACTION_UP:
                 float dx = event.getX() - downX;
                 float dy = event.getY() - downY;
+                if (!multiTouch && !isZoomed() && dragging) {
+                    dragging = false;
+                    if (listener != null) listener.onDragEnd(dx);
+                    return true;
+                }
                 boolean tap = Math.abs(dx) < dp(12) && Math.abs(dy) < dp(12) && !multiTouch;
                 if (tap) {
                     long now = System.currentTimeMillis();
@@ -176,14 +192,12 @@ public final class ZoomableImageView extends ImageView {
                         lastTapY = event.getY();
                         postDelayed(tapRunnable, DOUBLE_TAP_MS);
                     }
-                } else if (!multiTouch && !isZoomed()
-                        && Math.abs(dx) > dp(56) && Math.abs(dx) > Math.abs(dy) * 1.3f) {
-                    if (listener != null) listener.onSwipe(dx < 0 ? 1 : -1);
                 }
                 multiTouch = false;
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 multiTouch = false;
+                dragging = false;
                 removeCallbacks(tapRunnable);
                 return true;
             default:

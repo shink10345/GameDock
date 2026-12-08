@@ -59,6 +59,9 @@ public final class ScreenshotsActivity extends Activity {
     private final ArrayList<Screenshots.Shot> shots = new ArrayList<>();
     private Theme theme;
     private ZoomableImageView image;
+    /** 翻页时显示相邻的一张。 */
+    private ImageView neighbor;
+    private int neighborIndex = -1;
     private LinearLayout topBar;
     private LinearLayout bottomBar;
     private TextView counter;
@@ -121,8 +124,13 @@ public final class ScreenshotsActivity extends Activity {
         image.setTransitionName(SHARED_NAME);
         image.setListener(new ZoomableImageView.Listener() {
             @Override
-            public void onSwipe(int direction) {
-                move(direction);
+            public void onDrag(float dx) {
+                dragTo(dx);
+            }
+
+            @Override
+            public void onDragEnd(float dx) {
+                endDrag(dx);
             }
 
             @Override
@@ -131,6 +139,12 @@ public final class ScreenshotsActivity extends Activity {
             }
         });
         root.addView(image, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        neighbor = new ImageView(this);
+        neighbor.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        neighbor.setVisibility(View.GONE);
+        root.addView(neighbor, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         topBar = buildTopBar();
@@ -329,16 +343,85 @@ public final class ScreenshotsActivity extends Activity {
         });
     }
 
-    private void move(int delta) {
-        if (closing || shots.isEmpty()) return;
-        int next = Math.max(0, Math.min(shots.size() - 1, index + delta));
-        if (next == index) return;
-        show(next, true);
+    /** 拖动中：主图跟手，相邻图贴在旁边。 */
+    private void dragTo(float dx) {
+        if (closing || shots.size() < 2) return;
+        int width = image.getWidth() > 0 ? image.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        image.setScaleX(1f);
+        image.setScaleY(1f);
+        image.setTranslationX(dx);
+        int target = dx < 0 ? index + 1 : index - 1;
+        if (target < 0 || target >= shots.size()) {
+            neighbor.setVisibility(View.GONE);
+            return;
+        }
+        if (neighborIndex != target) {
+            neighborIndex = target;
+            neighbor.setVisibility(View.GONE);
+            loadNeighbor(target);
+        }
+        neighbor.setTranslationX(dx + (dx < 0 ? width : -width));
+        neighbor.setVisibility(View.VISIBLE);
+    }
+
+    /** 松手：超过 1/5 屏幕宽就翻页，否则回弹。 */
+    private void endDrag(float dx) {
+        if (closing) return;
+        int width = image.getWidth() > 0 ? image.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        int target = dx < 0 ? index + 1 : index - 1;
+        boolean canGo = target >= 0 && target < shots.size();
+        boolean go = canGo && Math.abs(dx) > width / 5f;
+        long dur = Motion.duration(200);
+        if (go) {
+            float to = dx < 0 ? -width : width;
+            image.animate().translationX(to).setDuration(dur)
+                    .setInterpolator(Motion.ACCELERATE)
+                    .withEndAction(() -> {
+                        neighborIndex = -1;
+                        neighbor.setVisibility(View.GONE);
+                        neighbor.setTranslationX(0);
+                        show(target, false);
+                    }).start();
+            neighbor.animate().translationX(0).setDuration(dur)
+                    .setInterpolator(Motion.ACCELERATE).start();
+        } else {
+            image.animate().translationX(0).setDuration(dur)
+                    .setInterpolator(Motion.EMPHASIZED).start();
+            neighbor.animate().translationX(dx < 0 ? width : -width).setDuration(dur)
+                    .setInterpolator(Motion.EMPHASIZED)
+                    .withEndAction(() -> {
+                        neighborIndex = -1;
+                        neighbor.setVisibility(View.GONE);
+                        neighbor.setTranslationX(0);
+                    }).start();
+        }
+    }
+
+    private void loadNeighbor(final int target) {
+        final Screenshots.Shot shot = shots.get(target);
+        final int maxPx = Math.max(getResources().getDisplayMetrics().widthPixels,
+                getResources().getDisplayMetrics().heightPixels);
+        io.execute(() -> {
+            final Bitmap bitmap = ShotThumbs.getFull(this, shot, maxPx);
+            runOnUiThread(() -> {
+                if (neighborIndex == target && bitmap != null) {
+                    neighbor.setImageBitmap(bitmap);
+                }
+            });
+        });
     }
 
     private void show(int position, boolean animate) {
         if (position < 0 || position >= shots.size()) return;
         index = position;
+        neighborIndex = -1;
+        neighbor.setVisibility(View.GONE);
+        neighbor.setTranslationX(0);
+        image.setTranslationX(0);
+        image.setScaleX(1f);
+        image.setScaleY(1f);
         final Screenshots.Shot shot = shots.get(position);
         counter.setText((position + 1) + " / " + shots.size());
         timeText.setText(TimeText.dateTime(shot.date));
