@@ -720,7 +720,11 @@ public final class StatsPage extends FrameLayout {
         heatmapScroll.setVisibility(monthlyMode ? View.VISIBLE : View.GONE);
         heatLegend.setVisibility(monthlyMode ? View.VISIBLE : View.GONE);
         chartCaption.setText(monthlyMode ? "最近一年 · 每日时长" : lastCaption);
-        if (monthlyMode) ensureMonthly();
+        if (monthlyMode) {
+            ensureMonthly();
+            // 已加载过也要回到最右（最近）。
+            heatmapScroll.post(() -> heatmapScroll.fullScroll(View.FOCUS_RIGHT));
+        }
     }
 
     private void ensureMonthly() {
@@ -732,7 +736,11 @@ public final class StatsPage extends FrameLayout {
             java.time.LocalDate today = java.time.LocalDate.now();
             java.time.LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1);
             java.time.LocalDate first = monday.minusWeeks(51);
-            post(() -> heatmapChart.setData(values, first));
+            post(() -> {
+                heatmapChart.setData(values, first);
+                // 默认停在最右（最近），向左滑看历史，左侧才有滑动空间。
+                heatmapScroll.post(() -> heatmapScroll.fullScroll(View.FOCUS_RIGHT));
+            });
         });
     }
 
