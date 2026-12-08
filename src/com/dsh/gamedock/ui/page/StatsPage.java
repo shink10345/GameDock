@@ -827,14 +827,11 @@ public final class StatsPage extends FrameLayout {
         }
 
         if (!flipBefore.isEmpty()) {
+            // 只做行级 FLIP 位移；不再整块淡入（半透明→实心会闪屏）。
             animateReorder(flipBefore, flipAfter);
-            // 整块列表淡入 + 上浮：即使行数少，切换也能看出过渡。
             listContainer.animate().cancel();
-            listContainer.setAlpha(0.35f);
-            listContainer.setTranslationY(Ui.dpF(getContext(), 6));
-            listContainer.animate().alpha(1f).translationY(0f)
-                    .setDuration(Motion.duration(220))
-                    .setInterpolator(Motion.STANDARD).start();
+            listContainer.setAlpha(1f);
+            listContainer.setTranslationY(0f);
         }
         lastOrder.clear();
         lastOrder.putAll(flipAfter);
