@@ -1,7 +1,6 @@
 package com.dsh.gamedock.ui;
 
 import android.app.Activity;
-import android.app.ActivityOptions;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
@@ -9,8 +8,8 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
 import android.os.Bundle;
+import android.os.Build;
 import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -49,6 +48,9 @@ public final class ScreenshotsActivity extends Activity {
     /** 缩略图在屏幕上的矩形（left, top, width, height），退出时缩回这里。 */
     public static final String EXTRA_BOUNDS = "bounds";
     private static final int REQ_DELETE = 2001;
+    /** 进入/退出动画时长：接近系统默认转场，两个方向一致，不会一头快一头慢。 */
+    private static final long ENTER_MS = 220;
+    private static final long EXIT_MS = 220;
 
     private final ExecutorService io = Executors.newFixedThreadPool(2);
     private final ArrayList<Screenshots.Shot> shots = new ArrayList<>();
@@ -61,6 +63,7 @@ public final class ScreenshotsActivity extends Activity {
     private TextView metaText;
     private TextView nameText;
     private int[] originBounds;
+    private boolean entered;
     private int index;
     private int loadToken;
     private boolean barsVisible = true;
@@ -71,22 +74,20 @@ public final class ScreenshotsActivity extends Activity {
         Intent intent = new Intent(context, ScreenshotsActivity.class)
                 .putExtra(EXTRA_PKG, pkg)
                 .putExtra(EXTRA_SHOT, shotId);
+        if (origin != null && origin.getWidth() > 0 && origin.getHeight() > 0) {
+            int[] location = new int[2];
+            origin.getLocationOnScreen(location);
+            intent.putExtra(EXTRA_BOUNDS, new int[]{location[0], location[1],
+                    origin.getWidth(), origin.getHeight()});
+        }
         if (!(context instanceof Activity)) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(intent);
             return;
         }
         Activity activity = (Activity) context;
-        Bundle options = null;
-        if (origin != null && origin.getWidth() > 0 && origin.getHeight() > 0) {
-            int[] location = new int[2];
-            origin.getLocationOnScreen(location);
-            intent.putExtra(EXTRA_BOUNDS, new int[]{location[0], location[1],
-                    origin.getWidth(), origin.getHeight()});
-            options = ActivityOptions.makeScaleUpAnimation(origin, 0, 0,
-                    origin.getWidth(), origin.getHeight()).toBundle();
-        }
-        activity.startActivity(intent, options);
+        // 进入/退出都用同一套手动缩放动画；窗口转场固定 0,0，避免系统默认退出滑动叠在后面。
+        activity.startActivity(intent);
         activity.overridePendingTransition(0, 0);
     }
 
@@ -289,8 +290,14 @@ public final class ScreenshotsActivity extends Activity {
                 if (token != loadToken || closing) return;
                 if (bitmap != null) {
                     image.setImageBitmap(bitmap);
-                    image.setAlpha(animate ? 0f : 1f);
-                    image.animate().alpha(1f).setDuration(Motion.duration(animate ? 160 : 0)).start();
+                    if (!entered) {
+                        entered = true;
+                        playEnter();
+                    } else {
+                        image.setAlpha(animate ? 0f : 1f);
+                        image.animate().alpha(1f)
+                                .setDuration(Motion.duration(animate ? 160 : 0)).start();
+                    }
                 }
             });
         });
@@ -330,6 +337,11 @@ public final class ScreenshotsActivity extends Activity {
     private void confirmDelete() {
         if (closing || shots.isEmpty()) return;
         final Screenshots.Shot shot = shots.get(index);
+        if (Build.VERSION.SDK_INT >= 30) {
+            // 系统删除确认已经问过一次，不再叠一层应用内确认。
+            deleteShot(shot);
+            return;
+        }
         new M3Dialog(this, theme, "删除这张截图？", "将从相册中永久删除，无法恢复。",
                 "取消", "删除", theme.error, () -> deleteShot(shot)).show();
     }
@@ -384,34 +396,59 @@ public final class ScreenshotsActivity extends Activity {
         closeActivity();
     }
 
+    /** 打开：从缩略图位置展开到全屏，与关闭动画同一套参数（速率对称）。 */
+    private void playEnter() {
+        float[] from = thumbnailTransform();
+        if (from == null) {
+            image.setAlpha(1f);
+            return;
+        }
+        image.setScaleX(from[0]);
+        image.setScaleY(from[0]);
+        image.setTranslationX(from[1]);
+        image.setTranslationY(from[2]);
+        image.setAlpha(0.55f);
+        image.animate().scaleX(1f).scaleY(1f)
+                .translationX(0f).translationY(0f).alpha(1f)
+                .setDuration(Motion.duration(ENTER_MS)).setInterpolator(Motion.EMPHASIZED)
+                .start();
+    }
+
+    /** 缩略图矩形的等比缩放与平移；没有原点时返回 null。 */
+    private float[] thumbnailTransform() {
+        int width = image.getWidth();
+        int height = image.getHeight();
+        if (originBounds == null || originBounds[2] <= 0 || originBounds[3] <= 0
+                || width <= 0 || height <= 0) {
+            return null;
+        }
+        float scale = Math.min((float) originBounds[2] / width,
+                (float) originBounds[3] / height);
+        scale = Math.max(0.15f, Math.min(1f, scale));
+        return new float[]{scale,
+                originBounds[0] + originBounds[2] / 2f - width / 2f,
+                originBounds[1] + originBounds[3] / 2f - height / 2f};
+    }
+
     private void closeActivity() {
         if (closing) return;
         closing = true;
+        image.animate().cancel();
         image.setTouchEnabled(false);
-        topBar.animate().alpha(0f).setDuration(Motion.duration(120)).start();
-        bottomBar.animate().alpha(0f).setDuration(Motion.duration(120)).start();
+        topBar.animate().alpha(0f).setDuration(Motion.duration(100)).start();
+        bottomBar.animate().alpha(0f).setDuration(Motion.duration(100)).start();
 
-        int width = image.getWidth();
-        int height = image.getHeight();
-        float scale = 0.86f;
-        float targetX = 0f;
-        float targetY = 0f;
-        float alpha = 0f;
-        if (originBounds != null && originBounds[2] > 0 && originBounds[3] > 0
-                && width > 0 && height > 0) {
-            // 缩回缩略图：等比缩放到缩略图大小，并平移到它的中心。
-            scale = Math.min((float) originBounds[2] / width, (float) originBounds[3] / height);
-            scale = Math.max(0.15f, Math.min(1f, scale));
-            targetX = originBounds[0] + originBounds[2] / 2f - width / 2f;
-            targetY = originBounds[1] + originBounds[3] / 2f - height / 2f;
-            alpha = 0.2f;
-        }
+        float[] to = thumbnailTransform();
+        float scale = to != null ? to[0] : 0.86f;
+        float targetX = to != null ? to[1] : 0f;
+        float targetY = to != null ? to[2] : 0f;
+        float alpha = to != null ? 0.2f : 0f;
         image.animate().scaleX(scale).scaleY(scale)
                 .translationX(targetX).translationY(targetY).alpha(alpha)
-                .setDuration(Motion.duration(240)).setInterpolator(Motion.ACCELERATE)
+                .setDuration(Motion.duration(EXIT_MS)).setInterpolator(Motion.ACCELERATE)
                 .withEndAction(() -> {
-                    overridePendingTransition(0, 0);
                     finish();
+                    overridePendingTransition(0, 0);
                 }).start();
     }
 }
