@@ -185,14 +185,32 @@ public final class NewsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.START | Gravity.CENTER_VERTICAL);
         titleLp.leftMargin = Ui.dp(this, 60);
-        titleLp.rightMargin = Ui.dp(this, 104);
+        titleLp.rightMargin = Ui.dp(this, 168);
         bar.addView(titleBlock, titleLp);
+
+        // 全部已读放在首页顶栏，随手可点。
+        TextView readAll = Ui.text(this, "全部已读", 12f, theme.primary, Typeface.BOLD);
+        readAll.setGravity(Gravity.CENTER);
+        readAll.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
+        readAll.setClickable(true);
+        readAll.setFocusable(true);
+        readAll.setBackground(Ui.circleRipple(theme, theme.primary));
+        readAll.setContentDescription("全部标记为已读");
+        readAll.setOnClickListener(v -> {
+            Db.get(this).markAllNewsRead();
+            render();
+            snackbar("已全部标记为已读");
+        });
+        FrameLayout.LayoutParams readAllLp = new FrameLayout.LayoutParams(
+                Ui.dp(this, 56), Ui.dp(this, 40), Gravity.END | Gravity.CENTER_VERTICAL);
+        readAllLp.rightMargin = Ui.dp(this, 52);
+        bar.addView(readAll, readAllLp);
 
         refreshBox = Ui.iconButton(this, theme, Icons.of("refresh"), 20,
                 theme.onSurfaceVariant, v -> refreshOnline());
         FrameLayout.LayoutParams refreshLp = new FrameLayout.LayoutParams(
                 Ui.dp(this, 44), Ui.dp(this, 44), Gravity.END | Gravity.CENTER_VERTICAL);
-        refreshLp.rightMargin = Ui.dp(this, 52);
+        refreshLp.rightMargin = Ui.dp(this, 112);
         bar.addView(refreshBox, refreshLp);
         refreshBox.setContentDescription("刷新资讯");
         refreshIcon = (ImageView) ((ViewGroup) refreshBox).getChildAt(0);
@@ -816,23 +834,6 @@ public final class NewsActivity extends Activity {
         openRow.addView(openSeg, segLp);
         content.addView(openRow);
         content.addView(Ui.divider(this, theme));
-
-        LinearLayout readRow = Ui.row(this);
-        readRow.setGravity(Gravity.CENTER_VERTICAL);
-        readRow.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 10));
-        readRow.setClickable(true);
-        TextView readLabel = Ui.text(this, "全部标记为已读", 13f, theme.onSurface, Typeface.NORMAL);
-        readRow.addView(readLabel, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        readRow.addView(Ui.text(this, "全部已读", 12f, theme.primary, Typeface.BOLD));
-        Ui.setRipple(readRow, theme, M3E.SHAPE_S);
-        readRow.setOnClickListener(v -> {
-            Db.get(this).markAllNewsRead();
-            sheet.dismiss();
-            render();
-            snackbar("已全部标记为已读");
-        });
-        content.addView(readRow);
 
         sheet.show();
     }
