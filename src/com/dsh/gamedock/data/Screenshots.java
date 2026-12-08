@@ -1,0 +1,259 @@
+package com.dsh.gamedock.data;
+
+import android.app.Activity;
+import android.content.ContentUris;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Process;
+import android.provider.MediaStore;
+
+import com.dsh.gamedock.core.Game;
+import com.dsh.gamedock.core.SessionRow;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * 相册里的游戏截图：系统截屏（Screenshots 等目录）与游戏保存到相册的图片。
+ *
+ * <p>归组规则：目录名命中游戏名的（如 Pictures/某游戏/）直接归该游戏；系统截屏按截屏时间
+ * 落在哪次游玩区间归组；都命不中的截屏放进「其他截图」。普通相册照片不展示。</p>
+ */
+public final class Screenshots {
+
+    private static final long CACHE_MS = 30_000L;
+    private static final long SESSION_GRACE_MS = 120_000L;
+    private static List<Group> cache;
+    private static long cachedAt;
+    private static int cacheUid = -1;
+
+    private Screenshots() {
+    }
+
+    public static final class Shot {
+        public final long id;
+        public final String name;
+        /** Android 10+ 是相对路径（Pictures/xxx/），之前是绝对路径。 */
+        public final String path;
+        public final long date;
+        public final long size;
+        public final int width;
+        public final int height;
+
+        Shot(long id, String name, String path, long date, long size, int width, int height) {
+            this.id = id;
+            this.name = name;
+            this.path = path;
+            this.date = date;
+            this.size = size;
+            this.width = width;
+            this.height = height;
+        }
+
+        public Uri uri() {
+            return ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
+        }
+    }
+
+    public static final class Group {
+        /** null 表示「其他截图」。 */
+        public final String pkg;
+        public final String title;
+        public final List<Shot> shots = new ArrayList<>();
+
+        Group(String pkg, String title) {
+            this.pkg = pkg;
+            this.title = title;
+        }
+    }
+
+    public static boolean hasPermission(Context context) {
+        String permission = Build.VERSION.SDK_INT >= 33
+                ? android.Manifest.permission.READ_MEDIA_IMAGES
+                : android.Manifest.permission.READ_EXTERNAL_STORAGE;
+        return context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    public static String[] permissions() {
+        return new String[]{Build.VERSION.SDK_INT >= 33
+                ? android.Manifest.permission.READ_MEDIA_IMAGES
+                : android.Manifest.permission.READ_EXTERNAL_STORAGE};
+    }
+
+    public static void request(Activity activity, int requestCode) {
+        activity.requestPermissions(permissions(), requestCode);
+    }
+
+    /** 后台线程调用：按游戏归组后的截图，组内按时间倒序。 */
+    public static synchronized List<Group> load(Context context, boolean refresh) {
+        int uid = Process.myUid();
+        if (!refresh && cache != null && cacheUid == uid
+                && System.currentTimeMillis() - cachedAt < CACHE_MS) {
+            return cache;
+        }
+        ArrayList<Group> result = new ArrayList<>();
+        if (hasPermission(context)) {
+            result.addAll(scan(context));
+        }
+        cache = result;
+        cachedAt = System.currentTimeMillis();
+        cacheUid = uid;
+        return result;
+    }
+
+    private static List<Group> scan(Context context) {
+        List<Game> games = Db.get(context).allGames();
+        List<SessionRow> sessions = Db.get(context).allSessions();
+        Map<String, Game> byPkg = new HashMap<>();
+        for (Game g : games) {
+            if (!g.hidden && !g.isPc()) byPkg.put(g.pkg, g);
+        }
+
+        Map<String, Group> groups = new HashMap<>();
+        Group others = new Group(null, "其他截图");
+        String[] projection = Build.VERSION.SDK_INT >= 29
+                ? new String[]{MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME,
+                MediaStore.Images.Media.RELATIVE_PATH, MediaStore.Images.Media.DATE_TAKEN,
+                MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.SIZE,
+                MediaStore.Images.Media.WIDTH, MediaStore.Images.Media.HEIGHT}
+                : new String[]{MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME,
+                MediaStore.Images.Media.DATA, MediaStore.Images.Media.DATE_TAKEN,
+                MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.SIZE,
+                MediaStore.Images.Media.WIDTH, MediaStore.Images.Media.HEIGHT};
+        try (Cursor c = context.getContentResolver().query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, projection, null, null,
+                MediaStore.Images.Media.DATE_ADDED + " DESC")) {
+            if (c != null) {
+                while (c.moveToNext()) {
+                    long id = c.getLong(0);
+                    String name = c.getString(1);
+                    String path = c.getString(2);
+                    long taken = c.getLong(3);
+                    long added = c.getLong(4) * 1000L;
+                    long size = c.getLong(5);
+                    long date = taken > 0 ? taken : added;
+                    Shot shot = new Shot(id, name == null ? "" : name, path == null ? "" : path,
+                            date, size, c.getInt(6), c.getInt(7));
+
+                    Game game = matchPackage(shot.name + " " + shot.path, byPkg);
+                    if (game == null) game = matchDirectory(shot.path, games);
+                    if (game == null) {
+                        if (!isSystemShot(shot)) continue;
+                        String pkg = sessionPkg(sessions, shot.date);
+                        game = pkg == null ? null : byPkg.get(pkg);
+                        if (game == null) {
+                            others.shots.add(shot);
+                            continue;
+                        }
+                    }
+                    Group group = groups.get(game.pkg);
+                    if (group == null) {
+                        group = new Group(game.pkg, game.title);
+                        groups.put(game.pkg, group);
+                    }
+                    group.shots.add(shot);
+                }
+            }
+        } catch (Throwable ignored) {
+            // 相册暂时不可读（权限刚被撤销等）时按无截图处理。
+        }
+
+        ArrayList<Group> out = new ArrayList<>(groups.values());
+        out.sort((a, b) -> Long.compare(latest(b), latest(a)));
+        if (!others.shots.isEmpty()) out.add(others);
+        return out;
+    }
+
+    private static long latest(Group group) {
+        long max = 0;
+        for (Shot s : group.shots) max = Math.max(max, s.date);
+        return max;
+    }
+
+    /** 部分系统截图的文件名带包名（如 Screenshot_…_com.game.pkg.jpg），比时间匹配可靠。 */
+    private static Game matchPackage(String text, Map<String, Game> byPkg) {
+        Game best = null;
+        int bestLength = 0;
+        for (Map.Entry<String, Game> entry : byPkg.entrySet()) {
+            String pkg = entry.getKey();
+            if (pkg.length() >= 6 && pkg.length() > bestLength && text.contains(pkg)) {
+                best = entry.getValue();
+                bestLength = pkg.length();
+            }
+        }
+        return best;
+    }
+
+    private static Game matchDirectory(String path, List<Game> games) {
+        String dir = directoryName(path);
+        if (dir.isEmpty()) return null;
+        String needle = normalize(dir);
+        if (needle.length() < 2 || isGenericDirectory(needle)) return null;
+        Game best = null;
+        int bestLength = 0;
+        for (Game g : games) {
+            if (g.hidden || g.isPc()) continue;
+            String title = normalize(g.title);
+            if (title.length() < 2) continue;
+            if ((needle.equals(title) || needle.contains(title)) && title.length() > bestLength) {
+                best = g;
+                bestLength = title.length();
+            }
+        }
+        return best;
+    }
+
+    private static String directoryName(String path) {
+        if (path == null || path.isEmpty()) return "";
+        String clean = path.replace('\\', '/');
+        while (clean.endsWith("/")) clean = clean.substring(0, clean.length() - 1);
+        int slash = clean.lastIndexOf('/');
+        return slash < 0 ? clean : clean.substring(slash + 1);
+    }
+
+    private static boolean isSystemShot(Shot shot) {
+        String text = (shot.name + " " + shot.path).toLowerCase(Locale.ROOT);
+        return text.contains("screenshot") || text.contains("screen_shot")
+                || text.contains("screen-shot") || text.contains("截屏") || text.contains("截图");
+    }
+
+    private static String sessionPkg(List<SessionRow> sessions, long date) {
+        String best = null;
+        long bestDistance = Long.MAX_VALUE;
+        long now = System.currentTimeMillis();
+        for (SessionRow s : sessions) {
+            long end = s.end > 0 ? s.end : s.effectiveEnd(now);
+            if (date < s.start - SESSION_GRACE_MS || date > end + SESSION_GRACE_MS) continue;
+            long distance = Math.min(Math.abs(date - s.start), Math.abs(end - date));
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = s.pkg;
+            }
+        }
+        return best;
+    }
+
+    private static boolean isGenericDirectory(String name) {
+        return name.equals("pictures") || name.equals("picture") || name.equals("dcim")
+                || name.equals("camera") || name.equals("screenshots") || name.equals("screenshot")
+                || name.equals("download") || name.equals("downloads") || name.equals("movies")
+                || name.equals("files") || name.equals("images") || name.equals("image");
+    }
+
+    /** 只留中英文与数字，用于宽松匹配游戏名。 */
+    private static String normalize(String text) {
+        if (text == null) return "";
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (Character.isLetterOrDigit(ch)) out.append(Character.toLowerCase(ch));
+        }
+        return out.toString();
+    }
+}

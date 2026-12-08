@@ -746,6 +746,17 @@ public final class Db extends SQLiteOpenHelper {
         return out;
     }
 
+    /** 全部游玩区间（含进行中的），截图按时间归组用。 */
+    public List<SessionRow> allSessions() {
+        ArrayList<SessionRow> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT pkg,start_ms,end_ms,heartbeat_ms FROM sessions "
+                        + "WHERE end_ms>0 OR heartbeat_ms>0 ORDER BY start_ms", null)) {
+            while (c.moveToNext()) out.add(new SessionRow(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3)));
+        }
+        return out;
+    }
+
     public List<SessionRow> recentSessions(String pkg, int limit) {
         ArrayList<SessionRow> out = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery(

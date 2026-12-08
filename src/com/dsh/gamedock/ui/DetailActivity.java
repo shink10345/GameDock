@@ -10,6 +10,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -22,6 +23,7 @@ import com.dsh.gamedock.core.TimeText;
 import com.dsh.gamedock.core.UpdateEvent;
 import com.dsh.gamedock.data.LibraryRepository;
 import com.dsh.gamedock.data.Prefs;
+import com.dsh.gamedock.data.Screenshots;
 import com.dsh.gamedock.scan.GameScanner;
 import com.dsh.gamedock.scan.ScanReport;
 import com.dsh.gamedock.track.GameWatchService;
@@ -33,6 +35,7 @@ import com.dsh.gamedock.ui.widget.M3Button;
 import com.dsh.gamedock.ui.widget.M3Dialog;
 import com.dsh.gamedock.ui.widget.ListRow;
 import com.dsh.gamedock.ui.widget.Sheet;
+import com.dsh.gamedock.util.ShotThumbs;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -372,6 +375,85 @@ public final class DetailActivity extends Activity {
                 .setDuration(Motion.duration(110))
                 .withEndAction(this::load)
                 .start();
+    }
+
+    /** 该游戏的截图：最新 3 张缩略图，点开进入整组全屏浏览。 */
+    private void addScreenshotCard(LinearLayout parent) {
+        if (detail == null || detail.game == null) return;
+        if (!Screenshots.hasPermission(this)) return;
+        final String target = detail.game.pkg;
+        io.execute(() -> {
+            Screenshots.Group found = null;
+            for (Screenshots.Group group : Screenshots.load(this, false)) {
+                if (target.equals(group.pkg)) {
+                    found = group;
+                    break;
+                }
+            }
+            if (found == null || found.shots.isEmpty()) return;
+            final Screenshots.Group group = found;
+            runOnUiThread(() -> {
+                if (detail == null || detail.game == null
+                        || !target.equals(detail.game.pkg)) return;
+                buildScreenshotCard(parent, group);
+            });
+        });
+    }
+
+    private void buildScreenshotCard(LinearLayout parent, Screenshots.Group group) {
+        LinearLayout card = Ui.column(this);
+        card.setBackground(Ui.card(this, theme));
+        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 4));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 12);
+        parent.addView(card, lp);
+
+        LinearLayout head = Ui.row(this);
+        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        head.addView(Ui.text(this, "截图", 14f, theme.onSurface, Typeface.BOLD),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(Ui.text(this, group.shots.size() + " 张", 11f,
+                theme.onSurfaceVariant, Typeface.NORMAL));
+        card.addView(head);
+
+        int screen = getResources().getDisplayMetrics().widthPixels;
+        int size = Math.max(Ui.dp(this, 64), (screen - Ui.dp(this, 84)) / 3);
+        int gap = Ui.dp(this, 6);
+        LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 8));
+        int shown = Math.min(3, group.shots.size());
+        for (int i = 0; i < shown; i++) {
+            final Screenshots.Shot shot = group.shots.get(i);
+            FrameLayout cell = new FrameLayout(this);
+            cell.setBackground(Ui.rounded(this, theme.surfaceContainerHighest,
+                    com.dsh.gamedock.ui.M3E.SHAPE_S));
+            cell.setClipToOutline(true);
+            ImageView image = new ImageView(this);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            cell.addView(image, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            ShotThumbs.load(image, shot, size);
+            cell.setClickable(true);
+            cell.setFocusable(true);
+            cell.setContentDescription("查看截图");
+            cell.setOnClickListener(v -> ScreenshotsActivity.open(this, group.pkg, shot.id));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(size, size);
+            if (i > 0) clp.leftMargin = gap;
+            row.addView(cell, clp);
+        }
+        card.addView(row);
+
+        if (group.shots.size() > shown) {
+            ListRow more = new ListRow(this, theme)
+                    .title("查看全部 " + group.shots.size() + " 张")
+                    .status("截图")
+                    .chevron()
+                    .clickable(() -> ScreenshotsActivity.open(this, group.pkg,
+                            group.shots.get(0).id));
+            card.addView(more, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
     }
 
     /** 该游戏匹配的资讯：详情页内一块可关闭的卡片，多渠道同一条合并显示。 */
@@ -838,6 +920,7 @@ public final class DetailActivity extends Activity {
             }
         }
 
+        addScreenshotCard(content);
         addNewsCard(content);
 
         // 信息
