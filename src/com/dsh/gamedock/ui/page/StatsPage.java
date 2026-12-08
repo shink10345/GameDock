@@ -738,20 +738,42 @@ public final class StatsPage extends FrameLayout {
     }
 
     /** 数据发生写入后调用，下一次 onShown 重新查询。 */
-    /** 时间分布：在「按范围柱状图」和「按月点状图」之间切换。 */
+    /** 时间分布：柱状图与年度热力图之间带淡入/上浮切换。 */
     private void toggleMonthly() {
         monthlyMode = !monthlyMode;
         monthToggle.setText(monthlyMode ? "按范围" : "按月");
-        chart.setVisibility(monthlyMode ? View.GONE : View.VISIBLE);
-        bucketText.setVisibility(monthlyMode ? View.GONE : View.VISIBLE);
-        heatmapScroll.setVisibility(monthlyMode ? View.VISIBLE : View.GONE);
-        heatLegend.setVisibility(monthlyMode ? View.VISIBLE : View.GONE);
         chartCaption.setText(monthlyMode ? "最近一年 · 每日时长" : lastCaption);
         if (monthlyMode) {
+            fadeOut(chart);
+            fadeOut(bucketText);
             ensureMonthly();
-            // 已加载过也要回到最右（最近）。
-            heatmapScroll.post(() -> heatmapScroll.fullScroll(View.FOCUS_RIGHT));
+            heatLegend.post(() -> fadeIn(heatLegend));
+            heatmapScroll.post(() -> {
+                fadeIn(heatmapScroll);
+                heatmapScroll.fullScroll(View.FOCUS_RIGHT);
+            });
+        } else {
+            fadeOut(heatmapScroll);
+            fadeOut(heatLegend);
+            fadeIn(chart);
+            fadeIn(bucketText);
         }
+    }
+
+    private void fadeOut(View view) {
+        view.animate().cancel();
+        view.animate().alpha(0f).setDuration(Motion.duration(120))
+                .withEndAction(() -> view.setVisibility(View.GONE)).start();
+    }
+
+    private void fadeIn(View view) {
+        view.animate().cancel();
+        view.setAlpha(0f);
+        view.setTranslationY(Ui.dpF(getContext(), 6));
+        view.setVisibility(View.VISIBLE);
+        view.animate().alpha(1f).translationY(0f)
+                .setDuration(Motion.duration(220))
+                .setInterpolator(Motion.STANDARD).start();
     }
 
     private void ensureMonthly() {
@@ -946,17 +968,6 @@ public final class StatsPage extends FrameLayout {
             listContainer.animate().cancel();
             listContainer.setAlpha(1f);
             listContainer.setTranslationY(0f);
-            // 行级淡入：切换口径时列表平滑出现，不再是硬切。
-            int rows = listContainer.getChildCount();
-            for (int i = 0; i < rows; i++) {
-                View child = listContainer.getChildAt(i);
-                if (!(child instanceof StatRow)) continue;
-                child.setAlpha(0f);
-                child.animate().alpha(1f)
-                        .setStartDelay(Motion.delay(i * 14L))
-                        .setDuration(Motion.duration(200))
-                        .setInterpolator(Motion.STANDARD).start();
-            }
         }
         lastOrder.clear();
         lastOrder.putAll(flipAfter);
