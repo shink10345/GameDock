@@ -198,7 +198,11 @@ public final class GameScreenshotsActivity extends Activity {
         playEnter();
     }
 
-    /** 入场：遮罩先从背后详情页渐显，内容再略缩放展开，不用系统转场。 */
+    /** 进入/退出基准时长：所有阶段从同一基准派生，跟随全局动画速率。 */
+    private static final long ENTER_BASE_MS = 260;
+    private static final long EXIT_BASE_MS = 240;
+
+    /** 入场：遮罩先渐显（基准的 1/3），内容随后展开（剩余 2/3），不用系统转场。 */
     private void playEnter() {
         maskView.setAlpha(0f);
         columnView.setAlpha(0f);
@@ -207,27 +211,29 @@ public final class GameScreenshotsActivity extends Activity {
         columnView.setTranslationY(Ui.dp(this, 16));
         columnView.post(() -> {
             if (closing) return;
-            maskView.animate().alpha(1f)
-                    .setDuration(Motion.duration(140)).start();
+            long dur = Motion.duration(ENTER_BASE_MS);
+            maskView.animate().alpha(1f).setDuration(dur / 3).start();
             columnView.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
-                    .setDuration(Motion.duration(220))
+                    .setStartDelay(dur / 3)
+                    .setDuration(dur - dur / 3)
                     .setInterpolator(Motion.EMPHASIZED).start();
         });
     }
 
-    /** 退场：内容缩小淡出、遮罩最后淡出，转场固定 0,0。 */
+    /** 退场：内容缩小淡出（基准的 7/10）、遮罩在收尾段淡出，转场固定 0,0。 */
     private void closeWithAnimation() {
         if (closing) return;
         closing = true;
+        long dur = Motion.duration(EXIT_BASE_MS);
         columnView.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f)
                 .translationY(Ui.dp(this, 16))
-                .setDuration(Motion.duration(170)).setInterpolator(Motion.ACCELERATE)
+                .setDuration(dur * 7 / 10).setInterpolator(Motion.ACCELERATE)
                 .withEndAction(() -> {
                     finish();
                     overridePendingTransition(0, 0);
                 }).start();
-        maskView.animate().alpha(0f).setDuration(Motion.duration(120))
-                .setStartDelay(Motion.duration(70)).start();
+        maskView.animate().alpha(0f).setDuration(dur * 3 / 10)
+                .setStartDelay(dur * 7 / 10).start();
     }
 
     private LinearLayout buildSelectionBar() {

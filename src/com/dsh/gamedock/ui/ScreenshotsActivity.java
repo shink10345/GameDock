@@ -48,9 +48,9 @@ public final class ScreenshotsActivity extends Activity {
     public static final String EXTRA_SHOT = "shot";
     /** 缩略图在屏幕上的矩形（left, top, width, height），退出时缩回这里。 */
     public static final String EXTRA_BOUNDS = "bounds";
-    /** 进入/退出动画时长：接近系统默认转场，两个方向一致，不会一头快一头慢。 */
-    private static final long ENTER_MS = 220;
-    private static final long EXIT_MS = 220;
+    /** 进入/退出动画基准时长：所有阶段都从它派生，并跟随全局动画速率（Motion.duration）。 */
+    private static final long ENTER_BASE_MS = 260;
+    private static final long EXIT_BASE_MS = 240;
 
     private final ExecutorService io = Executors.newFixedThreadPool(2);
     private final ArrayList<Screenshots.Shot> shots = new ArrayList<>();
@@ -145,6 +145,7 @@ public final class ScreenshotsActivity extends Activity {
                     bottom + Ui.dp(this, 16));
         });
 
+        prepareEnter();
         loadShots();
     }
 
@@ -289,7 +290,7 @@ public final class ScreenshotsActivity extends Activity {
                 ? shot.width + "×" + shot.height + " · " : "")
                 + TimeText.bytes(shot.size));
         nameText.setText(shot.name);
-        image.reset(false);
+        if (entered) image.reset(false);
 
         final int token = ++loadToken;
         final int maxPx = Math.max(getResources().getDisplayMetrics().widthPixels,
@@ -303,7 +304,7 @@ public final class ScreenshotsActivity extends Activity {
                     image.setImageBitmap(bitmap);
                     if (!entered) {
                         entered = true;
-                        playEnter();
+                        animateEnter();
                     } else {
                         image.setAlpha(animate ? 0f : 1f);
                         image.animate().alpha(1f)
@@ -508,8 +509,8 @@ public final class ScreenshotsActivity extends Activity {
         closeActivity();
     }
 
-    /** 打开：从缩略图位置展开到全屏，与关闭动画同一套参数（速率对称）。 */
-    private void playEnter() {
+    /** 进入前先把图片摆到缩略图位置并透明，遮罩先铺满；图片加载完再展开。 */
+    private void prepareEnter() {
         float[] from = thumbnailTransform();
         if (from == null) {
             maskView.setAlpha(1f);
@@ -521,21 +522,32 @@ public final class ScreenshotsActivity extends Activity {
         image.setTranslationX(from[1]);
         image.setTranslationY(from[2]);
         image.setAlpha(0f);
-        // 先让黑遮罩铺满，图片延迟淡入并从缩略图位置展开，避免「图比背景先出现」。
         maskView.setAlpha(0f);
-        maskView.animate().alpha(1f)
-                .setDuration(Motion.duration(100)).start();
+        long dur = Motion.duration(ENTER_BASE_MS);
+        maskView.animate().alpha(1f).setDuration(dur / 3).start();
+    }
+
+    /** 图片加载完后的展开：等待遮罩铺满（同一基准的 1/3），再用剩余的 2/3 展开。 */
+    private void animateEnter() {
+        if (originBounds == null) {
+            maskView.setAlpha(1f);
+            image.setAlpha(1f);
+            return;
+        }
+        long dur = Motion.duration(ENTER_BASE_MS);
         image.animate().scaleX(1f).scaleY(1f)
                 .translationX(0f).translationY(0f).alpha(1f)
-                .setStartDelay(Motion.duration(80))
-                .setDuration(Motion.duration(ENTER_MS)).setInterpolator(Motion.EMPHASIZED)
-                .start();
+                .setStartDelay(dur / 3)
+                .setDuration(dur - dur / 3)
+                .setInterpolator(Motion.EMPHASIZED).start();
     }
 
     /** 缩略图矩形的等比缩放与平移；没有原点时返回 null。 */
     private float[] thumbnailTransform() {
-        int width = image.getWidth();
-        int height = image.getHeight();
+        int width = image.getWidth() > 0 ? image.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        int height = image.getHeight() > 0 ? image.getHeight()
+                : getResources().getDisplayMetrics().heightPixels;
         if (originBounds == null || originBounds[2] <= 0 || originBounds[3] <= 0
                 || width <= 0 || height <= 0) {
             return null;
@@ -561,15 +573,16 @@ public final class ScreenshotsActivity extends Activity {
         float targetX = to != null ? to[1] : 0f;
         float targetY = to != null ? to[2] : 0f;
         float alpha = to != null ? 0.5f : 0f;
+        long dur = Motion.duration(EXIT_BASE_MS);
         image.animate().scaleX(scale).scaleY(scale)
                 .translationX(targetX).translationY(targetY).alpha(alpha)
-                .setDuration(Motion.duration(EXIT_MS)).setInterpolator(Motion.ACCELERATE)
+                .setDuration(dur * 7 / 10).setInterpolator(Motion.ACCELERATE)
                 .withEndAction(() -> {
                     finish();
                     overridePendingTransition(0, 0);
                 }).start();
-        // 黑遮罩最后 120ms 淡出，露出下面的缩略图页，退出是渐隐不是硬切。
-        maskView.animate().alpha(0f).setDuration(Motion.duration(120))
-                .setStartDelay(Motion.duration(80)).start();
+        // 黑遮罩在图片收尾的同一段里淡出，露出下面的缩略图页。
+        maskView.animate().alpha(0f).setDuration(dur * 3 / 10)
+                .setStartDelay(dur * 7 / 10).start();
     }
 }
