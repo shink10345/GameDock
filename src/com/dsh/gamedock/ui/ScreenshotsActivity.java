@@ -129,8 +129,8 @@ public final class ScreenshotsActivity extends Activity {
             }
 
             @Override
-            public void onDragEnd(float dx) {
-                endDrag(dx);
+            public void onDragEnd(float dx, float velocityX) {
+                endDrag(dx, velocityX);
             }
 
             @Override
@@ -343,19 +343,22 @@ public final class ScreenshotsActivity extends Activity {
         });
     }
 
-    /** 拖动中：主图跟手，相邻图贴在旁边。 */
+    /** 拖动中：主图跟手，相邻图贴在旁边；到头了给阻尼。 */
     private void dragTo(float dx) {
         if (closing || shots.size() < 2) return;
         int width = image.getWidth() > 0 ? image.getWidth()
                 : getResources().getDisplayMetrics().widthPixels;
         image.setScaleX(1f);
         image.setScaleY(1f);
-        image.setTranslationX(dx);
         int target = dx < 0 ? index + 1 : index - 1;
-        if (target < 0 || target >= shots.size()) {
+        boolean canGo = target >= 0 && target < shots.size();
+        if (!canGo) {
+            // 第一张往右 / 最后一张往左：只跟一小段，松手回弹。
+            image.setTranslationX(dx * 0.35f);
             neighbor.setVisibility(View.GONE);
             return;
         }
+        image.setTranslationX(dx);
         if (neighborIndex != target) {
             neighborIndex = target;
             neighbor.setVisibility(View.GONE);
@@ -365,28 +368,35 @@ public final class ScreenshotsActivity extends Activity {
         neighbor.setVisibility(View.VISIBLE);
     }
 
-    /** 松手：超过 1/5 屏幕宽就翻页，否则回弹。 */
-    private void endDrag(float dx) {
+    /**
+     * 松手：位移超过 1/5 屏宽、或者甩得快（>900px/s）就翻页，否则回弹。
+     * 翻页时长按剩余距离和甩动速度算，甩得越快收得越快，接近系统相册的手感。
+     */
+    private void endDrag(float dx, float velocityX) {
         if (closing) return;
         int width = image.getWidth() > 0 ? image.getWidth()
                 : getResources().getDisplayMetrics().widthPixels;
         int target = dx < 0 ? index + 1 : index - 1;
         boolean canGo = target >= 0 && target < shots.size();
-        boolean go = canGo && Math.abs(dx) > width / 5f;
-        long dur = Motion.duration(200);
+        float speed = Math.abs(velocityX);
+        boolean go = canGo && (Math.abs(dx) > width / 5f || speed > 900f);
         if (go) {
             float to = dx < 0 ? -width : width;
+            float remaining = Math.abs(to - dx);
+            long dur = (long) Math.max(90,
+                    Math.min(320, remaining / Math.max(speed, 380f) * 1000f));
             image.animate().translationX(to).setDuration(dur)
-                    .setInterpolator(Motion.ACCELERATE)
+                    .setInterpolator(Motion.EMPHASIZED).start();
+            neighbor.animate().translationX(0).setDuration(dur)
+                    .setInterpolator(Motion.EMPHASIZED)
                     .withEndAction(() -> {
                         neighborIndex = -1;
                         neighbor.setVisibility(View.GONE);
                         neighbor.setTranslationX(0);
                         show(target, false);
                     }).start();
-            neighbor.animate().translationX(0).setDuration(dur)
-                    .setInterpolator(Motion.ACCELERATE).start();
         } else {
+            long dur = Motion.duration(200);
             image.animate().translationX(0).setDuration(dur)
                     .setInterpolator(Motion.EMPHASIZED).start();
             neighbor.animate().translationX(dx < 0 ? width : -width).setDuration(dur)
@@ -434,6 +444,12 @@ public final class ScreenshotsActivity extends Activity {
         final int token = ++loadToken;
         final int maxPx = Math.max(getResources().getDisplayMetrics().widthPixels,
                 getResources().getDisplayMetrics().heightPixels);
+        // 翻页交接时缓存通常已就绪：直接显示，免得等异步加载闪一帧。
+        Bitmap cached = ShotThumbs.peek(shot.id, maxPx);
+        if (cached != null) {
+            image.setImageBitmap(cached);
+            image.setAlpha(1f);
+        }
         io.execute(() -> {
             final Bitmap bitmap = ShotThumbs.getFull(this, shot, maxPx);
             preloadNeighbors(position, maxPx);

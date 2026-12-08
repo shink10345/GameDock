@@ -2,6 +2,7 @@ package com.dsh.gamedock.ui.widget;
 
 import android.content.Context;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.ScaleGestureDetector;
 import android.widget.ImageView;
 
@@ -18,8 +19,8 @@ public final class ZoomableImageView extends ImageView {
         /** 缩小状态下的水平拖动：dx 是相对按下点的位移，用于跟手翻页。 */
         void onDrag(float dx);
 
-        /** 松手：按位移决定翻页或回弹。 */
-        void onDragEnd(float dx);
+        /** 松手：按位移与甩动速度决定翻页或回弹。 */
+        void onDragEnd(float dx, float velocityX);
 
         void onTap();
     }
@@ -46,6 +47,7 @@ public final class ZoomableImageView extends ImageView {
     private boolean multiTouch;
     private boolean touchEnabled = true;
     private boolean dragging;
+    private VelocityTracker velocityTracker;
 
     public ZoomableImageView(Context context) {
         super(context);
@@ -127,6 +129,7 @@ public final class ZoomableImageView extends ImageView {
     public boolean onTouchEvent(MotionEvent event) {
         if (!touchEnabled) return false;
         scaleDetector.onTouchEvent(event);
+        if (velocityTracker != null) velocityTracker.addMovement(event);
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = event.getX();
@@ -135,6 +138,9 @@ public final class ZoomableImageView extends ImageView {
                 lastY = downY;
                 multiTouch = false;
                 dragging = false;
+                if (velocityTracker == null) velocityTracker = VelocityTracker.obtain();
+                else velocityTracker.clear();
+                velocityTracker.addMovement(event);
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
                 multiTouch = true;
@@ -173,7 +179,16 @@ public final class ZoomableImageView extends ImageView {
                 float dy = event.getY() - downY;
                 if (!multiTouch && !isZoomed() && dragging) {
                     dragging = false;
-                    if (listener != null) listener.onDragEnd(dx);
+                    float velocity = 0f;
+                    if (velocityTracker != null) {
+                        velocityTracker.computeCurrentVelocity(1000);
+                        velocity = velocityTracker.getXVelocity();
+                    }
+                    if (velocityTracker != null) {
+                        velocityTracker.recycle();
+                        velocityTracker = null;
+                    }
+                    if (listener != null) listener.onDragEnd(dx, velocity);
                     return true;
                 }
                 boolean tap = Math.abs(dx) < dp(12) && Math.abs(dy) < dp(12) && !multiTouch;
@@ -198,6 +213,10 @@ public final class ZoomableImageView extends ImageView {
             case MotionEvent.ACTION_CANCEL:
                 multiTouch = false;
                 dragging = false;
+                if (velocityTracker != null) {
+                    velocityTracker.recycle();
+                    velocityTracker = null;
+                }
                 removeCallbacks(tapRunnable);
                 return true;
             default:

@@ -45,6 +45,11 @@ public final class ShotThumbs {
         }
     }
 
+    /** 只查缓存，不触发解码；翻页交接时用。 */
+    public static Bitmap peek(long id, int maxPx) {
+        return cache().get(id + "@full" + maxPx);
+    }
+
     /** 同步取缩略图（后台线程调用）。 */
     public static Bitmap get(Context context, Screenshots.Shot shot, int px) {
         String key = shot.id + "@" + px;
