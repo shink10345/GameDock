@@ -228,6 +228,35 @@ public final class ScreenshotViewer extends FrameLayout {
         deleteAction = delete;
     }
 
+    /**
+     * 移除当前页并滑到相邻一张（删的是最后一张就退到前一张）。
+     * 返回 false 表示没有剩余图片，由调用方处理关闭。
+     */
+    public boolean removeCurrent() {
+        if (items == null || index < 0 || index >= items.size()) return false;
+        items.remove(index);
+        try {
+            row.removeViewAt(index);
+        } catch (Throwable ignored) {
+            // 已经移除。
+        }
+        total = items.size();
+        if (total == 0) {
+            updateCounter(0, 0);
+            return false;
+        }
+        int next = Math.min(index, total - 1);
+        index = next;
+        updateCounter(next, total);
+        updateInfo(next);
+        pager.post(() -> {
+            pager.scrollTo(next * pageWidth, 0);
+            updateCounter(next, total);
+            updateInfo(next);
+        });
+        return true;
+    }
+
     public Screenshots.Shot currentShot() {
         if (items == null || index < 0 || index >= items.size()) return null;
         return items.get(index);
