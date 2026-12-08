@@ -122,6 +122,7 @@ public final class ScreenshotsActivity extends Activity {
 
         image = new ZoomableImageView(this);
         image.setTransitionName(SHARED_NAME);
+        image.setTouchEnabled(false);
         image.setListener(new ZoomableImageView.Listener() {
             @Override
             public void onDragStart() {
@@ -369,11 +370,10 @@ public final class ScreenshotsActivity extends Activity {
         image.setTranslationX(dx);
         if (neighborIndex != target) {
             neighborIndex = target;
-            neighbor.setVisibility(View.GONE);
             loadNeighbor(target);
         }
         neighbor.setTranslationX(dx + (dx < 0 ? width : -width));
-        neighbor.setVisibility(View.VISIBLE);
+        if (neighbor.getVisibility() != View.VISIBLE) neighbor.setVisibility(View.VISIBLE);
     }
 
     /**
@@ -397,12 +397,7 @@ public final class ScreenshotsActivity extends Activity {
                     .setInterpolator(Motion.EMPHASIZED).start();
             neighbor.animate().translationX(0).setDuration(dur)
                     .setInterpolator(Motion.EMPHASIZED)
-                    .withEndAction(() -> {
-                        neighborIndex = -1;
-                        neighbor.setVisibility(View.GONE);
-                        neighbor.setTranslationX(0);
-                        show(target, false);
-                    }).start();
+                    .withEndAction(() -> finishFlip(target)).start();
         } else {
             long dur = Motion.duration(200);
             image.animate().translationX(0).setDuration(dur)
@@ -415,6 +410,31 @@ public final class ScreenshotsActivity extends Activity {
                         neighbor.setTranslationX(0);
                     }).start();
         }
+    }
+
+    /** 翻页收尾：直接复用已经贴在旁边的图，避免再走 show() 的重新加载造成抽动。 */
+    private void finishFlip(int target) {
+        Bitmap next = null;
+        if (neighbor.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
+            next = ((android.graphics.drawable.BitmapDrawable) neighbor.getDrawable()).getBitmap();
+        }
+        neighborIndex = -1;
+        neighbor.setVisibility(View.GONE);
+        neighbor.setTranslationX(0);
+        if (next == null) {
+            show(target, false);
+            return;
+        }
+        index = target;
+        image.setScaleX(1f);
+        image.setScaleY(1f);
+        image.setTranslationX(0);
+        image.setImageBitmap(next);
+        image.setAlpha(1f);
+        updateLabels(target);
+        final int maxPx = Math.max(getResources().getDisplayMetrics().widthPixels,
+                getResources().getDisplayMetrics().heightPixels);
+        io.execute(() -> preloadNeighbors(target, maxPx));
     }
 
     private void loadNeighbor(final int target) {
@@ -437,6 +457,17 @@ public final class ScreenshotsActivity extends Activity {
         });
     }
 
+    private void updateLabels(int position) {
+        if (position < 0 || position >= shots.size()) return;
+        Screenshots.Shot shot = shots.get(position);
+        counter.setText((position + 1) + " / " + shots.size());
+        timeText.setText(TimeText.dateTime(shot.date));
+        metaText.setText((shot.width > 0 && shot.height > 0
+                ? shot.width + "×" + shot.height + " · " : "")
+                + TimeText.bytes(shot.size));
+        nameText.setText(shot.name);
+    }
+
     private void show(int position, boolean animate) {
         if (position < 0 || position >= shots.size()) return;
         index = position;
@@ -447,12 +478,7 @@ public final class ScreenshotsActivity extends Activity {
         image.setScaleX(1f);
         image.setScaleY(1f);
         final Screenshots.Shot shot = shots.get(position);
-        counter.setText((position + 1) + " / " + shots.size());
-        timeText.setText(TimeText.dateTime(shot.date));
-        metaText.setText((shot.width > 0 && shot.height > 0
-                ? shot.width + "×" + shot.height + " · " : "")
-                + TimeText.bytes(shot.size));
-        nameText.setText(shot.name);
+        updateLabels(position);
         if (entered) image.reset(false);
 
         final int token = ++loadToken;
@@ -474,6 +500,9 @@ public final class ScreenshotsActivity extends Activity {
                 if (!entered) {
                     entered = true;
                     startPostponedEnterTransition();
+                    // 共享元素转场期间先别接手势，转场结束再开放拖动。
+                    image.postDelayed(() -> image.setTouchEnabled(true),
+                            Motion.duration(420));
                     image.postDelayed(ScreenshotsActivity.this::showGestureHint,
                             Motion.duration(600));
                 } else if (bitmap != null) {
