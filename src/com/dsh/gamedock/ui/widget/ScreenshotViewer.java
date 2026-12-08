@@ -69,6 +69,12 @@ public final class ScreenshotViewer extends FrameLayout {
             private int downPage;
 
             @Override
+            public void fling(int velocityX) {
+                // 分页模式不用系统 fling：统一在松手时按位移/速度决定目标页，
+                // 否则 fling 动画会把吸附目标覆盖掉，第二页起会回弹。
+            }
+
+            @Override
             public boolean onTouchEvent(android.view.MotionEvent ev) {
                 if (tracker == null) tracker = android.view.VelocityTracker.obtain();
                 tracker.addMovement(ev);
