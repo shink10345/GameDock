@@ -148,6 +148,13 @@ public final class GameWatchService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        // 先满足 startForegroundService 的 5 秒契约，再初始化（Db/扫描都可能慢）。
+        try {
+            startAsForeground(buildNotification(System.currentTimeMillis(), true));
+            foregroundShown = true;
+        } catch (Throwable ignored) {
+            // 初始化后还会再尝试一次。
+        }
         db = Db.get(this);
         usm = getSystemService(UsageStatsManager.class);
         main = new Handler(getMainLooper());

@@ -24,6 +24,7 @@ import com.dsh.gamedock.data.Db;
 import com.dsh.gamedock.data.Screenshots;
 import com.dsh.gamedock.ui.theme.Theme;
 import com.dsh.gamedock.ui.widget.M3Dialog;
+import com.dsh.gamedock.ui.widget.ScreenshotViewer;
 import com.dsh.gamedock.util.ShotThumbs;
 
 import java.io.File;
@@ -67,6 +68,7 @@ public final class GameScreenshotsActivity extends Activity {
     private boolean requesting;
     private boolean closing;
     private View rootView;
+    private ScreenshotViewer viewer;
     private View maskView;
     private View columnView;
     private int insetsTop;
@@ -212,6 +214,11 @@ public final class GameScreenshotsActivity extends Activity {
         } catch (Throwable ignored) {
             // 退化为手动刷新。
         }
+        viewer = new ScreenshotViewer(this,
+                getResources().getDisplayMetrics().widthPixels);
+        root.addView(viewer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         load(false);
         playEnter();
     }
@@ -307,6 +314,20 @@ public final class GameScreenshotsActivity extends Activity {
         pill.setFocusable(true);
         pill.setOnClickListener(v -> action.run());
         return pill;
+    }
+
+    /** 应用内查看：只包含当前游戏的截图，左右滑动用系统滚动。 */
+    private void openViewer(long shotId) {
+        if (shots.isEmpty()) return;
+        int start = 0;
+        for (int i = 0; i < shots.size(); i++) {
+            if (shots.get(i).id == shotId) {
+                start = i;
+                break;
+            }
+        }
+        viewer.bind(shots, start);
+        viewer.show();
     }
 
     private void load(boolean refresh) {
@@ -449,7 +470,7 @@ public final class GameScreenshotsActivity extends Activity {
         cell.setContentDescription("查看截图");
         cell.setOnClickListener(v -> {
             if (selecting) toggleSelect(shot.id);
-            else openInGallery(this, shot);
+            else openViewer(shot.id);
         });
         cell.setOnLongClickListener(v -> {
             if (!selecting) {
@@ -654,6 +675,10 @@ public final class GameScreenshotsActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (viewer != null && viewer.getVisibility() == View.VISIBLE) {
+            viewer.dismiss();
+            return;
+        }
         if (selecting) {
             setSelecting(false);
             return;

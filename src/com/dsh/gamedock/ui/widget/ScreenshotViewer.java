@@ -1,0 +1,162 @@
+package com.dsh.gamedock.ui.widget;
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import com.dsh.gamedock.data.Screenshots;
+import com.dsh.gamedock.ui.Motion;
+import com.dsh.gamedock.ui.Ui;
+import com.dsh.gamedock.util.ShotThumbs;
+
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * 应用内截图查看层：只显示当前游戏的截图，左右滑动用系统滚动（HorizontalScrollView）。
+ * 单击切换工具栏，返回关闭。
+ */
+public final class ScreenshotViewer extends FrameLayout {
+
+    public interface Listener {
+        void onClosed();
+    }
+
+    private final ExecutorService io = Executors.newFixedThreadPool(2);
+    private final LinearLayout row;
+    private final HorizontalScrollView pager;
+    private final TextView counter;
+    private final LinearLayout topBar;
+    private final int pageWidth;
+    private final int maxPx;
+    private final int lowPx;
+    private Listener listener;
+    private int index;
+    private int total;
+    private boolean closing;
+
+    public ScreenshotViewer(Activity activity, int pageWidth) {
+        super(activity);
+        this.pageWidth = pageWidth;
+        this.maxPx = Math.max(pageWidth, activity.getResources()
+                .getDisplayMetrics().heightPixels);
+        this.lowPx = Math.max(480, maxPx / 3);
+        setBackgroundColor(Color.BLACK);
+        setVisibility(View.GONE);
+
+        pager = new HorizontalScrollView(activity) {
+            @Override
+            public boolean onInterceptTouchEvent(android.view.MotionEvent ev) {
+                return super.onInterceptTouchEvent(ev);
+            }
+        };
+        pager.setHorizontalScrollBarEnabled(false);
+        pager.setOverScrollMode(OVER_SCROLL_NEVER);
+        row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        pager.addView(row, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        addView(pager, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        topBar = new LinearLayout(activity);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8),
+                Ui.dp(activity, 12), Ui.dp(activity, 8));
+        topBar.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x99000000, 0x00000000}));
+        View back = Ui.iconButton(activity, com.dsh.gamedock.ui.theme.Theme.get(activity),
+                com.dsh.gamedock.ui.Icons.of("back"), 22, Color.WHITE, v -> dismiss());
+        topBar.addView(back, new LinearLayout.LayoutParams(
+                Ui.dp(activity, 42), Ui.dp(activity, 42)));
+        counter = Ui.text(activity, "", 13f, Color.WHITE, Typeface.BOLD);
+        counter.setGravity(Gravity.CENTER);
+        counter.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 5),
+                Ui.dp(activity, 14), Ui.dp(activity, 5));
+        counter.setBackground(Ui.rounded(activity, 0x59000000, 999));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        clp.leftMargin = Ui.dp(activity, 12);
+        topBar.addView(counter, clp);
+        addView(topBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP));
+
+        pager.setOnScrollChangeListener((v, scrollX, scrollY, oldX, oldY) -> {
+            if (pageWidth <= 0 || total <= 0) return;
+            int page = Math.round((float) scrollX / pageWidth);
+            page = Math.max(0, Math.min(total - 1, page));
+            if (page != index) {
+                index = page;
+                updateCounter(page, total);
+            }
+        });
+    }
+
+    public void setListener(Listener listener) {
+        this.listener = listener;
+    }
+
+    public void bind(List<Screenshots.Shot> shots, int start) {
+        row.removeAllViews();
+        if (shots.isEmpty()) return;
+        total = shots.size();
+        index = Math.max(0, Math.min(shots.size() - 1, start));
+        for (int i = 0; i < shots.size(); i++) {
+            final ImageView page = new ImageView(getContext());
+            page.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            row.addView(page, new LinearLayout.LayoutParams(
+                    pageWidth, ViewGroup.LayoutParams.MATCH_PARENT));
+            final Screenshots.Shot shot = shots.get(i);
+            io.execute(() -> {
+                Bitmap low = ShotThumbs.getFull(getContext(), shot, lowPx);
+                page.post(() -> page.setImageBitmap(low));
+                Bitmap hd = ShotThumbs.getFull(getContext(), shot, maxPx);
+                page.post(() -> page.setImageBitmap(hd));
+            });
+        }
+        updateCounter(index, shots.size());
+        pager.post(() -> scrollToPage(index, false));
+    }
+
+    private void scrollToPage(int page, boolean animate) {
+        int x = page * pageWidth;
+        if (animate) pager.smoothScrollTo(x, 0);
+        else pager.scrollTo(x, 0);
+    }
+
+    private void updateCounter(int page, int total) {
+        counter.setText((page + 1) + " / " + total);
+    }
+
+    public void show() {
+        closing = false;
+        setVisibility(View.VISIBLE);
+        setAlpha(0f);
+        animate().alpha(1f).setDuration(Motion.duration(160)).start();
+    }
+
+    public void dismiss() {
+        if (closing) return;
+        closing = true;
+        animate().alpha(0f).setDuration(Motion.duration(160))
+                .withEndAction(() -> {
+                    setVisibility(View.GONE);
+                    if (listener != null) listener.onClosed();
+                }).start();
+    }
+}
