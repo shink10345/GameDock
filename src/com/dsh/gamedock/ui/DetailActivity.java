@@ -231,9 +231,15 @@ public final class DetailActivity extends Activity {
         super.onResume();
         boolean refresh = refreshOnResume;
         refreshOnResume = false;
+        if (refresh) {
+            // 只刷新截图卡，避免整页重建造成的跳动。
+            skipNextResume = false;
+            refreshScreenshotCard();
+            return;
+        }
         if (skipNextResume) {
             skipNextResume = false;
-            if (!refresh) return;
+            return;
         }
         if (detail != null) load();
     }
@@ -435,6 +441,41 @@ public final class DetailActivity extends Activity {
         });
     }
 
+    /** 从截图列表页删图返回时：只替换截图卡，不重建整页。 */
+    private void refreshScreenshotCard() {
+        if (detail == null || detail.game == null || content == null) return;
+        int index = -1;
+        for (int i = content.getChildCount() - 1; i >= 0; i--) {
+            if ("screenshot-card".equals(content.getChildAt(i).getTag())) {
+                index = i;
+                content.removeViewAt(i);
+                break;
+            }
+        }
+        final int insertAt = index >= 0 ? index : content.getChildCount();
+        final String target = detail.game.pkg;
+        if (!Screenshots.hasPermission(this)) {
+            buildScreenshotPermissionCard(content);
+            return;
+        }
+        io.execute(() -> {
+            Screenshots.Group found = null;
+            for (Screenshots.Group group : Screenshots.load(this, true)) {
+                if (target.equals(group.pkg)) {
+                    found = group;
+                    break;
+                }
+            }
+            if (found == null || found.shots.isEmpty()) return;
+            final Screenshots.Group group = found;
+            runOnUiThread(() -> {
+                if (detail == null || detail.game == null
+                        || !target.equals(detail.game.pkg)) return;
+                buildScreenshotCard(content, group, insertAt);
+            });
+        });
+    }
+
     private void openScreenshotList(String pkg) {
         Intent intent = new Intent(this, GameScreenshotsActivity.class)
                 .putExtra(GameScreenshotsActivity.EXTRA_PKG, pkg);
@@ -445,6 +486,7 @@ public final class DetailActivity extends Activity {
     /** 没有相册权限时给一个授权入口（独立截图页已移除，这里是唯一入口）。 */
     private void buildScreenshotPermissionCard(LinearLayout parent) {
         LinearLayout card = Ui.column(this);
+        card.setTag("screenshot-card");
         card.setBackground(Ui.card(this, theme));
         card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 12));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -467,13 +509,22 @@ public final class DetailActivity extends Activity {
     }
 
     private void buildScreenshotCard(LinearLayout parent, Screenshots.Group group) {
+        buildScreenshotCard(parent, group, -1);
+    }
+
+    private void buildScreenshotCard(LinearLayout parent, Screenshots.Group group, int insertIndex) {
         LinearLayout card = Ui.column(this);
+        card.setTag("screenshot-card");
         card.setBackground(Ui.card(this, theme));
         card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 4));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(this, 12);
-        parent.addView(card, lp);
+        if (insertIndex >= 0 && insertIndex <= parent.getChildCount()) {
+            parent.addView(card, insertIndex, lp);
+        } else {
+            parent.addView(card, lp);
+        }
 
         LinearLayout head = Ui.row(this);
         head.setGravity(android.view.Gravity.CENTER_VERTICAL);
