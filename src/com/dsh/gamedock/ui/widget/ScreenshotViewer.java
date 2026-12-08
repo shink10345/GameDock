@@ -305,29 +305,32 @@ public final class ScreenshotViewer extends FrameLayout {
         if (shot == null) return;
         final android.app.Dialog dialog = new android.app.Dialog(getContext(),
                 com.dsh.gamedock.R.style.Theme_GameDock_Dialog);
+        // 紧凑的双按钮卡片：固定 260dp 宽、居中，两个按钮各占一半。
         LinearLayout card = new LinearLayout(getContext());
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.rounded(getContext(), theme.surfaceContainerHigh, 28));
-        card.setPadding(Ui.dp(getContext(), 8), Ui.dp(getContext(), 8),
-                Ui.dp(getContext(), 8), Ui.dp(getContext(), 8));
+        card.setBackground(Ui.rounded(getContext(), theme.surfaceContainerHigh,
+                com.dsh.gamedock.ui.M3E.SHAPE_XL));
+        card.setPadding(Ui.dp(getContext(), 6), Ui.dp(getContext(), 6),
+                Ui.dp(getContext(), 6), Ui.dp(getContext(), 6));
 
         LinearLayout actions = new LinearLayout(getContext());
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER);
-        card.addView(actions);
+        card.addView(actions, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView share = dialogButton("分享", theme.primary, () -> {
             dialog.dismiss();
             if (shareAction != null) shareAction.run();
         });
         actions.addView(share, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(getContext(), 44)));
+                0, Ui.dp(getContext(), 52), 1f));
         TextView delete = dialogButton("删除", theme.error, () -> {
             dialog.dismiss();
             if (deleteAction != null) deleteAction.run();
         });
         actions.addView(delete, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(getContext(), 44)));
+                0, Ui.dp(getContext(), 52), 1f));
 
         dialog.setContentView(card);
         android.view.Window window = dialog.getWindow();
@@ -337,6 +340,8 @@ public final class ScreenshotViewer extends FrameLayout {
             window.setDimAmount(0.34f);
             window.setGravity(Gravity.CENTER);
             window.setWindowAnimations(0);
+            window.setLayout(Ui.dp(getContext(), 260),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         dialog.setCanceledOnTouchOutside(true);
         dialog.show();

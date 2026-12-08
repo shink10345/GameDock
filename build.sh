@@ -22,7 +22,7 @@ BUILD="$ROOT/build"
 DIST="$ROOT/dist"
 KS="$ROOT/gamedock.keystore"
 KS_PASS=gamedock-local
-VERSION_CODE=397
+VERSION_CODE=398
 VERSION_NAME=0.47.6
 
 CLEAN=0
