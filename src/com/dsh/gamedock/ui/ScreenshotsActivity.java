@@ -50,7 +50,7 @@ public final class ScreenshotsActivity extends Activity {
     public static final String EXTRA_BOUNDS = "bounds";
     /** 进入/退出动画基准时长：所有阶段都从它派生，并跟随全局动画速率（Motion.duration）。 */
     private static final long ENTER_BASE_MS = 260;
-    private static final long EXIT_BASE_MS = 240;
+    private static final long EXIT_BASE_MS = 180;
 
     private final ExecutorService io = Executors.newFixedThreadPool(2);
     private final ArrayList<Screenshots.Shot> shots = new ArrayList<>();
@@ -572,17 +572,17 @@ public final class ScreenshotsActivity extends Activity {
         float scale = to != null ? to[0] : 0.86f;
         float targetX = to != null ? to[1] : 0f;
         float targetY = to != null ? to[2] : 0f;
-        float alpha = to != null ? 0.5f : 0f;
+        float alpha = to != null ? 0.35f : 0f;
         long dur = Motion.duration(EXIT_BASE_MS);
         image.animate().scaleX(scale).scaleY(scale)
                 .translationX(targetX).translationY(targetY).alpha(alpha)
-                .setDuration(dur * 7 / 10).setInterpolator(Motion.ACCELERATE)
+                .setDuration(dur).setInterpolator(Motion.ACCELERATE)
                 .withEndAction(() -> {
                     finish();
                     overridePendingTransition(0, 0);
                 }).start();
-        // 黑遮罩在图片收尾的同一段里淡出，露出下面的缩略图页。
-        maskView.animate().alpha(0f).setDuration(dur * 3 / 10)
-                .setStartDelay(dur * 7 / 10).start();
+        // 图片先缩回（整段可见），黑遮罩只在后半段淡出，背景最后消失。
+        maskView.animate().alpha(0f).setDuration(dur / 2)
+                .setStartDelay(dur / 2).start();
     }
 }

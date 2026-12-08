@@ -200,7 +200,7 @@ public final class GameScreenshotsActivity extends Activity {
 
     /** 进入/退出基准时长：所有阶段从同一基准派生，跟随全局动画速率。 */
     private static final long ENTER_BASE_MS = 260;
-    private static final long EXIT_BASE_MS = 240;
+    private static final long EXIT_BASE_MS = 180;
 
     /** 入场：遮罩先渐显（基准的 1/3），内容随后展开（剩余 2/3），不用系统转场。 */
     private void playEnter() {
@@ -227,13 +227,14 @@ public final class GameScreenshotsActivity extends Activity {
         long dur = Motion.duration(EXIT_BASE_MS);
         columnView.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f)
                 .translationY(Ui.dp(this, 16))
-                .setDuration(dur * 7 / 10).setInterpolator(Motion.ACCELERATE)
+                .setDuration(dur).setInterpolator(Motion.ACCELERATE)
                 .withEndAction(() -> {
                     finish();
                     overridePendingTransition(0, 0);
                 }).start();
-        maskView.animate().alpha(0f).setDuration(dur * 3 / 10)
-                .setStartDelay(dur * 7 / 10).start();
+        // 内容先缩回，遮罩只在后半段淡出，背景最后消失。
+        maskView.animate().alpha(0f).setDuration(dur / 2)
+                .setStartDelay(dur / 2).start();
     }
 
     private LinearLayout buildSelectionBar() {
