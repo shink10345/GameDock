@@ -65,6 +65,8 @@ public final class ScreenshotsActivity extends Activity {
     /** 拖动起点：上一次翻页动画被打断时保留当前平移，避免拖回 0 跳动。 */
     private float dragBaseX;
     private boolean draggingLayer;
+    /** 拖动期间用的低清采样宽度，松手后换回高清。 */
+    private int lowPx;
     private LinearLayout topBar;
     private LinearLayout bottomBar;
     private TextView counter;
@@ -137,6 +139,11 @@ public final class ScreenshotsActivity extends Activity {
                 neighbor.setVisibility(View.GONE);
                 neighbor.setTranslationX(0);
                 dropDragLayers();
+                // 拖动期间改用低清图，减小每帧绘制量。
+                if (lowPx > 0 && index >= 0 && index < shots.size()) {
+                    Bitmap low = ShotThumbs.peek(shots.get(index).id, lowPx);
+                    if (low != null) image.setImageBitmap(low);
+                }
             }
 
             @Override
@@ -424,8 +431,24 @@ public final class ScreenshotsActivity extends Activity {
                         neighborIndex = -1;
                         neighbor.setVisibility(View.GONE);
                         neighbor.setTranslationX(0);
+                        restoreHighRes(index);
                     }).start();
         }
+    }
+
+    /** 把主图换回高清（同一张图，位置不变，不会闪现）。 */
+    private void restoreHighRes(final int position) {
+        if (position < 0 || position >= shots.size()) return;
+        final Screenshots.Shot shot = shots.get(position);
+        final int maxPx = Math.max(getResources().getDisplayMetrics().widthPixels,
+                getResources().getDisplayMetrics().heightPixels);
+        io.execute(() -> {
+            final Bitmap hd = ShotThumbs.getFull(this, shot, maxPx);
+            runOnUiThread(() -> {
+                if (closing || index != position || hd == null) return;
+                image.setImageBitmap(hd);
+            });
+        });
     }
 
     private void dropDragLayers() {
@@ -457,6 +480,8 @@ public final class ScreenshotsActivity extends Activity {
         updateLabels(target);
         final int maxPx = Math.max(getResources().getDisplayMetrics().widthPixels,
                 getResources().getDisplayMetrics().heightPixels);
+        lowPx = Math.max(480, maxPx / 3);
+        restoreHighRes(target);
         io.execute(() -> preloadNeighbors(target, maxPx));
     }
 
@@ -464,14 +489,15 @@ public final class ScreenshotsActivity extends Activity {
         final Screenshots.Shot shot = shots.get(target);
         final int maxPx = Math.max(getResources().getDisplayMetrics().widthPixels,
                 getResources().getDisplayMetrics().heightPixels);
-        // 预加载通常已命中缓存，直接贴上去，拖动时不闪。
-        Bitmap cached = ShotThumbs.peek(shot.id, maxPx);
+        // 拖动期间用低清图，先看缓存，没有再后台解。
+        final int px = lowPx > 0 ? lowPx : maxPx;
+        Bitmap cached = ShotThumbs.peek(shot.id, px);
         if (cached != null) {
             neighbor.setImageBitmap(cached);
             return;
         }
         io.execute(() -> {
-            final Bitmap bitmap = ShotThumbs.getFull(this, shot, maxPx);
+            final Bitmap bitmap = ShotThumbs.getFull(this, shot, px);
             runOnUiThread(() -> {
                 if (neighborIndex == target && bitmap != null) {
                     neighbor.setImageBitmap(bitmap);
@@ -507,6 +533,9 @@ public final class ScreenshotsActivity extends Activity {
         final int token = ++loadToken;
         final int maxPx = Math.max(getResources().getDisplayMetrics().widthPixels,
                 getResources().getDisplayMetrics().heightPixels);
+        lowPx = Math.max(480, maxPx / 3);
+        // 预先准备拖动用的低清图，拖动时直接换、不用等解码。
+        io.execute(() -> ShotThumbs.getFull(this, shot, lowPx));
         // 翻页交接时缓存通常已就绪：直接显示，免得等异步加载闪一帧。
         Bitmap cached = ShotThumbs.peek(shot.id, maxPx);
         if (cached != null) {
