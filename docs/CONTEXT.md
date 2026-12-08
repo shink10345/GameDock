@@ -8,11 +8,11 @@
 
 - 应用名：GameDock / 游戏坞
 - 包名：`com.dsh.gamedock`
-- 版本：`0.47.6 (352)`
+- 版本：`0.47.7 (417)`
 - APK：`/sdcard/Download/DSH/gamedock/dist/GameDock.apk`
-- 副本：`/sdcard/Download/DSH/游迹-GameTrace-0.47.6.apk`
+- 副本：`/sdcard/Download/DSH/游迹-GameTrace-0.47.7.apk`
 - 大小：约 268 KB
-- SHA-256：`de8ba25097c4bb06d46606c467a34ae69c51ca4813e5f7c3749868bdde04c154`
+- SHA-256：`f7218ac162a21d909f401e3ffa60899a5aace7c732bd8757fcb2040eeb672775`
 - 最近安装：2026-12-01 18:00 左右（0.19.2 覆盖安装，versionCode 61）
 - 已安装并验证可启动。
 
