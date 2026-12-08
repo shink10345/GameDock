@@ -43,6 +43,9 @@ public final class ScreenshotViewer extends FrameLayout {
     private final int maxPx;
     private final int lowPx;
     private Listener listener;
+    private Runnable shareAction;
+    private Runnable deleteAction;
+    private List<Screenshots.Shot> items;
     private int index;
     private int total;
     private boolean closing;
@@ -112,6 +115,23 @@ public final class ScreenshotViewer extends FrameLayout {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         clp.leftMargin = Ui.dp(activity, 12);
         topBar.addView(counter, clp);
+
+        View share = Ui.iconButton(activity, com.dsh.gamedock.ui.theme.Theme.get(activity),
+                com.dsh.gamedock.ui.Icons.of("share"), 20, Color.WHITE,
+                v -> {
+                    if (shareAction != null) shareAction.run();
+                });
+        topBar.addView(share, new LinearLayout.LayoutParams(
+                Ui.dp(activity, 42), Ui.dp(activity, 42)));
+        View delete = Ui.iconButton(activity, com.dsh.gamedock.ui.theme.Theme.get(activity),
+                com.dsh.gamedock.ui.Icons.of("delete"), 20, Color.WHITE,
+                v -> {
+                    if (deleteAction != null) deleteAction.run();
+                });
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                Ui.dp(activity, 42), Ui.dp(activity, 42));
+        dlp.leftMargin = Ui.dp(activity, 8);
+        topBar.addView(delete, dlp);
         addView(topBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP));
@@ -147,7 +167,18 @@ public final class ScreenshotViewer extends FrameLayout {
         this.listener = listener;
     }
 
+    public void setActions(Runnable share, Runnable delete) {
+        shareAction = share;
+        deleteAction = delete;
+    }
+
+    public Screenshots.Shot currentShot() {
+        if (items == null || index < 0 || index >= items.size()) return null;
+        return items.get(index);
+    }
+
     public void bind(List<Screenshots.Shot> shots, int start) {
+        items = shots;
         row.removeAllViews();
         if (shots.isEmpty()) return;
         total = shots.size();

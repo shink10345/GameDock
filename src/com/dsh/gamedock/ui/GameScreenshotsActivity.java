@@ -216,6 +216,7 @@ public final class GameScreenshotsActivity extends Activity {
         }
         viewer = new ScreenshotViewer(this,
                 getResources().getDisplayMetrics().widthPixels);
+        viewer.setActions(this::shareCurrentShot, this::deleteCurrentShot);
         root.addView(viewer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -328,6 +329,81 @@ public final class GameScreenshotsActivity extends Activity {
         }
         viewer.bind(shots, start);
         viewer.show();
+    }
+
+    /** 分享查看器里的当前图（缓存 JPEG + ShareProvider）。 */
+    private void shareCurrentShot() {
+        Screenshots.Shot shot = viewer.currentShot();
+        if (shot == null) return;
+        toast("正在准备图片…");
+        io.execute(() -> {
+            Bitmap bitmap = ShotThumbs.getFull(this, shot, 2000);
+            if (bitmap == null) {
+                runOnUiThread(() -> toast("读不到这张图片"));
+                return;
+            }
+            File file = new File(getCacheDir(), "screenshot-share.jpg");
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out);
+            } catch (Throwable t) {
+                runOnUiThread(() -> toast("准备图片失败"));
+                return;
+            }
+            runOnUiThread(() -> {
+                Intent send = new Intent(Intent.ACTION_SEND)
+                        .setType("image/jpeg")
+                        .putExtra(Intent.EXTRA_STREAM,
+                                Uri.parse("content://com.dsh.gamedock.share/screenshot-share.jpg"))
+                        .putExtra(Intent.EXTRA_TITLE, shot.name)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try {
+                    startActivity(Intent.createChooser(send, "分享截图"));
+                } catch (Throwable t) {
+                    toast("没有可以分享的应用");
+                }
+            });
+        });
+    }
+
+    /** 删除查看器里的当前图。 */
+    private void deleteCurrentShot() {
+        final Screenshots.Shot shot = viewer.currentShot();
+        if (shot == null) return;
+        if (!hasFileAccess()) {
+            new M3Dialog(this, theme, "需要文件访问权限",
+                    "允许游迹访问手机文件后，删除截图只需在这里确认一次，不会再弹出系统确认框。",
+                    "取消", "去开启", theme.primary, () -> {
+                        try {
+                            startActivity(new Intent(
+                                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                    Uri.parse("package:" + getPackageName())));
+                        } catch (Throwable t) {
+                            try {
+                                startActivity(new Intent(android.provider.Settings
+                                        .ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                            } catch (Throwable ignored) {
+                                toast("无法打开权限设置");
+                            }
+                        }
+                    }).show();
+            return;
+        }
+        new M3Dialog(this, theme, "删除这张截图？", "将从相册中永久删除，无法恢复。",
+                "取消", "删除", theme.error, () -> {
+            try {
+                if (getContentResolver().delete(shot.uri(), null, null) > 0) {
+                    Screenshots.invalidate();
+                    viewer.dismiss();
+                    lastSignature = "";
+                    load(false);
+                    toast("已删除");
+                } else {
+                    toast("删除失败");
+                }
+            } catch (Throwable t) {
+                toast("删除失败：没有文件访问权限");
+            }
+        }).show();
     }
 
     private void load(boolean refresh) {
