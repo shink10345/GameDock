@@ -21,19 +21,15 @@ public final class HeatmapChart extends View {
     private final Theme theme;
     private final Paint cellPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint legendPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private long[] values = new long[0];
     private LocalDate firstDay;
-    private int measuredHeight;
 
     public HeatmapChart(Context context, Theme theme) {
         super(context);
         this.theme = theme;
         textPaint.setColor(theme.onSurfaceVariant);
         textPaint.setTextSize(Ui.dp(context, 10));
-        legendPaint.setColor(theme.onSurfaceVariant);
-        legendPaint.setTextSize(Ui.dp(context, 10));
     }
 
     public void setData(long[] values, LocalDate firstDay) {
@@ -47,22 +43,19 @@ public final class HeatmapChart extends View {
         return WEEKS;
     }
 
-    private float cellSize(int width) {
-        float pad = Ui.dp(getContext(), 2);
-        float gap = Ui.dp(getContext(), 2);
-        int cols = columns();
-        return Math.max(Ui.dp(getContext(), 4),
-                (width - pad * 2 - gap * (cols - 1)) / cols);
+    /** 固定方块大小（12dp），整张图比卡片宽，交给外层 HorizontalScrollView 左右滑。 */
+    private float cellSize(int unusedWidth) {
+        return Ui.dp(getContext(), 12);
     }
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int width = MeasureSpec.getSize(widthMeasureSpec);
-        float cell = cellSize(width);
+        float cell = cellSize(0);
         float gap = Ui.dp(getContext(), 2);
-        int height = (int) (Ui.dp(getContext(), 22) + 7 * (cell + gap)
-                + Ui.dp(getContext(), 8) + Ui.dp(getContext(), 20));
-        measuredHeight = height;
+        int width = (int) (Ui.dp(getContext(), 2) * 2
+                + columns() * (cell + gap));
+        int height = (int) (Ui.dp(getContext(), 20) + 7 * (cell + gap)
+                + Ui.dp(getContext(), 4));
         setMeasuredDimension(width, height);
     }
 
@@ -74,7 +67,7 @@ public final class HeatmapChart extends View {
         float pad = Ui.dp(getContext(), 2);
         float gap = Ui.dp(getContext(), 2);
         float cell = cellSize(width);
-        float gridTop = Ui.dp(getContext(), 22);
+        float gridTop = Ui.dp(getContext(), 20);
         int cols = columns();
 
         // 月份标签：跨月的那一列上方标注一次。
@@ -104,25 +97,6 @@ public final class HeatmapChart extends View {
             }
         }
 
-        // 图例：更少 [][][][][] 更多。
-        float legendY = gridTop + 7 * (cell + gap) + Ui.dp(getContext(), 8);
-        String less = "更少";
-        String more = "更多";
-        float legendTextY = legendY + Ui.dp(getContext(), 12);
-        canvas.drawText(less, pad, legendTextY, legendPaint);
-        float lessWidth = legendPaint.measureText(less);
-        float box = Ui.dp(getContext(), 10);
-        float bx = pad + lessWidth + Ui.dp(getContext(), 8);
-        float by = legendY + Ui.dp(getContext(), 3);
-        for (int i = 0; i < ALPHAS.length; i++) {
-            rect.set(bx + i * (box + Ui.dp(getContext(), 3)), by,
-                    bx + i * (box + Ui.dp(getContext(), 3)) + box, by + box);
-            cellPaint.setColor(Theme.alpha(theme.primary, ALPHAS[i]));
-            float radius = Ui.dp(getContext(), 2);
-            canvas.drawRoundRect(rect, radius, radius, cellPaint);
-        }
-        float boxesEnd = bx + ALPHAS.length * (box + Ui.dp(getContext(), 3));
-        canvas.drawText(more, boxesEnd + Ui.dp(getContext(), 4), legendTextY, legendPaint);
     }
 
     private float levelAlpha(long value, long max) {

@@ -47,6 +47,8 @@ public final class StatsPage extends FrameLayout {
     private final TextView footer;
     private final BarChart chart;
     private final HeatmapChart heatmapChart;
+    private final android.widget.HorizontalScrollView heatmapScroll;
+    private final LinearLayout heatLegend;
     private final TextView monthToggle;
     private boolean monthlyMode;
     private boolean monthlyLoaded;
@@ -380,11 +382,43 @@ public final class StatsPage extends FrameLayout {
         chartCard.addView(chart, chartLp);
 
         heatmapChart = new HeatmapChart(context, theme);
-        heatmapChart.setVisibility(View.GONE);
+        heatmapScroll = new android.widget.HorizontalScrollView(context);
+        heatmapScroll.setHorizontalScrollBarEnabled(false);
+        heatmapScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        heatmapScroll.addView(heatmapChart, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        heatmapScroll.setVisibility(View.GONE);
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dotLp.topMargin = Ui.dp(context, 8);
-        chartCard.addView(heatmapChart, dotLp);
+        chartCard.addView(heatmapScroll, dotLp);
+
+        // 图例固定在卡片里，不随热力图横向滚动，右侧文字不会被裁掉。
+        heatLegend = Ui.row(context);
+        heatLegend.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        heatLegend.setPadding(0, Ui.dp(context, 6), 0, 0);
+        heatLegend.setVisibility(View.GONE);
+        heatLegend.addView(Ui.text(context, "更少", 10f, theme.onSurfaceVariant, Typeface.NORMAL));
+        float[] legendAlphas = {0.10f, 0.24f, 0.40f, 0.60f, 0.82f};
+        for (float alpha : legendAlphas) {
+            View box = new View(context);
+            android.graphics.drawable.GradientDrawable shape =
+                    new android.graphics.drawable.GradientDrawable();
+            shape.setColor(com.dsh.gamedock.ui.theme.Theme.alpha(theme.primary, alpha));
+            shape.setCornerRadius(Ui.dp(context, 2));
+            box.setBackground(shape);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    Ui.dp(context, 10), Ui.dp(context, 10));
+            blp.leftMargin = Ui.dp(context, 4);
+            heatLegend.addView(box, blp);
+        }
+        TextView more = Ui.text(context, "更多", 10f, theme.onSurfaceVariant, Typeface.NORMAL);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.leftMargin = Ui.dp(context, 6);
+        heatLegend.addView(more, mlp);
+        chartCard.addView(heatLegend, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         bucketText = Ui.text(context, "点按柱形查看该时段时长", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
@@ -683,7 +717,8 @@ public final class StatsPage extends FrameLayout {
         monthToggle.setText(monthlyMode ? "按范围" : "按月");
         chart.setVisibility(monthlyMode ? View.GONE : View.VISIBLE);
         bucketText.setVisibility(monthlyMode ? View.GONE : View.VISIBLE);
-        heatmapChart.setVisibility(monthlyMode ? View.VISIBLE : View.GONE);
+        heatmapScroll.setVisibility(monthlyMode ? View.VISIBLE : View.GONE);
+        heatLegend.setVisibility(monthlyMode ? View.VISIBLE : View.GONE);
         chartCaption.setText(monthlyMode ? "最近一年 · 每日时长" : lastCaption);
         if (monthlyMode) ensureMonthly();
     }
