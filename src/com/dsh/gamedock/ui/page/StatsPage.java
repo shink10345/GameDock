@@ -377,11 +377,6 @@ public final class StatsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         chart = new BarChart(context, theme);
-        LinearLayout.LayoutParams chartLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 176));
-        chartLp.topMargin = Ui.dp(context, 6);
-        chartCard.addView(chart, chartLp);
-
         heatmapChart = new HeatmapChart(context, theme);
         heatmapScroll = new android.widget.HorizontalScrollView(context);
         heatmapScroll.setHorizontalScrollBarEnabled(false);
@@ -389,10 +384,18 @@ public final class StatsPage extends FrameLayout {
         heatmapScroll.addView(heatmapChart, new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         heatmapScroll.setVisibility(View.GONE);
-        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dotLp.topMargin = Ui.dp(context, 8);
-        chartCard.addView(heatmapScroll, dotLp);
+
+        // 固定高度容器：柱状图与热力图高度不同，切换时容器高度不变，下方列表不会上下来回跳。
+        android.widget.FrameLayout chartHolder = new android.widget.FrameLayout(context);
+        LinearLayout.LayoutParams holderLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 176));
+        holderLp.topMargin = Ui.dp(context, 6);
+        chartCard.addView(chartHolder, holderLp);
+        chartHolder.addView(chart, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        chartHolder.addView(heatmapScroll, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP));
         // 热力图区域单独判定方向：水平滑动只滚热力图（不切页），纵向仍交给页面滚动。
         final float[] down = new float[4];
         heatmapScroll.setOnTouchListener((v, event) -> {
@@ -445,8 +448,13 @@ public final class StatsPage extends FrameLayout {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mlp.leftMargin = Ui.dp(context, 6);
         heatLegend.addView(more, mlp);
-        chartCard.addView(heatLegend, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        android.widget.FrameLayout.LayoutParams legendLp =
+                new android.widget.FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        legendLp.bottomMargin = Ui.dp(context, 4);
+        chartHolder.addView(heatLegend, legendLp);
 
         bucketText = Ui.text(context, "点按柱形查看该时段时长", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
@@ -759,6 +767,11 @@ public final class StatsPage extends FrameLayout {
             fadeIn(chart);
             fadeIn(bucketText);
         }
+    }
+
+    private void fadeBucket(float alpha) {
+        bucketText.animate().cancel();
+        bucketText.animate().alpha(alpha).setDuration(Motion.duration(180)).start();
     }
 
     private void fadeOut(View view) {
