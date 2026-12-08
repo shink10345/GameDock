@@ -37,6 +37,7 @@ public final class ScreenshotViewer extends FrameLayout {
     private final ExecutorService io = Executors.newFixedThreadPool(2);
     private final LinearLayout row;
     private final HorizontalScrollView pager;
+    private final Runnable snapRunnable;
     private final TextView counter;
     private final LinearLayout topBar;
     private final int pageWidth;
@@ -56,10 +57,14 @@ public final class ScreenshotViewer extends FrameLayout {
         setBackgroundColor(Color.BLACK);
         setVisibility(View.GONE);
 
+        // 分页吸附：滚动停止后自动对齐到最近一页，避免停在两张图中间像一张长图。
+        snapRunnable = this::snapToNearest;
         pager = new HorizontalScrollView(activity) {
             @Override
-            public boolean onInterceptTouchEvent(android.view.MotionEvent ev) {
-                return super.onInterceptTouchEvent(ev);
+            protected void onScrollChanged(int l, int t, int oldl, int oldt) {
+                super.onScrollChanged(l, t, oldl, oldt);
+                removeCallbacks(snapRunnable);
+                postDelayed(snapRunnable, 120);
             }
         };
         pager.setHorizontalScrollBarEnabled(false);
@@ -105,6 +110,15 @@ public final class ScreenshotViewer extends FrameLayout {
                 updateCounter(page, total);
             }
         });
+    }
+
+    /** 滚动停下后吸附到最近整页。 */
+    private void snapToNearest() {
+        if (pageWidth <= 0 || total <= 0 || closing) return;
+        int page = Math.round((float) pager.getScrollX() / pageWidth);
+        page = Math.max(0, Math.min(total - 1, page));
+        int target = page * pageWidth;
+        if (pager.getScrollX() != target) pager.smoothScrollTo(target, 0);
     }
 
     public void setListener(Listener listener) {
