@@ -48,11 +48,12 @@
             android:enableOnBackInvokedCallback="false"
             android:theme="@style/Theme.GameDock.Detail" />
 
+        <!-- 共享元素转场：缩略图 ↔ 全屏图；关闭预测性返回避免双重动画。 -->
         <activity
             android:name=".ui.ScreenshotsActivity"
             android:exported="false"
             android:enableOnBackInvokedCallback="false"
-            android:theme="@style/Theme.GameDock.Detail" />
+            android:theme="@style/Theme.GameDock" />
 
         <activity
             android:name=".ui.SysProcActivity"

@@ -1,6 +1,7 @@
 package com.dsh.gamedock.ui;
 
 import android.app.Activity;
+import android.app.ActivityOptions;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
@@ -48,9 +49,8 @@ public final class ScreenshotsActivity extends Activity {
     public static final String EXTRA_SHOT = "shot";
     /** 缩略图在屏幕上的矩形（left, top, width, height），退出时缩回这里。 */
     public static final String EXTRA_BOUNDS = "bounds";
-    /** 进入/退出动画基准时长：所有阶段都从它派生，并跟随全局动画速率（Motion.duration）。 */
-    private static final long ENTER_BASE_MS = 260;
-    private static final long EXIT_BASE_MS = 180;
+    /** 共享元素名：列表/详情的缩略图与全屏图片同名，由系统做放大/缩回转场。 */
+    public static final String SHARED_NAME = "shot";
 
     private final ExecutorService io = Executors.newFixedThreadPool(2);
     private final ArrayList<Screenshots.Shot> shots = new ArrayList<>();
@@ -63,8 +63,6 @@ public final class ScreenshotsActivity extends Activity {
     private TextView metaText;
     private TextView nameText;
     private View rootView;
-    private View maskView;
-    private int[] originBounds;
     private boolean entered;
     private boolean awaitingAccess;
     private int index;
@@ -72,48 +70,44 @@ public final class ScreenshotsActivity extends Activity {
     private boolean barsVisible = true;
     private boolean closing;
 
-    /** 从缩略图处放大进入；origin 为空时直接切换。 */
+    /** 从缩略图处打开：缩略图作为共享元素放大到全屏（系统相册式），返回时缩回。 */
     public static void open(Context context, String pkg, long shotId, View origin) {
         Intent intent = new Intent(context, ScreenshotsActivity.class)
                 .putExtra(EXTRA_PKG, pkg)
                 .putExtra(EXTRA_SHOT, shotId);
-        if (origin != null && origin.getWidth() > 0 && origin.getHeight() > 0) {
-            int[] location = new int[2];
-            origin.getLocationOnScreen(location);
-            intent.putExtra(EXTRA_BOUNDS, new int[]{location[0], location[1],
-                    origin.getWidth(), origin.getHeight()});
-        }
         if (!(context instanceof Activity)) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(intent);
             return;
         }
         Activity activity = (Activity) context;
-        // 进入/退出都用同一套手动缩放动画；窗口转场固定 0,0，避免系统默认退出滑动叠在后面。
-        activity.startActivity(intent);
-        activity.overridePendingTransition(0, 0);
+        Bundle options = null;
+        if (origin != null && origin.getWidth() > 0 && origin.getHeight() > 0) {
+            try {
+                origin.setTransitionName(SHARED_NAME);
+                options = ActivityOptions.makeSceneTransitionAnimation(
+                        activity, origin, SHARED_NAME).toBundle();
+            } catch (Throwable ignored) {
+                options = null;
+            }
+        }
+        activity.startActivity(intent, options);
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().requestFeature(Window.FEATURE_ACTIVITY_TRANSITIONS);
         theme = Theme.get(this);
         setupWindow();
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0);
-        originBounds = getIntent().getIntArrayExtra(EXTRA_BOUNDS);
+        root.setBackgroundColor(Color.BLACK);
         setContentView(root);
         rootView = root;
 
-        // 黑色遮罩单独一层：进入/退出淡入淡出，只影响背景，不带着图片一起变透明。
-        maskView = new View(this);
-        maskView.setBackgroundColor(Color.BLACK);
-        if (originBounds == null) maskView.setAlpha(1f);
-        root.addView(maskView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
         image = new ZoomableImageView(this);
+        image.setTransitionName(SHARED_NAME);
         image.setListener(new ZoomableImageView.Listener() {
             @Override
             public void onSwipe(int direction) {
@@ -145,7 +139,8 @@ public final class ScreenshotsActivity extends Activity {
                     bottom + Ui.dp(this, 16));
         });
 
-        prepareEnter();
+        // 共享元素转场要等首帧图片就绪再开始，否则会先放大一块空白。
+        postponeEnterTransition();
         loadShots();
     }
 
@@ -300,16 +295,14 @@ public final class ScreenshotsActivity extends Activity {
             preloadNeighbors(position, maxPx);
             runOnUiThread(() -> {
                 if (token != loadToken || closing) return;
-                if (bitmap != null) {
-                    image.setImageBitmap(bitmap);
-                    if (!entered) {
-                        entered = true;
-                        animateEnter();
-                    } else {
-                        image.setAlpha(animate ? 0f : 1f);
-                        image.animate().alpha(1f)
-                                .setDuration(Motion.duration(animate ? 160 : 0)).start();
-                    }
+                if (bitmap != null) image.setImageBitmap(bitmap);
+                if (!entered) {
+                    entered = true;
+                    startPostponedEnterTransition();
+                } else if (bitmap != null) {
+                    image.setAlpha(animate ? 0f : 1f);
+                    image.animate().alpha(1f)
+                            .setDuration(Motion.duration(animate ? 160 : 0)).start();
                 }
             });
         });
@@ -509,79 +502,16 @@ public final class ScreenshotsActivity extends Activity {
         closeActivity();
     }
 
-    /** 进入前先把图片摆到缩略图位置并透明，遮罩先铺满；图片加载完再展开。 */
-    private void prepareEnter() {
-        float[] from = thumbnailTransform();
-        if (from == null) {
-            maskView.setAlpha(1f);
-            image.setAlpha(1f);
-            return;
-        }
-        image.setScaleX(from[0]);
-        image.setScaleY(from[0]);
-        image.setTranslationX(from[1]);
-        image.setTranslationY(from[2]);
-        image.setAlpha(0f);
-        maskView.setAlpha(0f);
-        long dur = Motion.duration(ENTER_BASE_MS);
-        maskView.animate().alpha(1f).setDuration(dur / 3).start();
-    }
-
-    /** 图片加载完后的展开：等待遮罩铺满（同一基准的 1/3），再用剩余的 2/3 展开。 */
-    private void animateEnter() {
-        if (originBounds == null) {
-            maskView.setAlpha(1f);
-            image.setAlpha(1f);
-            return;
-        }
-        long dur = Motion.duration(ENTER_BASE_MS);
-        image.animate().scaleX(1f).scaleY(1f)
-                .translationX(0f).translationY(0f).alpha(1f)
-                .setStartDelay(dur / 3)
-                .setDuration(dur - dur / 3)
-                .setInterpolator(Motion.EMPHASIZED).start();
-    }
-
-    /** 缩略图矩形的等比缩放与平移；没有原点时返回 null。 */
-    private float[] thumbnailTransform() {
-        int width = image.getWidth() > 0 ? image.getWidth()
-                : getResources().getDisplayMetrics().widthPixels;
-        int height = image.getHeight() > 0 ? image.getHeight()
-                : getResources().getDisplayMetrics().heightPixels;
-        if (originBounds == null || originBounds[2] <= 0 || originBounds[3] <= 0
-                || width <= 0 || height <= 0) {
-            return null;
-        }
-        float scale = Math.min((float) originBounds[2] / width,
-                (float) originBounds[3] / height);
-        scale = Math.max(0.15f, Math.min(1f, scale));
-        return new float[]{scale,
-                originBounds[0] + originBounds[2] / 2f - width / 2f,
-                originBounds[1] + originBounds[3] / 2f - height / 2f};
-    }
-
     private void closeActivity() {
         if (closing) return;
         closing = true;
-        image.animate().cancel();
         image.setTouchEnabled(false);
-        topBar.animate().alpha(0f).setDuration(Motion.duration(100)).start();
-        bottomBar.animate().alpha(0f).setDuration(Motion.duration(100)).start();
-
-        float[] to = thumbnailTransform();
-        float scale = to != null ? to[0] : 0.86f;
-        float targetX = to != null ? to[1] : 0f;
-        float targetY = to != null ? to[2] : 0f;
-        long dur = Motion.duration(EXIT_BASE_MS);
-        // 图片缩回缩略图原位（保持清晰），黑遮罩不做淡出、留到窗口关闭时一起消失，
-        // 避免「图还在、背景先没了」。图片到位那一刻窗口关闭，列表缩略图正好接上。
-        maskView.animate().cancel();
-        image.animate().scaleX(scale).scaleY(scale)
-                .translationX(targetX).translationY(targetY).alpha(1f)
-                .setDuration(dur).setInterpolator(Motion.ACCELERATE)
-                .withEndAction(() -> {
-                    finish();
-                    overridePendingTransition(0, 0);
-                }).start();
+        // 放大过就先回到 1 倍，再交给共享元素转场缩回缩略图。
+        if (image.isZoomed()) {
+            image.reset(false);
+            image.post(this::finishAfterTransition);
+        } else {
+            finishAfterTransition();
+        }
     }
 }
