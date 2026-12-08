@@ -26,7 +26,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.dsh.gamedock.R;
+import com.dsh.gamedock.core.Game;
 import com.dsh.gamedock.core.TimeText;
+import com.dsh.gamedock.data.Db;
 import com.dsh.gamedock.data.Screenshots;
 import com.dsh.gamedock.ui.theme.Theme;
 import com.dsh.gamedock.ui.widget.M3Dialog;
@@ -59,10 +61,13 @@ public final class ScreenshotsActivity extends Activity {
     private LinearLayout topBar;
     private LinearLayout bottomBar;
     private TextView counter;
+    private TextView titleText;
     private TextView timeText;
     private TextView metaText;
     private TextView nameText;
-    private View rootView;
+    private String pkg;
+    private String gameTitle = "截图";
+    private FrameLayout rootView;
     private boolean entered;
     private boolean awaitingAccess;
     private int index;
@@ -99,6 +104,11 @@ public final class ScreenshotsActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().requestFeature(Window.FEATURE_ACTIVITY_TRANSITIONS);
         theme = Theme.get(this);
+        pkg = getIntent().getStringExtra(EXTRA_PKG);
+        if (pkg != null) {
+            Game game = Db.get(this).gameMap().get(pkg);
+            if (game != null && !game.title.isEmpty()) gameTitle = game.title;
+        }
         setupWindow();
 
         FrameLayout root = new FrameLayout(this);
@@ -170,24 +180,33 @@ public final class ScreenshotsActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        bar.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 8));
         bar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0x99000000, 0x00000000}));
 
         View back = circleButton(R.drawable.ic_arrow_back, "返回", this::closeActivity);
-        bar.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        bar.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)));
+
+        // 计数做成居中的胶囊，比裸文字更清楚，也不跟按钮挤在一起。
+        LinearLayout center = Ui.row(this);
+        center.setGravity(Gravity.CENTER);
         counter = Ui.text(this, "", 13f, Color.WHITE, Typeface.BOLD);
         counter.setGravity(Gravity.CENTER);
-        bar.addView(counter, new LinearLayout.LayoutParams(
+        counter.setPadding(Ui.dp(this, 14), Ui.dp(this, 5),
+                Ui.dp(this, 14), Ui.dp(this, 5));
+        counter.setBackground(Ui.rounded(this, 0x59000000, M3E.SHAPE_FULL));
+        center.addView(counter);
+        bar.addView(center, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
         View share = circleButton(R.drawable.ic_share, "分享", this::share);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                Ui.dp(this, 44), Ui.dp(this, 44));
+                Ui.dp(this, 42), Ui.dp(this, 42));
         slp.leftMargin = Ui.dp(this, 8);
         bar.addView(share, slp);
         View delete = circleButton(R.drawable.ic_delete, "删除", this::confirmDelete);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                Ui.dp(this, 44), Ui.dp(this, 44));
+                Ui.dp(this, 42), Ui.dp(this, 42));
         dlp.leftMargin = Ui.dp(this, 8);
         bar.addView(delete, dlp);
         return bar;
@@ -196,18 +215,34 @@ public final class ScreenshotsActivity extends Activity {
     private LinearLayout buildBottomBar() {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setPadding(Ui.dp(this, 20), Ui.dp(this, 14), Ui.dp(this, 20), Ui.dp(this, 16));
+        bar.setPadding(Ui.dp(this, 20), Ui.dp(this, 12), Ui.dp(this, 20), Ui.dp(this, 16));
         bar.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{0x99000000, 0x00000000}));
 
-        timeText = Ui.text(this, "", 13f, Color.WHITE, Typeface.BOLD);
-        bar.addView(timeText);
-        metaText = Ui.text(this, "", 11f, 0xCCFFFFFF, Typeface.NORMAL);
+        // 主行：游戏名占满、时间靠右。
+        LinearLayout head = Ui.row(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        titleText = Ui.text(this, gameTitle, 15f, Color.WHITE, Typeface.BOLD);
+        titleText.setMaxLines(1);
+        titleText.setEllipsize(TextUtils.TruncateAt.END);
+        head.addView(titleText, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        timeText = Ui.text(this, "", 12f, 0xCCFFFFFF, Typeface.NORMAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.leftMargin = Ui.dp(this, 10);
+        head.addView(timeText, tlp);
+        bar.addView(head);
+
+        // 次行：尺寸与大小。
+        metaText = Ui.text(this, "", 11f, 0x99FFFFFF, Typeface.NORMAL);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mlp.topMargin = Ui.dp(this, 3);
+        mlp.topMargin = Ui.dp(this, 4);
         bar.addView(metaText, mlp);
-        nameText = Ui.text(this, "", 10.5f, 0x99FFFFFF, Typeface.NORMAL);
+
+        // 第三行：文件名（太长就中间省略）。
+        nameText = Ui.text(this, "", 10.5f, 0x66FFFFFF, Typeface.NORMAL);
         nameText.setSingleLine(true);
         nameText.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
@@ -217,9 +252,34 @@ public final class ScreenshotsActivity extends Activity {
         return bar;
     }
 
+    /** 首次进入的操作提示：左右滑动切换、双击缩放。 */
+    private void showGestureHint() {
+        final TextView hint = Ui.text(this, "左右滑动切换 · 双击缩放", 12f, 0xE6FFFFFF,
+                Typeface.NORMAL);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(Ui.dp(this, 16), Ui.dp(this, 7), Ui.dp(this, 16), Ui.dp(this, 7));
+        hint.setBackground(Ui.rounded(this, 0x59000000, M3E.SHAPE_FULL));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = Ui.dp(this, 116);
+        rootView.addView(hint, lp);
+        hint.setAlpha(0f);
+        hint.animate().alpha(1f).setDuration(Motion.duration(160)).start();
+        hint.postDelayed(() -> hint.animate().alpha(0f)
+                .setDuration(Motion.duration(220))
+                .withEndAction(() -> {
+                    try {
+                        rootView.removeView(hint);
+                    } catch (Throwable ignored) {
+                        // 已经移除。
+                    }
+                }).start(), 2800);
+    }
+
     private View circleButton(int iconRes, String description, Runnable action) {
         FrameLayout frame = new FrameLayout(this);
-        frame.setBackground(Ui.rounded(this, 0x33FFFFFF, M3E.SHAPE_FULL));
+        frame.setBackground(Ui.rounded(this, 0x59000000, M3E.SHAPE_FULL));
         frame.setClickable(true);
         frame.setFocusable(true);
         frame.setContentDescription(description);
@@ -234,13 +294,13 @@ public final class ScreenshotsActivity extends Activity {
     }
 
     private void loadShots() {
-        final String pkg = getIntent().getStringExtra(EXTRA_PKG);
+        final String targetPkg = pkg;
         final long shotId = getIntent().getLongExtra(EXTRA_SHOT, -1L);
         io.execute(() -> {
             List<Screenshots.Group> groups = Screenshots.load(this, false);
             ArrayList<Screenshots.Shot> all = new ArrayList<>();
             for (Screenshots.Group group : groups) {
-                if (pkg == null ? group.pkg == null : pkg.equals(group.pkg)) {
+                if (targetPkg == null ? group.pkg == null : targetPkg.equals(group.pkg)) {
                     all.addAll(group.shots);
                 }
             }
@@ -299,6 +359,8 @@ public final class ScreenshotsActivity extends Activity {
                 if (!entered) {
                     entered = true;
                     startPostponedEnterTransition();
+                    image.postDelayed(ScreenshotsActivity.this::showGestureHint,
+                            Motion.duration(600));
                 } else if (bitmap != null) {
                     image.setAlpha(animate ? 0f : 1f);
                     image.animate().alpha(1f)
