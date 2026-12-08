@@ -5,7 +5,7 @@ import android.app.job.JobScheduler;
 import android.content.ComponentName;
 import android.content.Context;
 
-/** 每 6 小时抓一次游戏资讯；失败由系统重试，不影响其它任务。 */
+/** 联网时每小时抓一次游戏资讯；失败由系统重试，不影响其它任务。 */
 public final class NewsScheduler {
 
     private static final int JOB_ID = 4301;
@@ -20,7 +20,7 @@ public final class NewsScheduler {
             JobInfo job = new JobInfo.Builder(JOB_ID,
                     new ComponentName(context, com.dsh.gamedock.track.NewsJobService.class))
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                    .setPeriodic(6L * 3600 * 1000)
+                    .setPeriodic(3600_000L)
                     .setPersisted(true)
                     .build();
             scheduler.schedule(job);

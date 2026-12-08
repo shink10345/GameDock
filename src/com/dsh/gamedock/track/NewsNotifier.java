@@ -19,6 +19,9 @@ import java.util.List;
 public final class NewsNotifier {
 
     public static final String CHANNEL = "game_news";
+    /** 只通知最近一天内发布的消息；超过一天的不再通知。 */
+    private static final long DAY_MS = 24L * 3600 * 1000;
+    private static final int NOTIFY_ID = 7200;
 
     private NewsNotifier() {
     }
@@ -35,14 +38,24 @@ public final class NewsNotifier {
     }
 
     public static void notifyNew(Context context, List<NewsItem> items, int added) {
-        if (!Prefs.get().newsNotify() || added <= 0 || items.isEmpty()) return;
+        if (!Prefs.get().newsNotify()) return;
+        long now = System.currentTimeMillis();
+        // 只保留一天内发布的；旧的即使没读过也不再通知。
+        List<NewsItem> recent = new java.util.ArrayList<>();
+        for (NewsItem item : items) {
+            if (item.publishedAt > 0 && now - item.publishedAt <= DAY_MS) recent.add(item);
+        }
+        if (recent.isEmpty() || added <= 0) {
+            clearStale(context);
+            return;
+        }
         try {
-            NewsItem latest = items.get(0);
-            for (NewsItem item : items) {
+            NewsItem latest = recent.get(0);
+            for (NewsItem item : recent) {
                 if (item.publishedAt > latest.publishedAt) latest = item;
             }
             String text = "《" + latest.game + "》" + latest.title;
-            if (added > 1) text += " 等 " + added + " 条";
+            if (recent.size() > 1) text += " 等 " + recent.size() + " 条";
             NotificationManager nm = context.getSystemService(NotificationManager.class);
             if (nm == null) return;
             Intent intent = new Intent(context, NewsActivity.class)
@@ -59,7 +72,21 @@ public final class NewsNotifier {
                     .setContentIntent(pending)
                     .setAutoCancel(true)
                     .setShowWhen(true);
-            nm.notify(7200, builder.build());
+            nm.notify(NOTIFY_ID, builder.build());
+            Prefs.get().setNewsNotifyAt(now);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 通知发出超过一天就撤掉，避免旧消息一直挂着。 */
+    public static void clearStale(Context context) {
+        try {
+            long at = Prefs.get().newsNotifyAt();
+            if (at > 0 && System.currentTimeMillis() - at > DAY_MS) {
+                NotificationManager nm = context.getSystemService(NotificationManager.class);
+                if (nm != null) nm.cancel(NOTIFY_ID);
+                Prefs.get().setNewsNotifyAt(0L);
+            }
         } catch (Throwable ignored) {
         }
     }

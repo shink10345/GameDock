@@ -198,6 +198,14 @@ public final class Prefs {
         sp.edit().putBoolean("detail_news", value).apply();
     }
 
+    public long newsNotifyAt() {
+        return sp.getLong("news_notify_at", 0L);
+    }
+
+    public void setNewsNotifyAt(long at) {
+        sp.edit().putLong("news_notify_at", at).apply();
+    }
+
     public long newsLastCheck() {
         return sp.getLong("news_last_check", 0L);
     }

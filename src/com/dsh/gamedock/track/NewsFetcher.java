@@ -28,7 +28,8 @@ import java.util.regex.Pattern;
  */
 public final class NewsFetcher {
 
-    private static final long THROTTLE = 6L * 3600 * 1000;
+    /** 联网后最多每小时刷新一次。 */
+    private static final long THROTTLE = 3600_000L;
 
     private static final class Source {
         final String game;
@@ -140,7 +141,7 @@ public final class NewsFetcher {
         new Thread(() -> fetchAll(context.getApplicationContext(), false), "news-fetch").start();
     }
 
-    /** 打开软件时用：距上次检查超过 6 小时才联网；用户已经在看资讯，不推通知。 */
+    /** 打开软件时用：距上次检查超过 1 小时才联网；用户已经在看资讯，不推通知。 */
     public static void maybeRefresh(Context context) {
         if (!Prefs.get().newsEnabled()) return;
         long now = System.currentTimeMillis();
@@ -209,13 +210,14 @@ public final class NewsFetcher {
             } catch (Throwable ignored) {
             }
         }
-        if (added > 0 && notify) {
-            // 只把「真正新增」的条目交给通知，避免用最新一次抓取里的旧公告当通知内容。
+        if (notify) {
+            // 只把「真正新增」的条目交给通知；不再用整批抓取结果兜底，
+            // 否则旧公告会被当成新消息推出去。notifyNew 里还会再过滤成一天内的。
             ArrayList<NewsItem> fresh = new ArrayList<>();
             for (NewsItem item : items) {
                 if (!existing.contains(item.id)) fresh.add(item);
             }
-            NewsNotifier.notifyNew(context, fresh.isEmpty() ? items : fresh, added);
+            NewsNotifier.notifyNew(context, fresh, added);
         }
         return added;
     }
