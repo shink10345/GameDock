@@ -60,10 +60,9 @@ public final class GameScreenshotsActivity extends Activity {
     private TextView cancelButton;
     private ScrollView scroll;
     private LinearLayout content;
-    private LinearLayout selectionBar;
     private TextView selectAllButton;
-    private TextView shareButton;
-    private TextView deleteButton;
+    private View shareButton;
+    private View deleteButton;
     private boolean selecting;
     private boolean requesting;
     private boolean closing;
@@ -162,6 +161,31 @@ public final class GameScreenshotsActivity extends Activity {
         cancelButton.setOnClickListener(v -> setSelecting(false));
         cancelButton.setVisibility(View.GONE);
         titleRow.addView(cancelButton);
+
+        // 批量操作放在顶栏右侧，比底部操作栏更顺手。
+        selectAllButton = Ui.text(this, "全选", 12f, theme.primary, Typeface.BOLD);
+        selectAllButton.setPadding(Ui.dp(this, 8), Ui.dp(this, 6),
+                Ui.dp(this, 8), Ui.dp(this, 6));
+        selectAllButton.setClickable(true);
+        selectAllButton.setFocusable(true);
+        selectAllButton.setBackground(Ui.circleRipple(theme, theme.primary));
+        selectAllButton.setOnClickListener(v -> toggleSelectAll());
+        selectAllButton.setVisibility(View.GONE);
+        titleRow.addView(selectAllButton);
+
+        shareButton = Ui.iconButton(this, theme, Icons.of("share"), 20,
+                theme.onSurfaceVariant, v -> shareSelected());
+        shareButton.setContentDescription("分享选中的截图");
+        shareButton.setVisibility(View.GONE);
+        titleRow.addView(shareButton, new LinearLayout.LayoutParams(
+                Ui.dp(this, 40), Ui.dp(this, 40)));
+
+        deleteButton = Ui.iconButton(this, theme, Icons.of("delete"), 20,
+                theme.error, v -> confirmDeleteSelected());
+        deleteButton.setContentDescription("删除选中的截图");
+        deleteButton.setVisibility(View.GONE);
+        titleRow.addView(deleteButton, new LinearLayout.LayoutParams(
+                Ui.dp(this, 40), Ui.dp(this, 40)));
         header.addView(titleRow);
 
         subtitle = Ui.text(this, "截图", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
@@ -184,11 +208,6 @@ public final class GameScreenshotsActivity extends Activity {
         column.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        selectionBar = buildSelectionBar();
-        selectionBar.setVisibility(View.GONE);
-        column.addView(selectionBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
         Ui.listenInsets(root, (top, bottom) -> {
             insetsTop = top;
             insetsBottom = bottom;
@@ -196,8 +215,6 @@ public final class GameScreenshotsActivity extends Activity {
                     Ui.dp(this, 16), Ui.dp(this, 8));
             content.setPadding(Ui.dp(this, 16), Ui.dp(this, 4),
                     Ui.dp(this, 16), bottom + Ui.dp(this, 24));
-            selectionBar.setPadding(Ui.dp(this, 16), Ui.dp(this, 8),
-                    Ui.dp(this, 16), bottom + Ui.dp(this, 8));
         });
 
         observer = new android.database.ContentObserver(mainHandler) {
@@ -260,61 +277,6 @@ public final class GameScreenshotsActivity extends Activity {
                     finish();
                     overridePendingTransition(0, 0);
                 }).start();
-    }
-
-    private LinearLayout buildSelectionBar() {
-        LinearLayout bar = Ui.row(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(theme.surfaceContainer);
-
-        selectAllButton = Ui.text(this, "全选", 13f, theme.primary, Typeface.BOLD);
-        selectAllButton.setPadding(Ui.dp(this, 10), Ui.dp(this, 8),
-                Ui.dp(this, 10), Ui.dp(this, 8));
-        selectAllButton.setClickable(true);
-        selectAllButton.setFocusable(true);
-        selectAllButton.setBackground(Ui.circleRipple(theme, theme.primary));
-        selectAllButton.setOnClickListener(v -> toggleSelectAll());
-        bar.addView(selectAllButton);
-
-        View spacer = new View(this);
-        bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-
-        shareButton = pillButton(Icons.of("share"), "分享",
-                theme.primaryContainer, theme.onPrimaryContainer, this::shareSelected);
-        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40));
-        shLp.leftMargin = Ui.dp(this, 6);
-        bar.addView(shareButton, shLp);
-
-        deleteButton = pillButton(Icons.of("delete"), "删除",
-                theme.errorContainer, theme.onErrorContainer, this::confirmDeleteSelected);
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40));
-        dlp.leftMargin = Ui.dp(this, 8);
-        bar.addView(deleteButton, dlp);
-
-        updateSelectionUi();
-        return bar;
-    }
-
-    private TextView pillButton(int iconRes, String text, int background,
-                                int foreground, Runnable action) {
-        TextView pill = Ui.text(this, text, 13f, foreground, Typeface.BOLD);
-        pill.setGravity(Gravity.CENTER);
-        pill.setCompoundDrawablePadding(Ui.dp(this, 6));
-        android.graphics.drawable.Drawable icon = getDrawable(iconRes);
-        if (icon != null) {
-            icon = icon.mutate();
-            icon.setTint(foreground);
-            icon.setBounds(0, 0, Ui.dp(this, 18), Ui.dp(this, 18));
-            pill.setCompoundDrawables(icon, null, null, null);
-        }
-        pill.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
-        pill.setBackground(Ui.rounded(this, background, M3E.SHAPE_FULL));
-        pill.setClickable(true);
-        pill.setFocusable(true);
-        pill.setOnClickListener(v -> action.run());
-        return pill;
     }
 
     /** 应用内查看：只包含当前游戏的截图，左右滑动用系统滚动。 */
@@ -537,6 +499,7 @@ public final class GameScreenshotsActivity extends Activity {
         mlp.topMargin = Ui.dp(this, 6);
         mlp.rightMargin = Ui.dp(this, 6);
         cell.addView(marker, mlp);
+        marker.setVisibility(selecting ? View.VISIBLE : View.GONE);
         markers.put(shot.id, marker);
         cells.put(shot.id, cell);
         applyMarker(shot.id, selected.contains(shot.id));
@@ -594,8 +557,10 @@ public final class GameScreenshotsActivity extends Activity {
     private void setSelecting(boolean on) {
         selecting = on;
         cancelButton.setVisibility(on ? View.VISIBLE : View.GONE);
+        selectAllButton.setVisibility(on ? View.VISIBLE : View.GONE);
+        shareButton.setVisibility(on ? View.VISIBLE : View.GONE);
+        deleteButton.setVisibility(on ? View.VISIBLE : View.GONE);
         if (!on) selected.clear();
-        selectionBar.setVisibility(on ? View.VISIBLE : View.GONE);
         rebuild();
         updateSelectionUi();
         updateSubtitle();
@@ -603,8 +568,6 @@ public final class GameScreenshotsActivity extends Activity {
 
     private void updateSelectionUi() {
         int count = selected.size();
-        shareButton.setText(count > 0 ? "分享 " + count : "分享");
-        deleteButton.setText(count > 0 ? "删除 " + count : "删除");
         boolean enabled = count > 0;
         shareButton.setAlpha(enabled ? 1f : 0.4f);
         deleteButton.setAlpha(enabled ? 1f : 0.4f);
