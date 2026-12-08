@@ -425,7 +425,7 @@ public final class DetailActivity extends Activity {
         final String target = detail.game.pkg;
         io.execute(() -> {
             Screenshots.Group found = null;
-            for (Screenshots.Group group : Screenshots.load(this, false)) {
+            for (Screenshots.Group group : Screenshots.load(this, true)) {
                 if (target.equals(group.pkg)) {
                     found = group;
                     break;
@@ -441,30 +441,10 @@ public final class DetailActivity extends Activity {
         });
     }
 
-    /** 从截图列表页删图返回时：只替换截图卡，不重建整页。 */
+    /** 从截图列表页删图返回时：只替换截图卡，不重建整页；删光时动画收起。 */
     private void refreshScreenshotCard() {
         if (detail == null || detail.game == null || content == null) return;
-        int index = -1;
-        for (int i = content.getChildCount() - 1; i >= 0; i--) {
-            if ("screenshot-card".equals(content.getChildAt(i).getTag())) {
-                index = i;
-                content.removeViewAt(i);
-                break;
-            }
-        }
-        int insertAt = content.getChildCount();
-        for (int i = 0; i < content.getChildCount(); i++) {
-            if ("news-card".equals(content.getChildAt(i).getTag())) {
-                insertAt = i + 1;
-                break;
-            }
-        }
-        final int finalInsertAt = insertAt;
         final String target = detail.game.pkg;
-        if (!Screenshots.hasPermission(this)) {
-            buildScreenshotPermissionCard(content);
-            return;
-        }
         io.execute(() -> {
             Screenshots.Group found = null;
             for (Screenshots.Group group : Screenshots.load(this, true)) {
@@ -473,14 +453,69 @@ public final class DetailActivity extends Activity {
                     break;
                 }
             }
-            if (found == null || found.shots.isEmpty()) return;
             final Screenshots.Group group = found;
             runOnUiThread(() -> {
                 if (detail == null || detail.game == null
                         || !target.equals(detail.game.pkg)) return;
-                buildScreenshotCard(content, group, finalInsertAt);
+                if (group == null || group.shots.isEmpty()) {
+                    removeScreenshotCardAnimated();
+                } else {
+                    replaceScreenshotCard(group);
+                }
             });
         });
+    }
+
+    private View findScreenshotCard() {
+        for (int i = 0; i < content.getChildCount(); i++) {
+            if ("screenshot-card".equals(content.getChildAt(i).getTag())) {
+                return content.getChildAt(i);
+            }
+        }
+        return null;
+    }
+
+    /** 删光：卡片淡出 + 高度收起，其他内容平滑上移，不闪。 */
+    private void removeScreenshotCardAnimated() {
+        final View card = findScreenshotCard();
+        if (card == null) return;
+        int height = card.getHeight();
+        if (height <= 0) {
+            content.removeView(card);
+            return;
+        }
+        final int h = height;
+        android.animation.ValueAnimator animator =
+                android.animation.ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(Motion.duration(180));
+        animator.addUpdateListener(a -> {
+            float f = (float) a.getAnimatedValue();
+            ViewGroup.LayoutParams lp = card.getLayoutParams();
+            lp.height = Math.max(0, (int) (h * (1f - f)));
+            card.setLayoutParams(lp);
+            card.setAlpha(1f - f);
+        });
+        animator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                try {
+                    content.removeView(card);
+                } catch (Throwable ignored) {
+                    // 已经移除。
+                }
+            }
+        });
+        animator.start();
+    }
+
+    private void replaceScreenshotCard(Screenshots.Group group) {
+        View old = findScreenshotCard();
+        int at = content.getChildCount();
+        if (old != null) {
+            at = content.indexOfChild(old);
+            content.removeView(old);
+        }
+        buildScreenshotCard(content, group, at);
     }
 
     private void openScreenshotList(String pkg) {

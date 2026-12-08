@@ -237,7 +237,7 @@ public final class GameScreenshotsActivity extends Activity {
         root.addView(viewer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        load(false);
+        load(true);
         playEnter();
     }
 
