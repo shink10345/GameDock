@@ -375,6 +375,37 @@ public final class LibraryRepository {
     // 统计
     // ---------------------------------------------------------------------
 
+    /** 最近 months 个月（含本月）的游玩总时长，从旧到新；已卸载/隐藏游戏不计。 */
+    public long[] monthlyTotals(int months, long now) {
+        long[] out = new long[Math.max(1, months)];
+        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+        java.time.LocalDate today = java.time.Instant.ofEpochMilli(now)
+                .atZone(zone).toLocalDate();
+        java.time.LocalDate firstMonth = today.withDayOfMonth(1);
+        long[] starts = new long[out.length];
+        for (int i = 0; i < out.length; i++) {
+            starts[i] = firstMonth.minusMonths(out.length - 1 - i)
+                    .atStartOfDay(zone).toInstant().toEpochMilli();
+        }
+        Map<String, Game> games = db.gameMap();
+        for (SessionRow row : db.sessionsBetween(starts[0], now)) {
+            Game game = games.get(row.pkg);
+            if (game == null || game.hidden || !game.installed) continue;
+            long from = Math.max(starts[0], row.start);
+            long to = Math.min(now, row.effectiveEnd(now));
+            if (to <= from) continue;
+            int index = 0;
+            for (int i = out.length - 1; i >= 0; i--) {
+                if (row.start >= starts[i]) {
+                    index = i;
+                    break;
+                }
+            }
+            out[index] += to - from;
+        }
+        return out;
+    }
+
     public Stats stats(StatRange range) {
         long now = System.currentTimeMillis();
         db.closeStale(now, 120_000L);

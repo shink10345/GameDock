@@ -20,6 +20,7 @@ import com.dsh.gamedock.ui.Motion;
 import com.dsh.gamedock.ui.Ui;
 import com.dsh.gamedock.ui.theme.Theme;
 import com.dsh.gamedock.ui.widget.BarChart;
+import com.dsh.gamedock.ui.widget.DotChart;
 import com.dsh.gamedock.ui.widget.HourBars;
 import com.dsh.gamedock.ui.widget.M3Button;
 import com.dsh.gamedock.ui.widget.SegmentedControl;
@@ -45,6 +46,11 @@ public final class StatsPage extends FrameLayout {
     private final TextView listCount;
     private final TextView footer;
     private final BarChart chart;
+    private final DotChart dotChart;
+    private final TextView monthToggle;
+    private boolean monthlyMode;
+    private boolean monthlyLoaded;
+    private String lastCaption = "";
     private final LinearLayout listContainer;
     private final LinearLayout chartCard;
     private final LinearLayout listCard;
@@ -358,6 +364,12 @@ public final class StatsPage extends FrameLayout {
         chartHead.addView(chartTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         chartCaption = Ui.text(context, "过去 7 天", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
         chartHead.addView(chartCaption);
+        monthToggle = Ui.text(context, "按月", 12f, theme.primary, Typeface.BOLD);
+        monthToggle.setPadding(Ui.dp(context, 10), Ui.dp(context, 4), 0, Ui.dp(context, 4));
+        monthToggle.setClickable(true);
+        monthToggle.setFocusable(true);
+        monthToggle.setOnClickListener(v -> toggleMonthly());
+        chartHead.addView(monthToggle);
         chartCard.addView(chartHead, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -366,6 +378,13 @@ public final class StatsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 176));
         chartLp.topMargin = Ui.dp(context, 6);
         chartCard.addView(chart, chartLp);
+
+        dotChart = new DotChart(context, theme);
+        dotChart.setVisibility(View.GONE);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dotLp.topMargin = Ui.dp(context, 8);
+        chartCard.addView(dotChart, dotLp);
 
         bucketText = Ui.text(context, "点按柱形查看该时段时长", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
@@ -658,9 +677,35 @@ public final class StatsPage extends FrameLayout {
     }
 
     /** 数据发生写入后调用，下一次 onShown 重新查询。 */
+    /** 时间分布：在「按范围柱状图」和「按月点状图」之间切换。 */
+    private void toggleMonthly() {
+        monthlyMode = !monthlyMode;
+        monthToggle.setText(monthlyMode ? "按范围" : "按月");
+        chart.setVisibility(monthlyMode ? View.GONE : View.VISIBLE);
+        bucketText.setVisibility(monthlyMode ? View.GONE : View.VISIBLE);
+        dotChart.setVisibility(monthlyMode ? View.VISIBLE : View.GONE);
+        chartCaption.setText(monthlyMode ? "最近 12 个月" : lastCaption);
+        if (monthlyMode) ensureMonthly();
+    }
+
+    private void ensureMonthly() {
+        if (monthlyLoaded) return;
+        monthlyLoaded = true;
+        executor.execute(() -> {
+            long[] values = host.repo().monthlyTotals(12, System.currentTimeMillis());
+            java.time.LocalDate today = java.time.LocalDate.now();
+            String[] labels = new String[12];
+            for (int i = 0; i < 12; i++) {
+                labels[i] = today.minusMonths(11 - i).getMonthValue() + "月";
+            }
+            post(() -> dotChart.setData(values, labels));
+        });
+    }
+
     public void invalidate() {
         cached = null;
         listSignature = "";
+        monthlyLoaded = false;
     }
 
     private void load(boolean animate) {
@@ -778,7 +823,8 @@ public final class StatsPage extends FrameLayout {
         }
         updateLengthBar(stats.lengthBuckets);
 
-        chartCaption.setText(stats.frame.caption);
+        lastCaption = stats.frame.caption;
+        chartCaption.setText(monthlyMode ? "最近 12 个月" : lastCaption);
         chartValues = stats.buckets;
         labelsCache = stats.frame.labels;
         chart.setData(stats.buckets, stats.frame.labels);
