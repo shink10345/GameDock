@@ -84,6 +84,7 @@ public final class StatsPage extends FrameLayout {
     private String listSignature = "";
     /** 上一次「游戏排行」的顺序（pkg → 序号），用于切换排序时的位移动画。 */
     private final java.util.Map<String, Integer> lastOrder = new java.util.HashMap<>();
+    private final java.util.HashMap<String, StatRow> rowCache = new java.util.HashMap<>();
     private final java.util.Map<String, Integer> flipBefore = new java.util.HashMap<>();
     private final java.util.Map<String, Integer> flipAfter = new java.util.HashMap<>();
     private android.animation.ValueAnimator totalAnimator;
@@ -943,13 +944,24 @@ public final class StatsPage extends FrameLayout {
             flipBefore.clear();
             flipBefore.putAll(lastOrder);
             flipAfter.clear();
+            // 复用已有行，只更新内容：切换口径时行不重建、不闪，靠 FLIP 位移做动画。
+            java.util.Set<String> alive = new java.util.HashSet<>();
+            for (GameStat stat : list) alive.add(stat.game.pkg);
+            rowCache.keySet().retainAll(alive);
             listContainer.removeAllViews();
             for (int i = 0; i < count; i++) {
                 GameStat stat = list.get(i);
                 final int rank = i + 1;
                 flipAfter.put(stat.game.pkg, i);
-                StatRow row = new StatRow(getContext(), theme, stat, stats.totalMs, rank,
-                        () -> host.openDetail(stat.game));
+                StatRow row = rowCache.get(stat.game.pkg);
+                if (row == null) {
+                    row = new StatRow(getContext(), theme, stat, stats.totalMs, rank,
+                            () -> host.openDetail(stat.game));
+                    rowCache.put(stat.game.pkg, row);
+                } else {
+                    row.update(stat, stats.totalMs, rank);
+                    row.setOnClickListener(v -> host.openDetail(stat.game));
+                }
                 listContainer.addView(row, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 if (i < count - 1) {
@@ -964,6 +976,7 @@ public final class StatsPage extends FrameLayout {
         }
 
         if (!flipBefore.isEmpty()) {
+            // 行内容原地更新 + FLIP 位移；不整块淡入，避免切换时板块闪现。
             animateReorder(flipBefore, flipAfter);
             listContainer.animate().cancel();
             listContainer.setAlpha(1f);
