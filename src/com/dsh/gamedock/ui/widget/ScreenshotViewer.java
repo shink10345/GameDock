@@ -39,6 +39,10 @@ public final class ScreenshotViewer extends FrameLayout {
     private final HorizontalScrollView pager;
     private final TextView counter;
     private final LinearLayout topBar;
+    private final LinearLayout bottomBar;
+    private final TextView infoTime;
+    private final TextView infoMeta;
+    private final TextView infoName;
     private final int pageWidth;
     private final int maxPx;
     private final int lowPx;
@@ -136,6 +140,41 @@ public final class ScreenshotViewer extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP));
 
+        // 底部信息：当前图的时间、尺寸、大小与文件名。
+        bottomBar = new LinearLayout(activity);
+        bottomBar.setOrientation(LinearLayout.VERTICAL);
+        bottomBar.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 12),
+                Ui.dp(activity, 20), Ui.dp(activity, 16));
+        bottomBar.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{0x99000000, 0x00000000}));
+        infoTime = Ui.text(activity, "", 13f, Color.WHITE, Typeface.BOLD);
+        bottomBar.addView(infoTime);
+        infoMeta = Ui.text(activity, "", 11f, 0xCCFFFFFF, Typeface.NORMAL);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.topMargin = Ui.dp(activity, 3);
+        bottomBar.addView(infoMeta, mlp);
+        infoName = Ui.text(activity, "", 10.5f, 0x99FFFFFF, Typeface.NORMAL);
+        infoName.setSingleLine(true);
+        infoName.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.topMargin = Ui.dp(activity, 2);
+        bottomBar.addView(infoName, nlp);
+        addView(bottomBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM));
+
+        // 顶栏避开状态栏、底栏避开导航栏。
+        Ui.listenInsets(this, (top, bottom) -> {
+            topBar.setPadding(Ui.dp(activity, 12), top + Ui.dp(activity, 8),
+                    Ui.dp(activity, 12), Ui.dp(activity, 8));
+            bottomBar.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 12),
+                    Ui.dp(activity, 20), bottom + Ui.dp(activity, 16));
+        });
+        showBars(false);
+
         pager.setOnScrollChangeListener((v, scrollX, scrollY, oldX, oldY) -> {
             if (pageWidth <= 0 || total <= 0) return;
             int page = Math.round((float) scrollX / pageWidth);
@@ -143,6 +182,7 @@ public final class ScreenshotViewer extends FrameLayout {
             if (page != index) {
                 index = page;
                 updateCounter(page, total);
+                updateInfo(page);
             }
         });
     }
@@ -186,6 +226,7 @@ public final class ScreenshotViewer extends FrameLayout {
         for (int i = 0; i < shots.size(); i++) {
             final ImageView page = new ImageView(getContext());
             page.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            page.setOnClickListener(v -> toggleBars());
             row.addView(page, new LinearLayout.LayoutParams(
                     pageWidth, ViewGroup.LayoutParams.MATCH_PARENT));
             final Screenshots.Shot shot = shots.get(i);
@@ -197,6 +238,7 @@ public final class ScreenshotViewer extends FrameLayout {
             });
         }
         updateCounter(index, shots.size());
+        updateInfo(index);
         pager.post(() -> scrollToPage(index, false));
     }
 
@@ -208,6 +250,30 @@ public final class ScreenshotViewer extends FrameLayout {
 
     private void updateCounter(int page, int total) {
         counter.setText((page + 1) + " / " + total);
+    }
+
+    private void updateInfo(int page) {
+        if (items == null || page < 0 || page >= items.size()) return;
+        Screenshots.Shot shot = items.get(page);
+        infoTime.setText(com.dsh.gamedock.core.TimeText.dateTime(shot.date));
+        infoMeta.setText((shot.width > 0 && shot.height > 0
+                ? shot.width + "×" + shot.height + " · " : "")
+                + com.dsh.gamedock.core.TimeText.bytes(shot.size));
+        infoName.setText(shot.name);
+    }
+
+    private boolean barsVisible;
+
+    /** 单击任意位置显示/隐藏页数与图片详情。 */
+    private void toggleBars() {
+        showBars(!barsVisible);
+    }
+
+    private void showBars(boolean visible) {
+        barsVisible = visible;
+        float alpha = visible ? 1f : 0f;
+        topBar.animate().alpha(alpha).setDuration(Motion.duration(180)).start();
+        bottomBar.animate().alpha(alpha).setDuration(Motion.duration(180)).start();
     }
 
     public void show() {
