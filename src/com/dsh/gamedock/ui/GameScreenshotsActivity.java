@@ -64,6 +64,10 @@ public final class GameScreenshotsActivity extends Activity {
     private View shareButton;
     private View deleteButton;
     private boolean selecting;
+    /** 0 按天 / 1 按月 / 2 按年（双指捏合切换）。 */
+    private int zoomLevel;
+    private long pendingJumpKey = Long.MIN_VALUE;
+    private View dateButton;
     private boolean requesting;
     private boolean closing;
     private View rootView;
@@ -152,6 +156,12 @@ public final class GameScreenshotsActivity extends Activity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tlp.leftMargin = Ui.dp(this, 8);
         titleRow.addView(title, tlp);
+        dateButton = Ui.iconButton(this, theme, Icons.of("calendar"), 20,
+                theme.onSurfaceVariant, v -> showDatePicker());
+        dateButton.setContentDescription("按日期查找截图");
+        titleRow.addView(dateButton, new LinearLayout.LayoutParams(
+                Ui.dp(this, 40), Ui.dp(this, 40)));
+
         cancelButton = Ui.text(this, "取消", 13f, theme.primary, Typeface.BOLD);
         cancelButton.setPadding(Ui.dp(this, 12), Ui.dp(this, 6),
                 Ui.dp(this, 12), Ui.dp(this, 6));
@@ -236,6 +246,36 @@ public final class GameScreenshotsActivity extends Activity {
         viewer.setActions(this::shareCurrentShot, this::deleteCurrentShot);
         root.addView(viewer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        final android.view.ScaleGestureDetector scaleDetector =
+                new android.view.ScaleGestureDetector(this,
+                        new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                            private boolean handled;
+
+                            @Override
+                            public boolean onScaleBegin(android.view.ScaleGestureDetector d) {
+                                handled = false;
+                                return true;
+                            }
+
+                            @Override
+                            public boolean onScale(android.view.ScaleGestureDetector d) {
+                                if (handled) return true;
+                                float factor = d.getScaleFactor();
+                                if (factor < 0.85f) {
+                                    handled = true;
+                                    setZoomLevel(zoomLevel - 1);
+                                } else if (factor > 1.15f) {
+                                    handled = true;
+                                    setZoomLevel(zoomLevel + 1);
+                                }
+                                return true;
+                            }
+                        });
+        scroll.setOnTouchListener((v, event) -> {
+            scaleDetector.onTouchEvent(event);
+            return false;
+        });
 
         load(true);
         playEnter();
@@ -441,9 +481,10 @@ public final class GameScreenshotsActivity extends Activity {
 
     private void render() {
         int total = shots.size();
+        String zoomText = zoomLevel == 0 ? "按天" : (zoomLevel == 1 ? "按月" : "按年");
         subtitle.setText(selecting
                 ? "已选 " + selected.size() + " 张"
-                : total + " 张截图 · 长按可批量选择");
+                : total + " 张截图 · " + zoomText + " · 长按可批量选择");
         StringBuilder signature = new StringBuilder();
         for (Screenshots.Shot shot : shots) signature.append(shot.id).append(',');
         String next = signature.toString();
@@ -461,21 +502,103 @@ public final class GameScreenshotsActivity extends Activity {
             renderEmpty();
             return;
         }
-        int size = thumbSize();
+        int columns = columnsForZoom();
+        int size = thumbSize(columns);
         int gap = Ui.dp(this, 6);
-        for (int start = 0; start < shots.size(); start += COLUMNS) {
-            LinearLayout row = Ui.row(this);
-            int end = Math.min(shots.size(), start + COLUMNS);
-            for (int i = start; i < end; i++) {
-                View cell = thumbCell(shots.get(i), size);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
-                if (i > start) lp.leftMargin = gap;
-                row.addView(cell, lp);
+        long currentKey = Long.MIN_VALUE;
+        LinearLayout card = null;
+        LinearLayout row = null;
+        int inRow = 0;
+        for (Screenshots.Shot shot : shots) {
+            long key = keyFor(shot.date);
+            if (key != currentKey) {
+                currentKey = key;
+                card = Ui.column(this);
+                card.setTag("group:" + key);
+                TextView head = Ui.text(this, labelFor(key), 15f, theme.onSurface,
+                        Typeface.BOLD);
+                head.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
+                card.addView(head);
+                content.addView(card, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+                inRow = 0;
+                row = null;
             }
-            content.addView(row, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (inRow % columns == 0) {
+                row = Ui.row(this);
+                row.setPadding(0, Ui.dp(this, 6), 0, 0);
+                card.addView(row);
+            }
+            View cell = thumbCell(shot, size);
+            int cellHeight = size + (zoomLevel == 0 ? Ui.dp(this, 16) : 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, cellHeight);
+            if (inRow % columns > 0) lp.leftMargin = gap;
+            row.addView(cell, lp);
+            inRow++;
         }
         if (keepScroll > 0) scroll.post(() -> scroll.scrollTo(0, keepScroll));
+        if (pendingJumpKey != Long.MIN_VALUE) {
+            final long key = pendingJumpKey;
+            pendingJumpKey = Long.MIN_VALUE;
+            scroll.post(() -> {
+                for (int i = 0; i < content.getChildCount(); i++) {
+                    View v = content.getChildAt(i);
+                    if (("group:" + key).equals(v.getTag())) {
+                        scroll.scrollTo(0, v.getTop());
+                        return;
+                    }
+                }
+                toast("这一天没有截图");
+            });
+        }
+    }
+
+    private long keyFor(long ts) {
+        java.time.LocalDate d = java.time.Instant.ofEpochMilli(ts)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+        if (zoomLevel == 0) return d.toEpochDay();
+        if (zoomLevel == 1) return d.getYear() * 100L + d.getMonthValue();
+        return d.getYear();
+    }
+
+    private String labelFor(long key) {
+        if (zoomLevel == 0) {
+            java.time.LocalDate d = java.time.LocalDate.ofEpochDay(key);
+            String[] week = {"一", "二", "三", "四", "五", "六", "日"};
+            return d.getMonthValue() + "月" + d.getDayOfMonth() + "日 · 周"
+                    + week[d.getDayOfWeek().getValue() - 1];
+        }
+        if (zoomLevel == 1) return (key / 100) + "年" + (key % 100) + "月";
+        return key + "年";
+    }
+
+    private int columnsForZoom() {
+        return zoomLevel == 0 ? 3 : (zoomLevel == 1 ? 4 : 5);
+    }
+
+    private void setZoomLevel(int level) {
+        if (level < 0 || level > 2 || level == zoomLevel) return;
+        zoomLevel = level;
+        lastSignature = "";
+        rebuild();
+        toast(level == 0 ? "按天" : (level == 1 ? "按月" : "按年"));
+    }
+
+    private void showDatePicker() {
+        java.time.LocalDate today = java.time.LocalDate.now();
+        new android.app.DatePickerDialog(this,
+                (view, year, month, day) -> jumpToDate(year, month, day),
+                today.getYear(), today.getMonthValue() - 1, today.getDayOfMonth()).show();
+    }
+
+    private void jumpToDate(int year, int month, int day) {
+        if (zoomLevel != 0) {
+            zoomLevel = 0;
+            lastSignature = "";
+        }
+        pendingJumpKey = java.time.LocalDate.of(year, month, day).toEpochDay();
+        rebuild();
     }
 
     private void renderEmpty() {
@@ -490,6 +613,7 @@ public final class GameScreenshotsActivity extends Activity {
     }
 
     private View thumbCell(Screenshots.Shot shot, int size) {
+        LinearLayout wrapper = Ui.column(this);
         FrameLayout cell = new FrameLayout(this);
         cell.setBackground(Ui.rounded(this, theme.surfaceContainerHighest, M3E.SHAPE_S));
         cell.setClipToOutline(true);
@@ -524,7 +648,22 @@ public final class GameScreenshotsActivity extends Activity {
             }
             return true;
         });
-        return cell;
+        wrapper.addView(cell, new LinearLayout.LayoutParams(size, size));
+        if (zoomLevel == 0) {
+            TextView time = Ui.text(this, timeOf(shot.date), 10f,
+                    theme.onSurfaceVariant, Typeface.NORMAL);
+            time.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.topMargin = Ui.dp(this, 2);
+            wrapper.addView(time, tlp);
+        }
+        return wrapper;
+    }
+
+    private String timeOf(long ts) {
+        return java.time.Instant.ofEpochMilli(ts).atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
     }
 
     private View selectionMarker() {
@@ -563,6 +702,7 @@ public final class GameScreenshotsActivity extends Activity {
     private void setSelecting(boolean on) {
         selecting = on;
         cancelButton.setVisibility(on ? View.VISIBLE : View.GONE);
+        dateButton.setVisibility(on ? View.GONE : View.VISIBLE);
         selectAllButton.setVisibility(on ? View.VISIBLE : View.GONE);
         shareButton.setVisibility(on ? View.VISIBLE : View.GONE);
         deleteButton.setVisibility(on ? View.VISIBLE : View.GONE);
@@ -752,10 +892,10 @@ public final class GameScreenshotsActivity extends Activity {
         io.shutdownNow();
     }
 
-    private int thumbSize() {
+    private int thumbSize(int columns) {
         int screen = getResources().getDisplayMetrics().widthPixels;
         int padding = Ui.dp(this, 16) * 2;
-        int gap = Ui.dp(this, 6) * (COLUMNS - 1);
-        return Math.max(Ui.dp(this, 72), (screen - padding - gap) / COLUMNS);
+        int gap = Ui.dp(this, 6) * (columns - 1);
+        return Math.max(Ui.dp(this, 56), (screen - padding - gap) / columns);
     }
 }
