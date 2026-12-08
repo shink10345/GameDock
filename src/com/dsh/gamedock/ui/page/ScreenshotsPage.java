@@ -23,7 +23,6 @@ import com.dsh.gamedock.ui.M3E;
 import com.dsh.gamedock.ui.Motion;
 import com.dsh.gamedock.ui.ScreenshotsActivity;
 import com.dsh.gamedock.ui.Ui;
-import com.dsh.gamedock.ui.widget.M3Button;
 import com.dsh.gamedock.ui.widget.M3Dialog;
 import com.dsh.gamedock.ui.theme.Theme;
 import com.dsh.gamedock.util.AppIcons;
@@ -38,7 +37,9 @@ import java.util.concurrent.Executors;
 
 /**
  * 截图页：相册里的系统截屏与游戏截图，按游戏归组展示。
- * 支持长按/顶栏「选择」进入批量模式，批量分享与删除。
+ *
+ * <p>每组默认只显示最近三天的一条（折叠）；点组头或底部行展开全部。
+ * 长按缩略图进入批量模式（顶栏「选择」平时不显示），批量分享与删除。</p>
  */
 public final class ScreenshotsPage extends FrameLayout {
 
@@ -47,25 +48,28 @@ public final class ScreenshotsPage extends FrameLayout {
 
     private static final int COLUMNS = 3;
     private static final int MAX_PREVIEW = 9;
+    private static final long RECENT_MS = 3L * 24 * 60 * 60 * 1000;
 
     private final Host host;
     private final Theme theme;
     private final ScrollView scroll;
     private final LinearLayout content;
     private final TextView subtitle;
-    private final TextView selectButton;
+    private final TextView cancelButton;
+    private final View refreshButton;
     private final LinearLayout selectionBar;
     private TextView selectAllButton;
-    private M3Button shareButton;
-    private M3Button deleteButton;
+    private TextView shareButton;
+    private TextView deleteButton;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final android.os.Handler mainHandler =
             new android.os.Handler(android.os.Looper.getMainLooper());
     private final android.database.ContentObserver albumObserver;
     private final LinkedHashSet<Long> selected = new LinkedHashSet<>();
     private final HashMap<Long, View> markers = new HashMap<>();
+    private final HashMap<Long, View> cells = new HashMap<>();
+    private final HashMap<String, Boolean> expandedGroups = new HashMap<>();
     private List<Screenshots.Group> groupsCache = new ArrayList<>();
-    private int bottomInset;
     private int loadToken;
     private boolean requesting;
     private boolean refreshQueued;
@@ -91,18 +95,20 @@ public final class ScreenshotsPage extends FrameLayout {
                 M3E.HEADLINE_LARGE, theme.onSurface, Typeface.BOLD);
         titleRow.addView(title, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        selectButton = Ui.text(context, "选择", 13f, theme.primary, Typeface.BOLD);
-        selectButton.setPadding(Ui.dp(context, 10), Ui.dp(context, 6),
-                Ui.dp(context, 10), Ui.dp(context, 6));
-        selectButton.setClickable(true);
-        selectButton.setFocusable(true);
-        selectButton.setBackground(Ui.circleRipple(theme, theme.primary));
-        selectButton.setOnClickListener(v -> setSelecting(!selecting));
-        titleRow.addView(selectButton);
-        View refresh = Ui.iconButton(context, theme, Icons.of("refresh"), 22,
+        // 「取消」只在批量模式出现；平时没有「选择」按钮，长按缩略图进入。
+        cancelButton = Ui.text(context, "取消", 13f, theme.primary, Typeface.BOLD);
+        cancelButton.setPadding(Ui.dp(context, 12), Ui.dp(context, 6),
+                Ui.dp(context, 12), Ui.dp(context, 6));
+        cancelButton.setClickable(true);
+        cancelButton.setFocusable(true);
+        cancelButton.setBackground(Ui.circleRipple(theme, theme.primary));
+        cancelButton.setOnClickListener(v -> setSelecting(false));
+        cancelButton.setVisibility(View.GONE);
+        titleRow.addView(cancelButton);
+        refreshButton = Ui.iconButton(context, theme, Icons.of("refresh"), 22,
                 theme.onSurfaceVariant, v -> load(true));
-        refresh.setContentDescription("刷新截图");
-        titleRow.addView(refresh);
+        refreshButton.setContentDescription("刷新截图");
+        titleRow.addView(refreshButton);
         header.addView(titleRow);
 
         subtitle = Ui.text(context, "相册里的截屏与游戏截图，按游戏归组", 12f,
@@ -151,6 +157,7 @@ public final class ScreenshotsPage extends FrameLayout {
         LinearLayout bar = Ui.row(context);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(theme.surfaceContainer);
+
         selectAllButton = Ui.text(context, "全选", 13f, theme.primary, Typeface.BOLD);
         selectAllButton.setPadding(Ui.dp(context, 10), Ui.dp(context, 8),
                 Ui.dp(context, 10), Ui.dp(context, 8));
@@ -164,21 +171,43 @@ public final class ScreenshotsPage extends FrameLayout {
         View spacer = new View(context);
         bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        shareButton = new M3Button(context, theme, "分享", Icons.of("share"), M3Button.TONAL);
-        shareButton.setOnClickListener(v -> shareSelected());
+        shareButton = pillButton(context, Icons.of("share"), "分享",
+                theme.primaryContainer, theme.onPrimaryContainer, this::shareSelected);
         LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(
-                0, Ui.dp(context, 44), 1f);
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(context, 40));
         shLp.leftMargin = Ui.dp(context, 6);
         bar.addView(shareButton, shLp);
 
-        deleteButton = new M3Button(context, theme, "删除", Icons.of("delete"), M3Button.TONAL);
-        deleteButton.setOnClickListener(v -> confirmDeleteSelected());
+        deleteButton = pillButton(context, Icons.of("delete"), "删除",
+                theme.errorContainer, theme.onErrorContainer, this::confirmDeleteSelected);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                0, Ui.dp(context, 44), 1f);
-        dlp.leftMargin = Ui.dp(context, 6);
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(context, 40));
+        dlp.leftMargin = Ui.dp(context, 8);
         bar.addView(deleteButton, dlp);
+
         updateSelectionUi();
         return bar;
+    }
+
+    /** 紧凑胶囊按钮：图标 + 文字，宽度随内容。 */
+    private TextView pillButton(Context context, int iconRes, String text,
+                                int background, int foreground, Runnable action) {
+        TextView pill = Ui.text(context, text, 13f, foreground, Typeface.BOLD);
+        pill.setGravity(Gravity.CENTER);
+        pill.setCompoundDrawablePadding(Ui.dp(context, 6));
+        android.graphics.drawable.Drawable icon = context.getDrawable(iconRes);
+        if (icon != null) {
+            icon = icon.mutate();
+            icon.setTint(foreground);
+            icon.setBounds(0, 0, Ui.dp(context, 18), Ui.dp(context, 18));
+            pill.setCompoundDrawables(icon, null, null, null);
+        }
+        pill.setPadding(Ui.dp(context, 16), 0, Ui.dp(context, 16), 0);
+        pill.setBackground(Ui.rounded(context, background, M3E.SHAPE_FULL));
+        pill.setClickable(true);
+        pill.setFocusable(true);
+        pill.setOnClickListener(v -> action.run());
+        return pill;
     }
 
     public void onShown() {
@@ -210,7 +239,6 @@ public final class ScreenshotsPage extends FrameLayout {
     }
 
     public void setInsets(int top, int bottom) {
-        bottomInset = bottom;
         View header = ((LinearLayout) getChildAt(0)).getChildAt(0);
         header.setPadding(Ui.dp(getContext(), 20), top + Ui.dp(getContext(), 14),
                 Ui.dp(getContext(), 20), Ui.dp(getContext(), 10));
@@ -262,8 +290,9 @@ public final class ScreenshotsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         blp.topMargin = Ui.dp(getContext(), 8);
         card.addView(body, blp);
-        M3Button grant = new M3Button(getContext(), theme, "授权查看截图",
-                Icons.of("lock"), M3Button.TONAL);
+        com.dsh.gamedock.ui.widget.M3Button grant = new com.dsh.gamedock.ui.widget.M3Button(
+                getContext(), theme, "授权查看截图", Icons.of("lock"),
+                com.dsh.gamedock.ui.widget.M3Button.TONAL);
         grant.setOnClickListener(v -> requestPermission());
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(getContext(), 52));
@@ -296,11 +325,12 @@ public final class ScreenshotsPage extends FrameLayout {
         rebuild();
     }
 
-    /** 强制重建内容（多选状态切换时用）。 */
+    /** 强制重建内容（多选/展开状态切换时用）。 */
     private void rebuild() {
         int keepScroll = scroll.getScrollY();
         content.removeAllViews();
         markers.clear();
+        cells.clear();
         int total = 0;
         for (Screenshots.Group group : groupsCache) total += group.shots.size();
         if (total == 0) {
@@ -315,7 +345,7 @@ public final class ScreenshotsPage extends FrameLayout {
         if (selecting) {
             subtitle.setText("已选 " + selected.size() + " 张");
         } else if (total > 0) {
-            subtitle.setText("共 " + total + " 张 · " + groupCount + " 个游戏");
+            subtitle.setText("共 " + total + " 张 · " + groupCount + " 个游戏 · 长按可批量选择");
         } else {
             subtitle.setText("相册里的截屏与游戏截图，按游戏归组");
         }
@@ -339,14 +369,25 @@ public final class ScreenshotsPage extends FrameLayout {
         content.addView(card);
     }
 
+    private String groupKey(Screenshots.Group group) {
+        return group.pkg != null ? group.pkg : group.title;
+    }
+
     private void addGroup(Screenshots.Group group) {
+        final String key = groupKey(group);
+        final boolean expanded = Boolean.TRUE.equals(expandedGroups.get(key));
+
         LinearLayout card = Ui.column(getContext());
         card.setBackground(Ui.card(getContext(), theme));
-        card.setPadding(Ui.dp(getContext(), 14), Ui.dp(getContext(), 12),
+        card.setPadding(Ui.dp(getContext(), 14), Ui.dp(getContext(), 10),
                 Ui.dp(getContext(), 14), Ui.dp(getContext(), 12));
 
         LinearLayout head = Ui.row(getContext());
         head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setClickable(true);
+        head.setFocusable(true);
+        head.setPadding(0, Ui.dp(getContext(), 2), 0, 0);
+        head.setOnClickListener(v -> toggleGroup(key));
         Bitmap icon = AppIcons.load(getContext(), group.pkg, Ui.dp(getContext(), 40));
         if (icon != null) {
             ImageView iconView = new ImageView(getContext());
@@ -363,17 +404,58 @@ public final class ScreenshotsPage extends FrameLayout {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         head.addView(Ui.text(getContext(), group.shots.size() + " 张", 12f,
                 theme.onSurfaceVariant, Typeface.NORMAL));
+        ImageView chevron = Ui.icon(getContext(), Icons.of("expand"), 18,
+                theme.onSurfaceVariant);
+        chevron.setRotation(expanded ? 180f : 0f);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                Ui.dp(getContext(), 18), Ui.dp(getContext(), 18));
+        clp.leftMargin = Ui.dp(getContext(), 6);
+        head.addView(chevron, clp);
         card.addView(head);
 
-        int count = Math.min(group.shots.size(), MAX_PREVIEW);
+        List<Screenshots.Shot> shown = expanded ? group.shots.subList(0,
+                Math.min(MAX_PREVIEW, group.shots.size())) : foldShots(group);
+        addGrid(card, group, shown);
+
+        if (!selecting) {
+            boolean hasMore = group.shots.size() > shown.size();
+            if (expanded && group.shots.size() > MAX_PREVIEW) {
+                addMoreRow(card, group);
+            } else if (!expanded && hasMore) {
+                addExpandRow(card, key, group);
+            }
+        } else if (!expanded && group.shots.size() > shown.size()) {
+            addExpandRow(card, key, group);
+        }
+
+        LinearLayout.LayoutParams clp2 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp2.topMargin = Ui.dp(getContext(), 12);
+        content.addView(card, clp2);
+    }
+
+    /** 折叠时只看最近三天的截图；三天内没有就退回最近三张，避免整组空着。 */
+    private List<Screenshots.Shot> foldShots(Screenshots.Group group) {
+        long cutoff = System.currentTimeMillis() - RECENT_MS;
+        ArrayList<Screenshots.Shot> recent = new ArrayList<>();
+        for (Screenshots.Shot shot : group.shots) {
+            if (shot.date >= cutoff) recent.add(shot);
+        }
+        if (recent.isEmpty()) {
+            return group.shots.subList(0, Math.min(COLUMNS, group.shots.size()));
+        }
+        return recent.subList(0, Math.min(COLUMNS, recent.size()));
+    }
+
+    private void addGrid(LinearLayout card, Screenshots.Group group, List<Screenshots.Shot> shown) {
         int size = thumbSize();
         int gap = Ui.dp(getContext(), 6);
-        for (int start = 0; start < count; start += COLUMNS) {
+        for (int start = 0; start < shown.size(); start += COLUMNS) {
             LinearLayout row = Ui.row(getContext());
             row.setPadding(0, Ui.dp(getContext(), 10), 0, 0);
-            int end = Math.min(count, start + COLUMNS);
+            int end = Math.min(shown.size(), start + COLUMNS);
             for (int i = start; i < end; i++) {
-                final Screenshots.Shot shot = group.shots.get(i);
+                final Screenshots.Shot shot = shown.get(i);
                 View cell = thumbCell(group, shot, size);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
                 if (i > start) lp.leftMargin = gap;
@@ -381,21 +463,27 @@ public final class ScreenshotsPage extends FrameLayout {
             }
             card.addView(row);
         }
-
-        if (!selecting && group.shots.size() > count) {
-            LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            moreLp.topMargin = Ui.dp(getContext(), 10);
-            card.addView(moreRow(group), moreLp);
-        }
-
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.topMargin = Ui.dp(getContext(), 12);
-        content.addView(card, clp);
     }
 
-    private View moreRow(Screenshots.Group group) {
+    private void addExpandRow(LinearLayout card, String key, Screenshots.Group group) {
+        LinearLayout row = Ui.row(getContext());
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(getContext(), 10), 0, Ui.dp(getContext(), 2));
+        row.setClickable(true);
+        row.setFocusable(true);
+        Ui.setRipple(row, theme, M3E.SHAPE_M);
+        row.addView(Ui.icon(getContext(), Icons.of("expand"), 18, theme.primary));
+        TextView label = Ui.text(getContext(), "展开全部 " + group.shots.size() + " 张", 13f,
+                theme.primary, Typeface.BOLD);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        llp.leftMargin = Ui.dp(getContext(), 8);
+        row.addView(label, llp);
+        row.setOnClickListener(v -> toggleGroup(key));
+        card.addView(row);
+    }
+
+    private void addMoreRow(LinearLayout card, Screenshots.Group group) {
         LinearLayout row = Ui.row(getContext());
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, Ui.dp(getContext(), 8), 0, Ui.dp(getContext(), 2));
@@ -413,7 +501,13 @@ public final class ScreenshotsPage extends FrameLayout {
             long first = group.shots.isEmpty() ? -1L : group.shots.get(0).id;
             ScreenshotsActivity.open(getContext(), group.pkg, first, row);
         });
-        return row;
+        card.addView(row);
+    }
+
+    private void toggleGroup(String key) {
+        boolean expanded = Boolean.TRUE.equals(expandedGroups.get(key));
+        expandedGroups.put(key, !expanded);
+        rebuild();
     }
 
     private View thumbCell(Screenshots.Group group, Screenshots.Shot shot, int size) {
@@ -433,6 +527,7 @@ public final class ScreenshotsPage extends FrameLayout {
         mlp.rightMargin = Ui.dp(getContext(), 6);
         cell.addView(marker, mlp);
         markers.put(shot.id, marker);
+        cells.put(shot.id, cell);
         applyMarker(shot.id, selected.contains(shot.id));
 
         cell.setClickable(true);
@@ -479,7 +574,6 @@ public final class ScreenshotsPage extends FrameLayout {
         applyMarker(id, selected.contains(id));
         updateSelectionUi();
         updateSubtitle(totalShots(), groupsCache.size());
-        if (selected.isEmpty() && !selecting) setSelecting(false);
     }
 
     private int totalShots() {
@@ -490,7 +584,8 @@ public final class ScreenshotsPage extends FrameLayout {
 
     private void setSelecting(boolean on) {
         selecting = on;
-        selectButton.setText(on ? "取消" : "选择");
+        cancelButton.setVisibility(on ? View.VISIBLE : View.GONE);
+        refreshButton.setVisibility(on ? View.GONE : View.VISIBLE);
         if (!on) selected.clear();
         selectionBar.setVisibility(on ? View.VISIBLE : View.GONE);
         rebuild();
@@ -503,10 +598,10 @@ public final class ScreenshotsPage extends FrameLayout {
         shareButton.setText(count > 0 ? "分享 " + count : "分享");
         deleteButton.setText(count > 0 ? "删除 " + count : "删除");
         boolean enabled = count > 0;
-        shareButton.setEnabled(enabled);
-        deleteButton.setEnabled(enabled);
         shareButton.setAlpha(enabled ? 1f : 0.4f);
         deleteButton.setAlpha(enabled ? 1f : 0.4f);
+        shareButton.setEnabled(enabled);
+        deleteButton.setEnabled(enabled);
         int total = totalShots();
         selectAllButton.setText(count >= total && total > 0 ? "取消全选" : "全选");
         selectAllButton.setAlpha(total > 0 ? 1f : 0.4f);
@@ -564,9 +659,25 @@ public final class ScreenshotsPage extends FrameLayout {
                 this::deleteSelectedNow).show();
     }
 
+    /** 先让选中的缩略图缩小淡出，再真正删除并刷新，避免列表瞬间跳变。 */
     private void deleteSelectedNow() {
+        final ArrayList<Long> ids = new ArrayList<>(selected);
+        boolean animated = false;
+        for (long id : ids) {
+            View cell = cells.get(id);
+            if (cell == null) continue;
+            animated = true;
+            cell.animate().scaleX(0.72f).scaleY(0.72f).alpha(0f)
+                    .setDuration(Motion.duration(170)).setInterpolator(Motion.ACCELERATE)
+                    .start();
+        }
+        mainHandler.postDelayed(() -> doDeleteSelected(ids),
+                animated ? Motion.duration(190) : 0);
+    }
+
+    private void doDeleteSelected(List<Long> ids) {
         int removed = 0;
-        for (long id : new ArrayList<>(selected)) {
+        for (long id : ids) {
             Screenshots.Shot shot = findShot(id);
             if (shot == null) continue;
             try {
@@ -575,14 +686,13 @@ public final class ScreenshotsPage extends FrameLayout {
                 // 单张失败不影响其它。
             }
         }
-        int total = selected.size();
         selected.clear();
         setSelecting(false);
         Screenshots.invalidate();
         lastSignature = "";
         load(false);
         if (removed > 0) host.snack("已删除 " + removed + " 张截图");
-        else if (total > 0) host.snack("删除失败：没有文件访问权限");
+        else if (!ids.isEmpty()) host.snack("删除失败：没有文件访问权限");
     }
 
     private void shareSelected() {
