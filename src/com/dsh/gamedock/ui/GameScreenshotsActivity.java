@@ -3,6 +3,7 @@ package com.dsh.gamedock.ui;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
@@ -25,6 +26,7 @@ import com.dsh.gamedock.ui.theme.Theme;
 import com.dsh.gamedock.ui.widget.M3Dialog;
 import com.dsh.gamedock.util.ShotThumbs;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -581,23 +583,46 @@ public final class GameScreenshotsActivity extends Activity {
         else if (!ids.isEmpty()) toast("删除失败：没有文件访问权限");
     }
 
+    /** 批量分享：同样先把图片压缩写入缓存，避免系统分享面板预览黑图。 */
     private void shareSelected() {
         if (selected.isEmpty()) return;
-        ArrayList<Uri> uris = new ArrayList<>();
+        final ArrayList<Screenshots.Shot> targets = new ArrayList<>();
         for (long id : selected) {
             Screenshots.Shot shot = findShot(id);
-            if (shot != null) uris.add(shot.uri());
+            if (shot != null) targets.add(shot);
         }
-        if (uris.isEmpty()) return;
-        Intent send = new Intent(Intent.ACTION_SEND_MULTIPLE)
-                .setType("image/*")
-                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try {
-            startActivity(Intent.createChooser(send, "分享截图"));
-        } catch (Throwable t) {
-            toast("没有可以分享的应用");
-        }
+        if (targets.isEmpty()) return;
+        toast("正在准备 " + targets.size() + " 张图片…");
+        io.execute(() -> {
+            final ArrayList<Uri> uris = new ArrayList<>();
+            for (int i = 0; i < targets.size(); i++) {
+                Bitmap bitmap = ShotThumbs.getFull(this, targets.get(i), 2000);
+                if (bitmap == null) continue;
+                File file = new File(getCacheDir(), "screenshot-share-" + i + ".jpg");
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out);
+                    uris.add(Uri.parse("content://com.dsh.gamedock.share/"
+                            + "screenshot-share-" + i + ".jpg"));
+                } catch (Throwable ignored) {
+                    // 单张失败就跳过。
+                }
+            }
+            runOnUiThread(() -> {
+                if (uris.isEmpty()) {
+                    toast("准备图片失败");
+                    return;
+                }
+                Intent send = new Intent(Intent.ACTION_SEND_MULTIPLE)
+                        .setType("image/jpeg")
+                        .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try {
+                    startActivity(Intent.createChooser(send, "分享截图"));
+                } catch (Throwable t) {
+                    toast("没有可以分享的应用");
+                }
+            });
+        });
     }
 
     private Screenshots.Shot findShot(long id) {

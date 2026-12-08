@@ -116,13 +116,16 @@ public final class TimeText {
         return YMD.format(Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()));
     }
 
-    /** 1.2 GB / 350 MB */
+    /** 1.2 GB / 350 MB / 820 KB / 640 B */
     public static String bytes(long bytes) {
         if (bytes <= 0) return "—";
         double gb = bytes / 1024.0 / 1024.0 / 1024.0;
         if (gb >= 1) return String.format(Locale.CHINA, "%.1f GB", gb);
         double mb = bytes / 1024.0 / 1024.0;
-        return String.format(Locale.CHINA, "%.0f MB", mb);
+        if (mb >= 1) return String.format(Locale.CHINA, "%.0f MB", mb);
+        double kb = bytes / 1024.0;
+        if (kb >= 1) return String.format(Locale.CHINA, "%.0f KB", kb);
+        return bytes + " B";
     }
 
     public static String todayOrDate(long ts, long now) {

@@ -35,6 +35,7 @@ import com.dsh.gamedock.ui.widget.M3Dialog;
 import com.dsh.gamedock.ui.widget.ZoomableImageView;
 import com.dsh.gamedock.util.ShotThumbs;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -386,19 +387,41 @@ public final class ScreenshotsActivity extends Activity {
         bottomBar.animate().alpha(target).setDuration(Motion.duration(180)).start();
     }
 
+    /**
+     * 分享：先把当前图解码、按最长边 2000 压成 JPEG 写进缓存，再用 ShareProvider 分享。
+     * 直接传 MediaStore URI 时部分 ROM 的分享面板预览会黑图或方向不对。
+     */
     private void share() {
         if (closing || shots.isEmpty()) return;
-        Screenshots.Shot shot = shots.get(index);
-        Intent send = new Intent(Intent.ACTION_SEND)
-                .setType(shot.name.toLowerCase(java.util.Locale.ROOT).endsWith(".png")
-                        ? "image/png" : "image/jpeg")
-                .putExtra(Intent.EXTRA_STREAM, shot.uri())
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try {
-            startActivity(Intent.createChooser(send, "分享截图"));
-        } catch (Throwable t) {
-            toast("没有可以分享的应用");
-        }
+        final Screenshots.Shot shot = shots.get(index);
+        toast("正在准备图片…");
+        io.execute(() -> {
+            Bitmap bitmap = ShotThumbs.getFull(this, shot, 2000);
+            if (bitmap == null) {
+                runOnUiThread(() -> toast("读不到这张图片"));
+                return;
+            }
+            File file = new File(getCacheDir(), "screenshot-share.jpg");
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out);
+            } catch (Throwable t) {
+                runOnUiThread(() -> toast("准备图片失败"));
+                return;
+            }
+            final Uri uri = Uri.parse("content://com.dsh.gamedock.share/screenshot-share.jpg");
+            runOnUiThread(() -> {
+                Intent send = new Intent(Intent.ACTION_SEND)
+                        .setType("image/jpeg")
+                        .putExtra(Intent.EXTRA_STREAM, uri)
+                        .putExtra(Intent.EXTRA_TITLE, shot.name)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try {
+                    startActivity(Intent.createChooser(send, "分享截图"));
+                } catch (Throwable t) {
+                    toast("没有可以分享的应用");
+                }
+            });
+        });
     }
 
     /** 有「所有文件访问」权限时，删除不再走系统逐次确认。 */
