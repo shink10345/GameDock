@@ -41,11 +41,12 @@
             android:theme="@style/Theme.GameDock" />
 
         <!-- 关闭预测性返回、半透明窗口：退出动画自己控制（黑底淡出 + 缩回缩略图），避免生硬切回。 -->
+        <!-- 半透明窗口，进入/退出用自定义动画，不用系统转场。 -->
         <activity
             android:name=".ui.GameScreenshotsActivity"
             android:exported="false"
             android:enableOnBackInvokedCallback="false"
-            android:theme="@style/Theme.GameDock" />
+            android:theme="@style/Theme.GameDock.Detail" />
 
         <activity
             android:name=".ui.ScreenshotsActivity"

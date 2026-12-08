@@ -63,6 +63,8 @@ public final class GameScreenshotsActivity extends Activity {
     private TextView deleteButton;
     private boolean selecting;
     private boolean requesting;
+    private boolean closing;
+    private View rootView;
     private int insetsTop;
     private int insetsBottom;
     private int loadToken;
@@ -96,6 +98,7 @@ public final class GameScreenshotsActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(theme.surface);
         setContentView(root);
+        rootView = root;
 
         LinearLayout column = Ui.column(this);
         root.addView(column, new FrameLayout.LayoutParams(
@@ -106,7 +109,10 @@ public final class GameScreenshotsActivity extends Activity {
         LinearLayout titleRow = Ui.row(this);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         View back = Ui.iconButton(this, theme, Icons.of("back"), 22,
-                theme.onSurfaceVariant, v -> onBackPressed());
+                theme.onSurfaceVariant, v -> {
+                    if (selecting) setSelecting(false);
+                    else closeWithAnimation();
+                });
         back.setContentDescription("返回");
         titleRow.addView(back, new LinearLayout.LayoutParams(
                 Ui.dp(this, 40), Ui.dp(this, 40)));
@@ -180,6 +186,34 @@ public final class GameScreenshotsActivity extends Activity {
             // 退化为手动刷新。
         }
         load(false);
+        playEnter();
+    }
+
+    /** 入场：从略小、半透明展开到全屏，不用系统转场。 */
+    private void playEnter() {
+        rootView.setAlpha(0f);
+        rootView.setScaleX(0.96f);
+        rootView.setScaleY(0.96f);
+        rootView.setTranslationY(Ui.dp(this, 18));
+        rootView.post(() -> {
+            if (closing) return;
+            rootView.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                    .setDuration(Motion.duration(220))
+                    .setInterpolator(Motion.EMPHASIZED).start();
+        });
+    }
+
+    /** 退场：缩小淡出后关闭，转场固定 0,0。 */
+    private void closeWithAnimation() {
+        if (closing) return;
+        closing = true;
+        rootView.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
+                .translationY(Ui.dp(this, 18))
+                .setDuration(Motion.duration(180)).setInterpolator(Motion.ACCELERATE)
+                .withEndAction(() -> {
+                    finish();
+                    overridePendingTransition(0, 0);
+                }).start();
     }
 
     private LinearLayout buildSelectionBar() {
@@ -563,8 +597,7 @@ public final class GameScreenshotsActivity extends Activity {
             setSelecting(false);
             return;
         }
-        super.onBackPressed();
-        overridePendingTransition(0, 0);
+        closeWithAnimation();
     }
 
     @Override
