@@ -56,15 +56,28 @@ public final class ScreenshotViewer extends FrameLayout {
         setBackgroundColor(Color.BLACK);
         setVisibility(View.GONE);
 
-        // 分页吸附：松手立即对齐到最近一页，避免停在两张图中间像一张长图。
+        // 分页吸附：松手按位移 + 甩动速度决定翻页或回弹，而不是只看最近页。
         pager = new HorizontalScrollView(activity) {
+            private android.view.VelocityTracker tracker;
+            private int downPage;
+
             @Override
             public boolean onTouchEvent(android.view.MotionEvent ev) {
+                if (tracker == null) tracker = android.view.VelocityTracker.obtain();
+                tracker.addMovement(ev);
+                if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                    downPage = pageWidth > 0
+                            ? Math.round(getScrollX() / (float) pageWidth) : 0;
+                }
                 boolean handled = super.onTouchEvent(ev);
                 int action = ev.getActionMasked();
                 if (action == android.view.MotionEvent.ACTION_UP
                         || action == android.view.MotionEvent.ACTION_CANCEL) {
-                    snapToNearest();
+                    tracker.computeCurrentVelocity(1000);
+                    float velocity = tracker.getXVelocity();
+                    tracker.recycle();
+                    tracker = null;
+                    snapAfterRelease(downPage, velocity);
                 }
                 return handled;
             }
@@ -114,13 +127,20 @@ public final class ScreenshotViewer extends FrameLayout {
         });
     }
 
-    /** 松手后吸附到最近整页。 */
-    private void snapToNearest() {
+    /**
+     * 松手判定：拖动超过 1/5 屏宽、或甩动速度超过 900px/s 就翻页，否则回弹。
+     * 方向按滚动位移和速度共同决定。
+     */
+    private void snapAfterRelease(int downPage, float velocity) {
         if (pageWidth <= 0 || total <= 0 || closing) return;
-        int page = Math.round((float) pager.getScrollX() / pageWidth);
-        page = Math.max(0, Math.min(total - 1, page));
-        int target = page * pageWidth;
-        if (pager.getScrollX() != target) pager.smoothScrollTo(target, 0);
+        int scrollX = pager.getScrollX();
+        int delta = scrollX - downPage * pageWidth;
+        int target = downPage;
+        if (delta > pageWidth * 0.2f || velocity < -900f) target = downPage + 1;
+        else if (delta < -pageWidth * 0.2f || velocity > 900f) target = downPage - 1;
+        target = Math.max(0, Math.min(total - 1, target));
+        int to = target * pageWidth;
+        if (scrollX != to) pager.smoothScrollTo(to, 0);
     }
 
     public void setListener(Listener listener) {
