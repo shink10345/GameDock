@@ -225,11 +225,11 @@ public final class GameScreenshotsActivity extends Activity {
         if (closing) return;
         closing = true;
         long dur = Motion.duration(EXIT_BASE_MS);
-        // 内容与遮罩绑定在一起：同一时长、同一曲线、同时开始同时结束。
+        // 内容缩回淡出，遮罩不淡出、随窗口关闭一起消失，背景不会先没。
+        maskView.animate().cancel();
         columnView.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f)
                 .translationY(Ui.dp(this, 16))
-                .setDuration(dur).setInterpolator(Motion.ACCELERATE).start();
-        maskView.animate().alpha(0f).setDuration(dur).setInterpolator(Motion.ACCELERATE)
+                .setDuration(dur).setInterpolator(Motion.ACCELERATE)
                 .withEndAction(() -> {
                     finish();
                     overridePendingTransition(0, 0);

@@ -573,11 +573,12 @@ public final class ScreenshotsActivity extends Activity {
         float targetX = to != null ? to[1] : 0f;
         float targetY = to != null ? to[2] : 0f;
         long dur = Motion.duration(EXIT_BASE_MS);
-        // 图片与黑遮罩绑定在一起：同一时长、同一曲线、同时开始同时结束。
+        // 图片缩回缩略图原位（保持清晰），黑遮罩不做淡出、留到窗口关闭时一起消失，
+        // 避免「图还在、背景先没了」。图片到位那一刻窗口关闭，列表缩略图正好接上。
+        maskView.animate().cancel();
         image.animate().scaleX(scale).scaleY(scale)
-                .translationX(targetX).translationY(targetY).alpha(0f)
-                .setDuration(dur).setInterpolator(Motion.ACCELERATE).start();
-        maskView.animate().alpha(0f).setDuration(dur).setInterpolator(Motion.ACCELERATE)
+                .translationX(targetX).translationY(targetY).alpha(1f)
+                .setDuration(dur).setInterpolator(Motion.ACCELERATE)
                 .withEndAction(() -> {
                     finish();
                     overridePendingTransition(0, 0);
