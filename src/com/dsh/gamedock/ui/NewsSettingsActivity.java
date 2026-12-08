@@ -89,6 +89,8 @@ public final class NewsSettingsActivity extends Activity {
 
         Ui.listenInsets(root, (top, bottom) -> {
             bar.setPadding(Ui.dp(this, 12), top, Ui.dp(this, 16), 0);
+            // 顶栏高度要加上状态栏 inset，否则标题会被状态栏压住裁掉。
+            bar.getLayoutParams().height = Ui.dp(this, 56) + top;
             content.setPadding(Ui.dp(this, 20), Ui.dp(this, 8),
                     Ui.dp(this, 20), bottom + Ui.dp(this, 24));
         });
