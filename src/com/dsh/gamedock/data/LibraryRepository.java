@@ -399,7 +399,7 @@ public final class LibraryRepository {
         List<SessionRow> rows = db.sessionsBetween(frame.start, now);
         for (SessionRow row : rows) {
             Game game = games.get(row.pkg);
-            if (game == null || game.hidden) continue;
+            if (game == null || game.hidden || !game.installed) continue;
             long from = Math.max(frame.start, row.start);
             long to = Math.min(frame.end, row.effectiveEnd(now));
             if (to <= from) continue;
@@ -424,7 +424,7 @@ public final class LibraryRepository {
         Map<String, Integer> launchCounts = db.launchCounts(frame.start, now);
         for (Map.Entry<String, Integer> e : launchCounts.entrySet()) {
             Game game = games.get(e.getKey());
-            if (game == null || game.hidden) continue;
+            if (game == null || game.hidden || !game.installed) continue;
             GameStat stat = perGame.get(e.getKey());
             if (stat == null) {
                 stat = new GameStat(game);
@@ -522,7 +522,7 @@ public final class LibraryRepository {
         HashSet<Long> days = new HashSet<>();
         for (SessionRow row : db.sessionsBetween(now - 366L * 24 * 3600_000L, now)) {
             Game game = games.get(row.pkg);
-            if (game == null || game.hidden) continue;
+            if (game == null || game.hidden || !game.installed) continue;
             long from = row.start;
             long to = Math.min(now, row.effectiveEnd(now));
             if (to > from) addDays(days, from, to);
@@ -536,7 +536,7 @@ public final class LibraryRepository {
         long total = 0;
         for (SessionRow row : db.sessionsBetween(prevStart, frameStart)) {
             Game game = games.get(row.pkg);
-            if (game == null || game.hidden) continue;
+            if (game == null || game.hidden || !game.installed) continue;
             long from = Math.max(prevStart, row.start);
             long to = Math.min(frameStart, row.effectiveEnd(now));
             if (to > from) total += to - from;
