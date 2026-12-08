@@ -392,6 +392,33 @@ public final class StatsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dotLp.topMargin = Ui.dp(context, 8);
         chartCard.addView(heatmapScroll, dotLp);
+        // 热力图区域单独判定方向：水平滑动只滚热力图（不切页），纵向仍交给页面滚动。
+        final float[] down = new float[4];
+        heatmapScroll.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    down[0] = event.getX();
+                    down[1] = event.getY();
+                    down[2] = 0;
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                    return false;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    float dx = Math.abs(event.getX() - down[0]);
+                    float dy = Math.abs(event.getY() - down[1]);
+                    if (dy > dx * 1.2f && down[2] == 0) {
+                        down[2] = 1;
+                        // 纵向手势：放开父级，让统计页正常上下滑。
+                        v.getParent().requestDisallowInterceptTouchEvent(false);
+                    }
+                    return false;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    v.getParent().requestDisallowInterceptTouchEvent(false);
+                    return false;
+                default:
+                    return false;
+            }
+        });
 
         // 图例固定在卡片里，不随热力图横向滚动，右侧文字不会被裁掉。
         heatLegend = Ui.row(context);
@@ -915,11 +942,21 @@ public final class StatsPage extends FrameLayout {
         }
 
         if (!flipBefore.isEmpty()) {
-            // 只做行级 FLIP 位移；不再整块淡入（半透明→实心会闪屏）。
             animateReorder(flipBefore, flipAfter);
             listContainer.animate().cancel();
             listContainer.setAlpha(1f);
             listContainer.setTranslationY(0f);
+            // 行级淡入：切换口径时列表平滑出现，不再是硬切。
+            int rows = listContainer.getChildCount();
+            for (int i = 0; i < rows; i++) {
+                View child = listContainer.getChildAt(i);
+                if (!(child instanceof StatRow)) continue;
+                child.setAlpha(0f);
+                child.animate().alpha(1f)
+                        .setStartDelay(Motion.delay(i * 14L))
+                        .setDuration(Motion.duration(200))
+                        .setInterpolator(Motion.STANDARD).start();
+            }
         }
         lastOrder.clear();
         lastOrder.putAll(flipAfter);
