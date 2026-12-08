@@ -62,6 +62,9 @@ public final class ScreenshotsActivity extends Activity {
     /** 翻页时显示相邻的一张。 */
     private ImageView neighbor;
     private int neighborIndex = -1;
+    /** 拖动起点：上一次翻页动画被打断时保留当前平移，避免拖回 0 跳动。 */
+    private float dragBaseX;
+    private boolean draggingLayer;
     private LinearLayout topBar;
     private LinearLayout bottomBar;
     private TextView counter;
@@ -128,15 +131,23 @@ public final class ScreenshotsActivity extends Activity {
             public void onDragStart() {
                 image.animate().cancel();
                 neighbor.animate().cancel();
-                image.setTranslationX(0);
+                // 保留当前平移作为拖动基准：动画中途再拖不会跳回 0。
+                dragBaseX = image.getTranslationX();
                 neighborIndex = -1;
                 neighbor.setVisibility(View.GONE);
                 neighbor.setTranslationX(0);
+                dropDragLayers();
             }
 
             @Override
             public void onDrag(float dx) {
-                dragTo(dx);
+                if (!draggingLayer) {
+                    draggingLayer = true;
+                    // 拖动时把两张全屏图放进硬件图层，平移不再逐帧重绘位图。
+                    image.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                    neighbor.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                }
+                dragTo(dragBaseX + dx);
             }
 
             @Override
@@ -355,24 +366,24 @@ public final class ScreenshotsActivity extends Activity {
     }
 
     /** 拖动中：主图跟手，相邻图贴在旁边；到头了给阻尼。 */
-    private void dragTo(float dx) {
+    private void dragTo(float position) {
         if (closing || shots.size() < 2) return;
         int width = image.getWidth() > 0 ? image.getWidth()
                 : getResources().getDisplayMetrics().widthPixels;
-        int target = dx < 0 ? index + 1 : index - 1;
+        int target = position < 0 ? index + 1 : index - 1;
         boolean canGo = target >= 0 && target < shots.size();
         if (!canGo) {
             // 第一张往右 / 最后一张往左：只跟一半，松手回弹。
-            image.setTranslationX(dx * 0.55f);
+            image.setTranslationX(position * 0.55f);
             neighbor.setVisibility(View.GONE);
             return;
         }
-        image.setTranslationX(dx);
+        image.setTranslationX(position);
         if (neighborIndex != target) {
             neighborIndex = target;
             loadNeighbor(target);
         }
-        neighbor.setTranslationX(dx + (dx < 0 ? width : -width));
+        neighbor.setTranslationX(position + (position < 0 ? width : -width));
         if (neighbor.getVisibility() != View.VISIBLE) neighbor.setVisibility(View.VISIBLE);
     }
 
@@ -382,34 +393,46 @@ public final class ScreenshotsActivity extends Activity {
      */
     private void endDrag(float dx, float velocityX) {
         if (closing) return;
+        float position = dragBaseX + dx;
         int width = image.getWidth() > 0 ? image.getWidth()
                 : getResources().getDisplayMetrics().widthPixels;
-        int target = dx < 0 ? index + 1 : index - 1;
+        int target = position < 0 ? index + 1 : index - 1;
         boolean canGo = target >= 0 && target < shots.size();
         float speed = Math.abs(velocityX);
-        boolean go = canGo && (Math.abs(dx) > width / 5f || speed > 900f);
+        boolean go = canGo && (Math.abs(position) > width / 5f || speed > 900f);
         if (go) {
-            float to = dx < 0 ? -width : width;
-            float remaining = Math.abs(to - dx);
+            float to = position < 0 ? -width : width;
+            float remaining = Math.abs(to - position);
             long dur = (long) Math.max(90,
                     Math.min(320, remaining / Math.max(speed, 380f) * 1000f));
             image.animate().translationX(to).setDuration(dur)
                     .setInterpolator(Motion.EMPHASIZED).start();
             neighbor.animate().translationX(0).setDuration(dur)
                     .setInterpolator(Motion.EMPHASIZED)
-                    .withEndAction(() -> finishFlip(target)).start();
+                    .withEndAction(() -> {
+                        dropDragLayers();
+                        finishFlip(target);
+                    }).start();
         } else {
             long dur = Motion.duration(200);
             image.animate().translationX(0).setDuration(dur)
                     .setInterpolator(Motion.EMPHASIZED).start();
-            neighbor.animate().translationX(dx < 0 ? width : -width).setDuration(dur)
+            neighbor.animate().translationX(position < 0 ? width : -width).setDuration(dur)
                     .setInterpolator(Motion.EMPHASIZED)
                     .withEndAction(() -> {
+                        dropDragLayers();
                         neighborIndex = -1;
                         neighbor.setVisibility(View.GONE);
                         neighbor.setTranslationX(0);
                     }).start();
         }
+    }
+
+    private void dropDragLayers() {
+        if (!draggingLayer) return;
+        draggingLayer = false;
+        image.setLayerType(View.LAYER_TYPE_NONE, null);
+        neighbor.setLayerType(View.LAYER_TYPE_NONE, null);
     }
 
     /** 翻页收尾：直接复用已经贴在旁边的图，避免再走 show() 的重新加载造成抽动。 */
