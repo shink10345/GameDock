@@ -186,6 +186,11 @@
             android:exported="false"
             android:theme="@style/Theme.GameDock" />
 
+        <activity
+            android:name=".ui.NewsSettingsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.GameDock.Detail" />
+
         <service
             android:name=".track.NewsJobService"
             android:exported="false"

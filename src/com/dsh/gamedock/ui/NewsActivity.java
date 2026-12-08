@@ -188,21 +188,16 @@ public final class NewsActivity extends Activity {
         titleLp.rightMargin = Ui.dp(this, 168);
         bar.addView(titleBlock, titleLp);
 
-        // 全部已读放在首页顶栏，随手可点。
-        TextView readAll = Ui.text(this, "全部已读", 12f, theme.primary, Typeface.BOLD);
-        readAll.setGravity(Gravity.CENTER);
-        readAll.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
-        readAll.setClickable(true);
-        readAll.setFocusable(true);
-        readAll.setBackground(Ui.circleRipple(theme, theme.primary));
+        // 全部已读做成图标按钮，压在刷新左边。
+        View readAll = Ui.iconButton(this, theme, Icons.of("check"), 20,
+                theme.onSurfaceVariant, v -> {
+                    Db.get(this).markAllNewsRead();
+                    render();
+                    snackbar("已全部标记为已读");
+                });
         readAll.setContentDescription("全部标记为已读");
-        readAll.setOnClickListener(v -> {
-            Db.get(this).markAllNewsRead();
-            render();
-            snackbar("已全部标记为已读");
-        });
         FrameLayout.LayoutParams readAllLp = new FrameLayout.LayoutParams(
-                Ui.dp(this, 56), Ui.dp(this, 40), Gravity.END | Gravity.CENTER_VERTICAL);
+                Ui.dp(this, 44), Ui.dp(this, 44), Gravity.END | Gravity.CENTER_VERTICAL);
         readAllLp.rightMargin = Ui.dp(this, 52);
         bar.addView(readAll, readAllLp);
 
@@ -811,31 +806,8 @@ public final class NewsActivity extends Activity {
     // ------------------------------------------------------------------
 
     private void openSettings() {
-        Sheet sheet = new Sheet(this, theme, "资讯设置");
-        LinearLayout content = sheet.content();
-
-        content.addView(toggleRow("新资讯通知", Prefs.get().newsNotify(),
-                checked -> Prefs.get().setNewsNotify(checked)));
-        content.addView(Ui.divider(this, theme));
-        content.addView(toggleRow("详情页显示资讯", Prefs.get().detailNews(),
-                checked -> Prefs.get().setDetailNews(checked)));
-        content.addView(Ui.divider(this, theme));
-
-        LinearLayout openRow = Ui.row(this);
-        openRow.setGravity(Gravity.CENTER_VERTICAL);
-        openRow.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
-        openRow.addView(Ui.text(this, "默认打开", 13f, theme.onSurface, Typeface.NORMAL),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        SegmentedControl openSeg = new SegmentedControl(this, theme,
-                new String[]{"官网", "B站"}, Prefs.get().newsOpenBili() ? 1 : 0,
-                index -> Prefs.get().setNewsOpenBili(index == 1));
-        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
-                Ui.dp(this, 150), Ui.dp(this, 44));
-        openRow.addView(openSeg, segLp);
-        content.addView(openRow);
-        content.addView(Ui.divider(this, theme));
-
-        sheet.show();
+        startActivity(new android.content.Intent(this, NewsSettingsActivity.class));
+        overridePendingTransition(0, 0);
     }
 
     private View toggleRow(String label, boolean checked, M3Switch.OnCheckedChange onChange) {
