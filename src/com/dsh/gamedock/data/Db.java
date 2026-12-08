@@ -735,6 +735,16 @@ public final class Db extends SQLiteOpenHelper {
         return out;
     }
 
+    /** 最近一次游玩的包名（不限时间窗口，用于「继续游玩」续上）。 */
+    public String latestSessionPkg() {
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT pkg FROM sessions ORDER BY start_ms DESC LIMIT 1", null)) {
+            if (c.moveToNext()) return c.getString(0);
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
     public List<SessionRow> sessionsBetween(long from, long to) {
         ArrayList<SessionRow> out = new ArrayList<>();
         String sql = "SELECT pkg,start_ms,end_ms,heartbeat_ms FROM sessions "
