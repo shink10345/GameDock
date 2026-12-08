@@ -53,6 +53,7 @@ public final class Icons {
             case "remove": return R.drawable.ic_remove;
             case "edit": return R.drawable.ic_edit;
             case "lock": return R.drawable.ic_lock;
+            case "share": return R.drawable.ic_share;
             case "clean": return R.drawable.ic_cleaning_services;
             case "bug": return R.drawable.ic_bug_report;
             default: return R.drawable.ic_sports_esports;
