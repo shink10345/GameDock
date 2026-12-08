@@ -181,16 +181,8 @@ public final class ScreenshotsPage extends FrameLayout {
             renderEmpty();
             return;
         }
-        subtitle.setText("共 " + total + " 张 · " + (groups.size() - (hasOthers(groups) ? 1 : 0))
-                + " 个游戏");
+        subtitle.setText("共 " + total + " 张 · " + groups.size() + " 个游戏");
         for (Screenshots.Group group : groups) addGroup(group);
-    }
-
-    private boolean hasOthers(List<Screenshots.Group> groups) {
-        for (Screenshots.Group group : groups) {
-            if (group.pkg == null) return true;
-        }
-        return false;
     }
 
     private void renderEmpty() {
@@ -201,7 +193,8 @@ public final class ScreenshotsPage extends FrameLayout {
         card.addView(Ui.text(getContext(), "没有找到游戏截图",
                 15f, theme.onSurface, Typeface.BOLD));
         TextView body = Ui.text(getContext(),
-                "相册里还没有系统截屏，也没有游戏保存到相册的图片。",
+                "相册里还没有能确认属于游戏的截图：系统截屏要么文件名带游戏包名，"
+                        + "要么时间落在游玩区间；游戏自己保存到相册的图片也会显示。",
                 13f, theme.onSurfaceVariant, Typeface.NORMAL);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

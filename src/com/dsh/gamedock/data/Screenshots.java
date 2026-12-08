@@ -22,12 +22,16 @@ import java.util.Map;
 /**
  * 相册里的游戏截图：系统截屏（Screenshots 等目录）与游戏保存到相册的图片。
  *
- * <p>归组规则：目录名命中游戏名的（如 Pictures/某游戏/）直接归该游戏；系统截屏按截屏时间
- * 落在哪次游玩区间归组；都命不中的截屏放进「其他截图」。普通相册照片不展示。</p>
+ * <p>只看游戏截图：目录名命中游戏名的（如 Pictures/某游戏/）直接归该游戏；文件名带包名的
+ * 系统截屏按包名归组（不是游戏就丢弃）；无包名的系统截屏按截屏时间落在哪次游玩区间归组。
+ * 普通相册照片与别的应用的截屏都不展示。</p>
  */
 public final class Screenshots {
 
     private static final long CACHE_MS = 30_000L;
+    /** 匹配文件名里的包名 token（至少三段，如 com.taobao.taobao）。 */
+    private static final java.util.regex.Pattern PACKAGE_TOKEN = java.util.regex.Pattern.compile(
+            "(?:^|[^A-Za-z0-9.])([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+){2,})(?:[^A-Za-z0-9_]|$)");
     private static final long SESSION_GRACE_MS = 120_000L;
     private static List<Group> cache;
     private static long cachedAt;
@@ -116,7 +120,6 @@ public final class Screenshots {
         }
 
         Map<String, Group> groups = new HashMap<>();
-        Group others = new Group(null, "其他截图");
         String[] projection = Build.VERSION.SDK_INT >= 29
                 ? new String[]{MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME,
                 MediaStore.Images.Media.RELATIVE_PATH, MediaStore.Images.Media.DATE_TAKEN,
@@ -141,16 +144,21 @@ public final class Screenshots {
                     Shot shot = new Shot(id, name == null ? "" : name, path == null ? "" : path,
                             date, size, c.getInt(6), c.getInt(7));
 
-                    Game game = matchPackage(shot.name + " " + shot.path, byPkg);
-                    if (game == null) game = matchDirectory(shot.path, games);
+                    Game game = matchDirectory(shot.path, games);
+                    if (game == null) {
+                        // 文件名带包名：是游戏就归组，是别的应用（淘宝/设置等）直接丢弃。
+                        String token = packageToken(stripExtension(shot.name));
+                        if (token != null) {
+                            game = matchPackageToken(token, byPkg);
+                            if (game == null) continue;
+                        }
+                    }
                     if (game == null) {
                         if (!isSystemShot(shot)) continue;
                         String pkg = sessionPkg(sessions, shot.date);
-                        game = pkg == null ? null : byPkg.get(pkg);
-                        if (game == null) {
-                            others.shots.add(shot);
-                            continue;
-                        }
+                        if (pkg == null) continue;
+                        game = byPkg.get(pkg);
+                        if (game == null) continue;
                     }
                     Group group = groups.get(game.pkg);
                     if (group == null) {
@@ -166,7 +174,6 @@ public final class Screenshots {
 
         ArrayList<Group> out = new ArrayList<>(groups.values());
         out.sort((a, b) -> Long.compare(latest(b), latest(a)));
-        if (!others.shots.isEmpty()) out.add(others);
         return out;
     }
 
@@ -177,17 +184,35 @@ public final class Screenshots {
     }
 
     /** 部分系统截图的文件名带包名（如 Screenshot_…_com.game.pkg.jpg），比时间匹配可靠。 */
-    private static Game matchPackage(String text, Map<String, Game> byPkg) {
+    private static Game matchPackageToken(String token, Map<String, Game> byPkg) {
+        Game exact = byPkg.get(token);
+        if (exact != null) return exact;
+        // 官服 / B 服这类同一游戏的多包名：按前缀认成同一个游戏。
         Game best = null;
         int bestLength = 0;
         for (Map.Entry<String, Game> entry : byPkg.entrySet()) {
             String pkg = entry.getKey();
-            if (pkg.length() >= 6 && pkg.length() > bestLength && text.contains(pkg)) {
+            if ((pkg.startsWith(token + ".") || token.startsWith(pkg + "."))
+                    && pkg.length() > bestLength) {
                 best = entry.getValue();
                 bestLength = pkg.length();
             }
         }
         return best;
+    }
+
+    /** 从文件名里取出形如 com.game.pkg 的包名 token；没有则返回 null。 */
+    private static String packageToken(String name) {
+        if (name == null || name.isEmpty()) return null;
+        java.util.regex.Matcher matcher = PACKAGE_TOKEN.matcher(name);
+        return matcher.find() ? matcher.group(1).toLowerCase(Locale.ROOT) : null;
+    }
+
+    private static String stripExtension(String name) {
+        if (name == null) return "";
+        int dot = name.lastIndexOf('.');
+        if (dot > 0 && name.length() - dot <= 6) return name.substring(0, dot);
+        return name;
     }
 
     private static Game matchDirectory(String path, List<Game> games) {
