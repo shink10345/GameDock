@@ -588,10 +588,13 @@ public final class GameScreenshotsActivity extends Activity {
     }
 
     private void showDatePicker() {
-        java.time.LocalDate today = java.time.LocalDate.now();
-        new android.app.DatePickerDialog(this,
-                (view, year, month, day) -> jumpToDate(year, month, day),
-                today.getYear(), today.getMonthValue() - 1, today.getDayOfMonth()).show();
+        java.util.Set<java.time.LocalDate> marked = new java.util.HashSet<>();
+        for (Screenshots.Shot shot : shots) {
+            marked.add(java.time.Instant.ofEpochMilli(shot.date)
+                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate());
+        }
+        new com.dsh.gamedock.ui.widget.CalendarDialog(this, theme, marked,
+                (year, month, day) -> jumpToDate(year, month, day)).show();
     }
 
     private void jumpToDate(int year, int month, int day) {
