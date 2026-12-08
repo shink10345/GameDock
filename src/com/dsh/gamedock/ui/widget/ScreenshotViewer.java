@@ -44,6 +44,7 @@ public final class ScreenshotViewer extends FrameLayout {
     private final TextView infoMeta;
     private final TextView infoName;
     private final int pageWidth;
+    private final com.dsh.gamedock.ui.theme.Theme theme;
     private final int maxPx;
     private final int lowPx;
     private Listener listener;
@@ -57,6 +58,7 @@ public final class ScreenshotViewer extends FrameLayout {
     public ScreenshotViewer(Activity activity, int pageWidth) {
         super(activity);
         this.pageWidth = pageWidth;
+        this.theme = com.dsh.gamedock.ui.theme.Theme.get(activity);
         this.maxPx = Math.max(pageWidth, activity.getResources()
                 .getDisplayMetrics().heightPixels);
         this.lowPx = Math.max(480, maxPx / 3);
@@ -272,6 +274,10 @@ public final class ScreenshotViewer extends FrameLayout {
             final ImageView page = new ImageView(getContext());
             page.setScaleType(ImageView.ScaleType.FIT_CENTER);
             page.setOnClickListener(v -> toggleBars());
+            page.setOnLongClickListener(v -> {
+                showActionsDialog();
+                return true;
+            });
             row.addView(page, new LinearLayout.LayoutParams(
                     pageWidth, ViewGroup.LayoutParams.MATCH_PARENT));
             final Screenshots.Shot shot = shots.get(i);
@@ -291,6 +297,74 @@ public final class ScreenshotViewer extends FrameLayout {
         int x = page * pageWidth;
         if (animate) pager.smoothScrollTo(x, 0);
         else pager.scrollTo(x, 0);
+    }
+
+    /** 长按图片：弹出分享 / 删除。 */
+    private void showActionsDialog() {
+        final Screenshots.Shot shot = currentShot();
+        if (shot == null) return;
+        final android.app.Dialog dialog = new android.app.Dialog(getContext(),
+                com.dsh.gamedock.R.style.Theme_GameDock_Dialog);
+        LinearLayout card = new LinearLayout(getContext());
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.rounded(getContext(), theme.surfaceContainerHigh, 28));
+        card.setPadding(Ui.dp(getContext(), 24), Ui.dp(getContext(), 22),
+                Ui.dp(getContext(), 24), Ui.dp(getContext(), 14));
+
+        TextView title = Ui.text(getContext(), "这张截图", 22f, theme.onSurface, Typeface.BOLD);
+        card.addView(title);
+        TextView name = Ui.text(getContext(), shot.name, 12f, theme.onSurfaceVariant,
+                Typeface.NORMAL);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.topMargin = Ui.dp(getContext(), 8);
+        card.addView(name, nlp);
+
+        LinearLayout actions = new LinearLayout(getContext());
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.END);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        alp.topMargin = Ui.dp(getContext(), 18);
+        card.addView(actions, alp);
+
+        TextView share = dialogButton("分享", theme.primary, () -> {
+            dialog.dismiss();
+            if (shareAction != null) shareAction.run();
+        });
+        actions.addView(share, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(getContext(), 44)));
+        TextView delete = dialogButton("删除", theme.error, () -> {
+            dialog.dismiss();
+            if (deleteAction != null) deleteAction.run();
+        });
+        actions.addView(delete, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(getContext(), 44)));
+
+        dialog.setContentView(card);
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0.34f);
+            window.setGravity(Gravity.CENTER);
+            window.setWindowAnimations(0);
+        }
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.show();
+    }
+
+    private TextView dialogButton(String text, int color, Runnable action) {
+        TextView view = Ui.text(getContext(), text, 14f, color, Typeface.BOLD);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(Ui.dp(getContext(), 16), 0, Ui.dp(getContext(), 16), 0);
+        view.setClickable(true);
+        view.setFocusable(true);
+        view.setBackground(Ui.circleRipple(theme, color));
+        view.setOnClickListener(v -> action.run());
+        return view;
     }
 
     private void updateCounter(int page, int total) {
@@ -317,8 +391,16 @@ public final class ScreenshotViewer extends FrameLayout {
     private void showBars(boolean visible) {
         barsVisible = visible;
         float alpha = visible ? 1f : 0f;
-        topBar.animate().alpha(alpha).setDuration(Motion.duration(180)).start();
-        bottomBar.animate().alpha(alpha).setDuration(Motion.duration(180)).start();
+        topBar.animate().alpha(alpha).setDuration(Motion.duration(180))
+                .withEndAction(() -> topBar.setVisibility(visible ? View.VISIBLE : View.INVISIBLE))
+                .start();
+        bottomBar.animate().alpha(alpha).setDuration(Motion.duration(180))
+                .withEndAction(() -> bottomBar.setVisibility(visible ? View.VISIBLE : View.INVISIBLE))
+                .start();
+        if (visible) {
+            topBar.setVisibility(View.VISIBLE);
+            bottomBar.setVisibility(View.VISIBLE);
+        }
     }
 
     public void show() {
