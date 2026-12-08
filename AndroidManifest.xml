@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <!-- 截图删除：申请「所有文件访问」后由应用内确认直接删除，不再每次弹系统确认 -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <application
         android:name=".App"
@@ -38,12 +40,12 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.GameDock" />
 
-        <!-- 关闭预测性返回：退出动画自己控制（缩回缩略图），避免系统返回预览叠加。 -->
+        <!-- 关闭预测性返回、半透明窗口：退出动画自己控制（黑底淡出 + 缩回缩略图），避免生硬切回。 -->
         <activity
             android:name=".ui.ScreenshotsActivity"
             android:exported="false"
             android:enableOnBackInvokedCallback="false"
-            android:theme="@style/Theme.GameDock" />
+            android:theme="@style/Theme.GameDock.Detail" />
 
         <activity
             android:name=".ui.SysProcActivity"

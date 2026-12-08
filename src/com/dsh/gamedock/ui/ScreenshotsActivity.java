@@ -1,16 +1,18 @@
 package com.dsh.gamedock.ui;
 
 import android.app.Activity;
-import android.app.PendingIntent;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Build;
-import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -31,7 +33,6 @@ import com.dsh.gamedock.ui.widget.ZoomableImageView;
 import com.dsh.gamedock.util.ShotThumbs;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -47,7 +48,6 @@ public final class ScreenshotsActivity extends Activity {
     public static final String EXTRA_SHOT = "shot";
     /** 缩略图在屏幕上的矩形（left, top, width, height），退出时缩回这里。 */
     public static final String EXTRA_BOUNDS = "bounds";
-    private static final int REQ_DELETE = 2001;
     /** 进入/退出动画时长：接近系统默认转场，两个方向一致，不会一头快一头慢。 */
     private static final long ENTER_MS = 220;
     private static final long EXIT_MS = 220;
@@ -62,8 +62,10 @@ public final class ScreenshotsActivity extends Activity {
     private TextView timeText;
     private TextView metaText;
     private TextView nameText;
+    private View rootView;
     private int[] originBounds;
     private boolean entered;
+    private boolean awaitingAccess;
     private int index;
     private int loadToken;
     private boolean barsVisible = true;
@@ -95,12 +97,15 @@ public final class ScreenshotsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         theme = Theme.get(this);
-        originBounds = getIntent().getIntArrayExtra(EXTRA_BOUNDS);
         setupWindow();
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
+        originBounds = getIntent().getIntArrayExtra(EXTRA_BOUNDS);
+        // 有缩略图原点时从透明窗口淡入；没有原点（查看全部）直接黑底。
+        if (originBounds == null) root.setAlpha(1f);
         setContentView(root);
+        rootView = root;
 
         image = new ZoomableImageView(this);
         image.setListener(new ZoomableImageView.Listener() {
@@ -334,43 +339,144 @@ public final class ScreenshotsActivity extends Activity {
         }
     }
 
-    private void confirmDelete() {
-        if (closing || shots.isEmpty()) return;
-        final Screenshots.Shot shot = shots.get(index);
+    /** 有「所有文件访问」权限时，删除不再走系统逐次确认。 */
+    private boolean hasFileAccess() {
         if (Build.VERSION.SDK_INT >= 30) {
-            // 系统删除确认已经问过一次，不再叠一层应用内确认。
-            deleteShot(shot);
-            return;
+            return Environment.isExternalStorageManager();
         }
-        new M3Dialog(this, theme, "删除这张截图？", "将从相册中永久删除，无法恢复。",
-                "取消", "删除", theme.error, () -> deleteShot(shot)).show();
+        return true;
     }
 
-    private void deleteShot(final Screenshots.Shot shot) {
-        if (Build.VERSION.SDK_INT >= 30) {
-            try {
-                PendingIntent request = MediaStore.createDeleteRequest(getContentResolver(),
-                        Collections.singletonList(shot.uri()));
-                startIntentSenderForResult(request.getIntentSender(), REQ_DELETE, null, 0, 0, 0);
-            } catch (Throwable t) {
-                toast("无法发起删除");
-            }
-        } else {
-            try {
-                int rows = getContentResolver().delete(shot.uri(), null, null);
-                if (rows > 0) afterDelete(shot);
-                else toast("删除失败");
-            } catch (Throwable t) {
-                toast("删除失败");
-            }
+    private void confirmDelete() {
+        if (closing || shots.isEmpty()) return;
+        if (!hasFileAccess()) {
+            showFileAccessDialog();
+            return;
         }
+        final Screenshots.Shot shot = shots.get(index);
+        showDeleteDialog(shot);
+    }
+
+    /** 未授权时的引导：去系统设置开启「所有文件访问」。 */
+    private void showFileAccessDialog() {
+        new M3Dialog(this, theme, "需要文件访问权限",
+                "允许游迹访问手机文件后，删除截图只需在这里确认一次，不会再弹出系统确认框。",
+                "取消", "去开启", theme.primary, () -> {
+                    awaitingAccess = true;
+                    try {
+                        startActivity(new Intent(
+                                android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (Throwable t) {
+                        try {
+                            startActivity(new Intent(android.provider.Settings
+                                    .ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                        } catch (Throwable ignored) {
+                            toast("无法打开权限设置");
+                        }
+                    }
+                }).show();
+    }
+
+    /** 删除确认：缩略图 + 文件名 + 永久删除提示，确认后直接删。 */
+    private void showDeleteDialog(final Screenshots.Shot shot) {
+        final Dialog dialog = new Dialog(this, R.style.Theme_GameDock_Dialog);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.rounded(this, theme.surfaceContainerHigh, M3E.SHAPE_XL));
+        card.setPadding(Ui.dp(this, 24), Ui.dp(this, 24), Ui.dp(this, 24), Ui.dp(this, 12));
+
+        int size = Ui.dp(this, 88);
+        ImageView thumb = new ImageView(this);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumb.setBackground(Ui.rounded(this, theme.surfaceContainerHighest, M3E.SHAPE_S));
+        thumb.setClipToOutline(true);
+        ShotThumbs.load(thumb, shot, size * 2);
+        card.addView(thumb, new LinearLayout.LayoutParams(size, size));
+
+        TextView title = Ui.text(this, "删除这张截图？",
+                M3E.TITLE_LARGE, theme.onSurface, Typeface.BOLD);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = Ui.dp(this, 16);
+        card.addView(title, tlp);
+
+        TextView name = Ui.text(this, shot.name,
+                M3E.BODY_SMALL, theme.onSurfaceVariant, Typeface.NORMAL);
+        name.setMaxLines(2);
+        name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.topMargin = Ui.dp(this, 6);
+        card.addView(name, nlp);
+
+        TextView warn = Ui.text(this, "从此设备永久删除，无法恢复。",
+                M3E.BODY_MEDIUM, theme.error, Typeface.NORMAL);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wlp.topMargin = Ui.dp(this, 10);
+        card.addView(warn, wlp);
+
+        LinearLayout actions = Ui.row(this);
+        actions.setGravity(Gravity.END);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        alp.topMargin = Ui.dp(this, 18);
+        card.addView(actions, alp);
+
+        TextView cancel = dialogButton("取消", theme.primary, () -> dialog.dismiss());
+        actions.addView(cancel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 44)));
+        TextView delete = dialogButton("删除", theme.error, () -> {
+            dialog.dismiss();
+            deleteNow(shot);
+        });
+        actions.addView(delete, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 44)));
+
+        dialog.setContentView(card);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0.34f);
+            window.setGravity(Gravity.CENTER);
+            window.setWindowAnimations(0);
+        }
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.show();
+    }
+
+    private TextView dialogButton(String text, int color, Runnable action) {
+        TextView view = Ui.text(this, text, M3E.LABEL_LARGE, color, Typeface.BOLD);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
+        view.setClickable(true);
+        view.setFocusable(true);
+        view.setBackground(Ui.circleRipple(theme, color));
+        view.setOnClickListener(v -> action.run());
+        return view;
+    }
+
+    private void deleteNow(final Screenshots.Shot shot) {
+        try {
+            int rows = getContentResolver().delete(shot.uri(), null, null);
+            if (rows > 0) {
+                afterDelete(shot);
+                return;
+            }
+        } catch (Throwable ignored) {
+            // 落到下面统一提示。
+        }
+        toast("删除失败：没有文件访问权限");
     }
 
     @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_DELETE && resultCode == RESULT_OK && !shots.isEmpty()) {
-            afterDelete(shots.get(index));
+    protected void onResume() {
+        super.onResume();
+        if (awaitingAccess && hasFileAccess()) {
+            awaitingAccess = false;
+            toast("文件访问权限已开启，可以删除截图了");
         }
     }
 
@@ -400,6 +506,7 @@ public final class ScreenshotsActivity extends Activity {
     private void playEnter() {
         float[] from = thumbnailTransform();
         if (from == null) {
+            rootView.setAlpha(1f);
             image.setAlpha(1f);
             return;
         }
@@ -407,7 +514,9 @@ public final class ScreenshotsActivity extends Activity {
         image.setScaleY(from[0]);
         image.setTranslationX(from[1]);
         image.setTranslationY(from[2]);
-        image.setAlpha(0.55f);
+        image.setAlpha(0.6f);
+        // 黑底从透明淡入：从缩略图页过渡过来不闪黑，像图库的共享元素。
+        rootView.animate().alpha(1f).setDuration(Motion.duration(120)).start();
         image.animate().scaleX(1f).scaleY(1f)
                 .translationX(0f).translationY(0f).alpha(1f)
                 .setDuration(Motion.duration(ENTER_MS)).setInterpolator(Motion.EMPHASIZED)
@@ -442,7 +551,7 @@ public final class ScreenshotsActivity extends Activity {
         float scale = to != null ? to[0] : 0.86f;
         float targetX = to != null ? to[1] : 0f;
         float targetY = to != null ? to[2] : 0f;
-        float alpha = to != null ? 0.2f : 0f;
+        float alpha = to != null ? 0.5f : 0f;
         image.animate().scaleX(scale).scaleY(scale)
                 .translationX(targetX).translationY(targetY).alpha(alpha)
                 .setDuration(Motion.duration(EXIT_MS)).setInterpolator(Motion.ACCELERATE)
@@ -450,5 +559,8 @@ public final class ScreenshotsActivity extends Activity {
                     finish();
                     overridePendingTransition(0, 0);
                 }).start();
+        // 黑底最后 120ms 淡出，露出下面的缩略图页，退出是渐隐不是硬切。
+        rootView.animate().alpha(0f).setDuration(Motion.duration(120))
+                .setStartDelay(Motion.duration(80)).start();
     }
 }
