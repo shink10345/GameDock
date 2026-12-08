@@ -225,16 +225,16 @@ public final class GameScreenshotsActivity extends Activity {
         if (closing) return;
         closing = true;
         long dur = Motion.duration(EXIT_BASE_MS);
+        // 分两段：前 6/10 内容缩小淡出（内容先没），后 4/10 遮罩淡出（背景后没）。
         columnView.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f)
                 .translationY(Ui.dp(this, 16))
-                .setDuration(dur).setInterpolator(Motion.ACCELERATE)
+                .setDuration(dur * 6 / 10).setInterpolator(Motion.ACCELERATE).start();
+        maskView.animate().alpha(0f).setDuration(dur * 4 / 10)
+                .setStartDelay(dur * 6 / 10)
                 .withEndAction(() -> {
                     finish();
                     overridePendingTransition(0, 0);
                 }).start();
-        // 内容先缩回，遮罩只在后半段淡出，背景最后消失。
-        maskView.animate().alpha(0f).setDuration(dur / 2)
-                .setStartDelay(dur / 2).start();
     }
 
     private LinearLayout buildSelectionBar() {

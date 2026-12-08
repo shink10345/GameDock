@@ -572,17 +572,16 @@ public final class ScreenshotsActivity extends Activity {
         float scale = to != null ? to[0] : 0.86f;
         float targetX = to != null ? to[1] : 0f;
         float targetY = to != null ? to[2] : 0f;
-        float alpha = to != null ? 0.35f : 0f;
         long dur = Motion.duration(EXIT_BASE_MS);
+        // 分两段：前 6/10 图片缩小淡出（图先没），后 4/10 黑遮罩淡出露出列表（背景后没）。
         image.animate().scaleX(scale).scaleY(scale)
-                .translationX(targetX).translationY(targetY).alpha(alpha)
-                .setDuration(dur).setInterpolator(Motion.ACCELERATE)
+                .translationX(targetX).translationY(targetY).alpha(0f)
+                .setDuration(dur * 6 / 10).setInterpolator(Motion.ACCELERATE).start();
+        maskView.animate().alpha(0f).setDuration(dur * 4 / 10)
+                .setStartDelay(dur * 6 / 10)
                 .withEndAction(() -> {
                     finish();
                     overridePendingTransition(0, 0);
                 }).start();
-        // 图片先缩回（整段可见），黑遮罩只在后半段淡出，背景最后消失。
-        maskView.animate().alpha(0f).setDuration(dur / 2)
-                .setStartDelay(dur / 2).start();
     }
 }
