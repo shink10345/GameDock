@@ -211,6 +211,7 @@ public final class MainActivity extends Activity implements Host {
                             View oldRoot, float centerX, float centerY) {
         theme = Theme.get(this);
         final StatsPage oldStats = statsPage;
+        final ScreenshotsPage oldScreenshots = screenshotsPage;
         final int settingsSub = settingsPage != null ? settingsPage.subPage() : -1;
         final FrameLayout scene = new FrameLayout(this);
         scene.setBackgroundColor(theme.surface);
@@ -296,15 +297,16 @@ public final class MainActivity extends Activity implements Host {
             int height = scene.getHeight();
             if (width <= 0 || height <= 0) {
                 scene.postDelayed(() -> revealScene(scene, previous, oldStats,
-                        centerX, centerY), 16);
+                        oldScreenshots, centerX, centerY), 16);
                 return;
             }
-            revealScene(scene, previous, oldStats, centerX, centerY);
+            revealScene(scene, previous, oldStats, oldScreenshots, centerX, centerY);
         });
     }
 
     private void revealScene(final FrameLayout scene, final View oldRoot,
-                             final StatsPage oldStats, float centerX, float centerY) {
+                             final StatsPage oldStats, final ScreenshotsPage oldScreenshots,
+                             float centerX, float centerY) {
         if (!alive() || scene.getParent() == null) return;
         int width = scene.getWidth();
         int height = scene.getHeight();
@@ -330,6 +332,7 @@ public final class MainActivity extends Activity implements Host {
                 } catch (Throwable ignored) {
                 }
                 if (oldStats != null) oldStats.dispose();
+                if (oldScreenshots != null) oldScreenshots.dispose();
                 sceneHost.setBackgroundColor(theme.surface);
                 getWindow().setBackgroundDrawable(
                         new android.graphics.drawable.ColorDrawable(theme.surface));
@@ -382,6 +385,8 @@ public final class MainActivity extends Activity implements Host {
                 contentHost.setCurrent(current, false);
             });
         }
+        // 从截图查看页返回时刷新截图页（删除 / 新增图片要立刻反映出来）。
+        if (current == 2 && screenshotsPage != null) screenshotsPage.onShown();
         checkStartupUpdate();
         internalNavigation = false;
         if (libraryPage != null) {

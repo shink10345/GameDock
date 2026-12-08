@@ -41,8 +41,14 @@ public final class ScreenshotsPage extends FrameLayout {
     private final LinearLayout content;
     private final TextView subtitle;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final android.os.Handler mainHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private final android.database.ContentObserver albumObserver;
     private int loadToken;
     private boolean requesting;
+    private boolean refreshQueued;
+    /** 上次渲染的内容签名：没变化就不重建，避免切页/刷新时闪烁和滚动位置丢失。 */
+    private String lastSignature = "";
 
     public ScreenshotsPage(Context context, Host host) {
         super(context);
@@ -87,6 +93,32 @@ public final class ScreenshotsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // 相册有增删（截屏、删图、回收站清空）时清缓存并刷新，别等 30 秒缓存过期。
+        albumObserver = new android.database.ContentObserver(mainHandler) {
+            @Override
+            public void onChange(boolean selfChange) {
+                Screenshots.invalidate();
+                scheduleRefresh();
+            }
+        };
+        try {
+            context.getContentResolver().registerContentObserver(
+                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    true, albumObserver);
+        } catch (Throwable ignored) {
+            // 注册失败时退化为 30 秒缓存 / 手动刷新。
+        }
+    }
+
+    /** 相册变更回调可能一次来好几条，合并成一次刷新。 */
+    private void scheduleRefresh() {
+        if (refreshQueued) return;
+        refreshQueued = true;
+        mainHandler.postDelayed(() -> {
+            refreshQueued = false;
+            if (isShown()) load(false);
+        }, 500);
     }
 
     public void onShown() {
@@ -109,6 +141,11 @@ public final class ScreenshotsPage extends FrameLayout {
     }
 
     public void dispose() {
+        try {
+            getContext().getContentResolver().unregisterContentObserver(albumObserver);
+        } catch (Throwable ignored) {
+            // 已经注销过就忽略。
+        }
         executor.shutdownNow();
     }
 
@@ -136,6 +173,7 @@ public final class ScreenshotsPage extends FrameLayout {
     }
 
     private void renderPermission() {
+        lastSignature = "";
         content.removeAllViews();
         subtitle.setText("相册里的截屏与游戏截图，按游戏归组");
         LinearLayout card = Ui.column(getContext());
@@ -173,16 +211,29 @@ public final class ScreenshotsPage extends FrameLayout {
     }
 
     private void render(List<Screenshots.Group> groups) {
-        content.removeAllViews();
         int total = 0;
-        for (Screenshots.Group group : groups) total += group.shots.size();
-        if (total == 0) {
+        StringBuilder signature = new StringBuilder();
+        for (Screenshots.Group group : groups) {
+            total += group.shots.size();
+            signature.append(group.pkg).append(':').append(group.shots.size()).append('|');
+        }
+        String next = signature.toString();
+        if (total > 0) {
+            subtitle.setText("共 " + total + " 张 · " + groups.size() + " 个游戏");
+        } else {
             subtitle.setText("相册里的截屏与游戏截图，按游戏归组");
+        }
+        // 内容没变就保留现有视图（滚动位置、缩略图都在），只更新副标题。
+        if (next.equals(lastSignature) && content.getChildCount() > 0) return;
+        lastSignature = next;
+        int keepScroll = scroll.getScrollY();
+        content.removeAllViews();
+        if (total == 0) {
             renderEmpty();
             return;
         }
-        subtitle.setText("共 " + total + " 张 · " + groups.size() + " 个游戏");
         for (Screenshots.Group group : groups) addGroup(group);
+        if (keepScroll > 0) scroll.post(() -> scroll.scrollTo(0, keepScroll));
     }
 
     private void renderEmpty() {

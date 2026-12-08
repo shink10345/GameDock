@@ -94,6 +94,12 @@ public final class Screenshots {
         activity.requestPermissions(permissions(), requestCode);
     }
 
+    /** 相册有增删时调用：清掉缓存，下一次 load 重新扫描。 */
+    public static synchronized void invalidate() {
+        cache = null;
+        cachedAt = 0;
+    }
+
     /** 后台线程调用：按游戏归组后的截图，组内按时间倒序。 */
     public static synchronized List<Group> load(Context context, boolean refresh) {
         int uid = Process.myUid();

@@ -41,6 +41,7 @@ public final class ZoomableImageView extends ImageView {
     private float lastTapX;
     private float lastTapY;
     private boolean multiTouch;
+    private boolean touchEnabled = true;
 
     public ZoomableImageView(Context context) {
         super(context);
@@ -64,6 +65,11 @@ public final class ZoomableImageView extends ImageView {
 
     public void setListener(Listener listener) {
         this.listener = listener;
+    }
+
+    /** 退出动画期间关掉手势，避免和缩放/平移动画打架。 */
+    public void setTouchEnabled(boolean enabled) {
+        touchEnabled = enabled;
     }
 
     public boolean isZoomed() {
@@ -115,6 +121,7 @@ public final class ZoomableImageView extends ImageView {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (!touchEnabled) return false;
         scaleDetector.onTouchEvent(event);
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:

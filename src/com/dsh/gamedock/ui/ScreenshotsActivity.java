@@ -46,6 +46,8 @@ public final class ScreenshotsActivity extends Activity {
     public static final String EXTRA_PKG = "pkg";
     /** 打开时定位到的那一张（截图 id）。 */
     public static final String EXTRA_SHOT = "shot";
+    /** 缩略图在屏幕上的矩形（left, top, width, height），退出时缩回这里。 */
+    public static final String EXTRA_BOUNDS = "bounds";
     private static final int REQ_DELETE = 2001;
 
     private final ExecutorService io = Executors.newFixedThreadPool(2);
@@ -58,6 +60,7 @@ public final class ScreenshotsActivity extends Activity {
     private TextView timeText;
     private TextView metaText;
     private TextView nameText;
+    private int[] originBounds;
     private int index;
     private int loadToken;
     private boolean barsVisible = true;
@@ -76,6 +79,10 @@ public final class ScreenshotsActivity extends Activity {
         Activity activity = (Activity) context;
         Bundle options = null;
         if (origin != null && origin.getWidth() > 0 && origin.getHeight() > 0) {
+            int[] location = new int[2];
+            origin.getLocationOnScreen(location);
+            intent.putExtra(EXTRA_BOUNDS, new int[]{location[0], location[1],
+                    origin.getWidth(), origin.getHeight()});
             options = ActivityOptions.makeScaleUpAnimation(origin, 0, 0,
                     origin.getWidth(), origin.getHeight()).toBundle();
         }
@@ -87,6 +94,7 @@ public final class ScreenshotsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         theme = Theme.get(this);
+        originBounds = getIntent().getIntArrayExtra(EXTRA_BOUNDS);
         setupWindow();
 
         FrameLayout root = new FrameLayout(this);
@@ -355,6 +363,7 @@ public final class ScreenshotsActivity extends Activity {
     }
 
     private void afterDelete(Screenshots.Shot shot) {
+        Screenshots.invalidate();
         int position = shots.indexOf(shot);
         if (position < 0) return;
         shots.remove(position);
@@ -378,11 +387,28 @@ public final class ScreenshotsActivity extends Activity {
     private void closeActivity() {
         if (closing) return;
         closing = true;
-        image.animate().cancel();
+        image.setTouchEnabled(false);
         topBar.animate().alpha(0f).setDuration(Motion.duration(120)).start();
         bottomBar.animate().alpha(0f).setDuration(Motion.duration(120)).start();
-        image.animate().scaleX(0.86f).scaleY(0.86f).alpha(0f)
-                .setDuration(Motion.duration(200)).setInterpolator(Motion.ACCELERATE)
+
+        int width = image.getWidth();
+        int height = image.getHeight();
+        float scale = 0.86f;
+        float targetX = 0f;
+        float targetY = 0f;
+        float alpha = 0f;
+        if (originBounds != null && originBounds[2] > 0 && originBounds[3] > 0
+                && width > 0 && height > 0) {
+            // 缩回缩略图：等比缩放到缩略图大小，并平移到它的中心。
+            scale = Math.min((float) originBounds[2] / width, (float) originBounds[3] / height);
+            scale = Math.max(0.15f, Math.min(1f, scale));
+            targetX = originBounds[0] + originBounds[2] / 2f - width / 2f;
+            targetY = originBounds[1] + originBounds[3] / 2f - height / 2f;
+            alpha = 0.2f;
+        }
+        image.animate().scaleX(scale).scaleY(scale)
+                .translationX(targetX).translationY(targetY).alpha(alpha)
+                .setDuration(Motion.duration(240)).setInterpolator(Motion.ACCELERATE)
                 .withEndAction(() -> {
                     overridePendingTransition(0, 0);
                     finish();
