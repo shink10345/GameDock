@@ -406,6 +406,32 @@ public final class LibraryRepository {
         return out;
     }
 
+    /**
+     * 最近 weeks 周（含本周）每天的总时长，从「最早那周的周一」到今天；
+     * 返回长度 weeks*7，未来几天为 0。已卸载/隐藏游戏不计。
+     */
+    public long[] dailyTotals(int weeks, long now) {
+        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+        java.time.LocalDate today = java.time.Instant.ofEpochMilli(now)
+                .atZone(zone).toLocalDate();
+        java.time.LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1);
+        java.time.LocalDate start = monday.minusWeeks(Math.max(0, weeks - 1));
+        long[] out = new long[Math.max(1, weeks) * 7];
+        long from = start.atStartOfDay(zone).toInstant().toEpochMilli();
+        Map<String, Game> games = db.gameMap();
+        for (SessionRow row : db.sessionsBetween(from, now)) {
+            Game game = games.get(row.pkg);
+            if (game == null || game.hidden || !game.installed) continue;
+            long s = Math.max(from, row.start);
+            long e = Math.min(now, row.effectiveEnd(now));
+            if (e <= s) continue;
+            java.time.LocalDate day = java.time.Instant.ofEpochMilli(s).atZone(zone).toLocalDate();
+            int index = (int) java.time.temporal.ChronoUnit.DAYS.between(start, day);
+            if (index >= 0 && index < out.length) out[index] += e - s;
+        }
+        return out;
+    }
+
     public Stats stats(StatRange range) {
         long now = System.currentTimeMillis();
         db.closeStale(now, 120_000L);

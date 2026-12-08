@@ -20,7 +20,7 @@ import com.dsh.gamedock.ui.Motion;
 import com.dsh.gamedock.ui.Ui;
 import com.dsh.gamedock.ui.theme.Theme;
 import com.dsh.gamedock.ui.widget.BarChart;
-import com.dsh.gamedock.ui.widget.DotChart;
+import com.dsh.gamedock.ui.widget.HeatmapChart;
 import com.dsh.gamedock.ui.widget.HourBars;
 import com.dsh.gamedock.ui.widget.M3Button;
 import com.dsh.gamedock.ui.widget.SegmentedControl;
@@ -46,7 +46,7 @@ public final class StatsPage extends FrameLayout {
     private final TextView listCount;
     private final TextView footer;
     private final BarChart chart;
-    private final DotChart dotChart;
+    private final HeatmapChart heatmapChart;
     private final TextView monthToggle;
     private boolean monthlyMode;
     private boolean monthlyLoaded;
@@ -379,12 +379,12 @@ public final class StatsPage extends FrameLayout {
         chartLp.topMargin = Ui.dp(context, 6);
         chartCard.addView(chart, chartLp);
 
-        dotChart = new DotChart(context, theme);
-        dotChart.setVisibility(View.GONE);
+        heatmapChart = new HeatmapChart(context, theme);
+        heatmapChart.setVisibility(View.GONE);
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dotLp.topMargin = Ui.dp(context, 8);
-        chartCard.addView(dotChart, dotLp);
+        chartCard.addView(heatmapChart, dotLp);
 
         bucketText = Ui.text(context, "点按柱形查看该时段时长", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
@@ -683,8 +683,8 @@ public final class StatsPage extends FrameLayout {
         monthToggle.setText(monthlyMode ? "按范围" : "按月");
         chart.setVisibility(monthlyMode ? View.GONE : View.VISIBLE);
         bucketText.setVisibility(monthlyMode ? View.GONE : View.VISIBLE);
-        dotChart.setVisibility(monthlyMode ? View.VISIBLE : View.GONE);
-        chartCaption.setText(monthlyMode ? "最近 12 个月" : lastCaption);
+        heatmapChart.setVisibility(monthlyMode ? View.VISIBLE : View.GONE);
+        chartCaption.setText(monthlyMode ? "最近一年 · 每日时长" : lastCaption);
         if (monthlyMode) ensureMonthly();
     }
 
@@ -692,13 +692,12 @@ public final class StatsPage extends FrameLayout {
         if (monthlyLoaded) return;
         monthlyLoaded = true;
         executor.execute(() -> {
-            long[] values = host.repo().monthlyTotals(12, System.currentTimeMillis());
+            long now = System.currentTimeMillis();
+            long[] values = host.repo().dailyTotals(52, now);
             java.time.LocalDate today = java.time.LocalDate.now();
-            String[] labels = new String[12];
-            for (int i = 0; i < 12; i++) {
-                labels[i] = today.minusMonths(11 - i).getMonthValue() + "月";
-            }
-            post(() -> dotChart.setData(values, labels));
+            java.time.LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1);
+            java.time.LocalDate first = monday.minusWeeks(51);
+            post(() -> heatmapChart.setData(values, first));
         });
     }
 
@@ -824,7 +823,7 @@ public final class StatsPage extends FrameLayout {
         updateLengthBar(stats.lengthBuckets);
 
         lastCaption = stats.frame.caption;
-        chartCaption.setText(monthlyMode ? "最近 12 个月" : lastCaption);
+        chartCaption.setText(monthlyMode ? "最近一年 · 每日时长" : lastCaption);
         chartValues = stats.buckets;
         labelsCache = stats.frame.labels;
         chart.setData(stats.buckets, stats.frame.labels);
