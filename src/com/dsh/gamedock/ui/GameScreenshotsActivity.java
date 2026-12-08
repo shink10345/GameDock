@@ -74,6 +74,22 @@ public final class GameScreenshotsActivity extends Activity {
     private int loadToken;
     private String lastSignature = "";
 
+    /** 交给系统相册查看：滑动、缩放、分享、删除都由系统处理。 */
+    public static void openInGallery(Context context, Screenshots.Shot shot) {
+        Intent view = new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(shot.uri(), "image/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            if (!(context instanceof Activity)) {
+                view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            context.startActivity(view);
+        } catch (Throwable t) {
+            android.widget.Toast.makeText(context, "没有可以打开图片的应用",
+                    android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
     public static void open(Context context, String pkg) {
         Intent intent = new Intent(context, GameScreenshotsActivity.class)
                 .putExtra(EXTRA_PKG, pkg);
@@ -433,7 +449,7 @@ public final class GameScreenshotsActivity extends Activity {
         cell.setContentDescription("查看截图");
         cell.setOnClickListener(v -> {
             if (selecting) toggleSelect(shot.id);
-            else ScreenshotsActivity.open(this, pkg, shot.id, cell);
+            else openInGallery(this, shot);
         });
         cell.setOnLongClickListener(v -> {
             if (!selecting) {

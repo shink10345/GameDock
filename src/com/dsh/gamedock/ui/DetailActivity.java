@@ -484,7 +484,7 @@ public final class DetailActivity extends Activity {
             cell.setContentDescription("查看截图");
             cell.setOnClickListener(v -> {
                 skipNextResume = true;
-                ScreenshotsActivity.open(this, group.pkg, shot.id, cell);
+                GameScreenshotsActivity.openInGallery(this, shot);
             });
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(size, size);
             if (i > 0) clp.leftMargin = gap;
