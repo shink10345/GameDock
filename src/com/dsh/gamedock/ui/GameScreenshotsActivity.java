@@ -897,6 +897,8 @@ public final class GameScreenshotsActivity extends Activity {
         } catch (Throwable ignored) {
             // 已注销。
         }
+        mainHandler.removeCallbacksAndMessages(null);
+        if (viewer != null) viewer.dispose();
         io.shutdownNow();
     }
 

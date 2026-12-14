@@ -401,6 +401,11 @@ public final class ScreenshotViewer extends FrameLayout {
         animate().alpha(1f).setDuration(Motion.duration(160)).start();
     }
 
+    /** 释放解码线程池；Activity 销毁时调用。 */
+    public void dispose() {
+        io.shutdownNow();
+    }
+
     public void dismiss() {
         if (closing) return;
         closing = true;

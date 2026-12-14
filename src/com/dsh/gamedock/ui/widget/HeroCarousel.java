@@ -533,7 +533,11 @@ public final class HeroCarousel extends FrameLayout {
         textLp.leftMargin = Ui.dp(context, 12);
         head.addView(texts, textLp);
 
-        TextView meta = Ui.text(context, "近 7 天 · " + TimeText.steam(stat.totalMs), 11f,
+        String metaText;
+        if (stat.totalMs > 0) metaText = "近 7 天 · " + TimeText.steam(stat.totalMs);
+        else if (stat.lifetimeMs > 0) metaText = "累计 · " + TimeText.steam(stat.lifetimeMs);
+        else metaText = "尚未游玩";
+        TextView meta = Ui.text(context, metaText, 11f,
                 muted, Typeface.BOLD);
         meta.setSingleLine(true);
         texts.addView(meta);
