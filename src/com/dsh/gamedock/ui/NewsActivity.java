@@ -23,9 +23,6 @@ import com.dsh.gamedock.track.NewsDigest;
 import com.dsh.gamedock.track.NewsFetcher;
 import com.dsh.gamedock.ui.theme.Theme;
 import com.dsh.gamedock.ui.widget.M3Button;
-import com.dsh.gamedock.ui.widget.M3Switch;
-import com.dsh.gamedock.ui.widget.SegmentedControl;
-import com.dsh.gamedock.ui.widget.Sheet;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -808,18 +805,6 @@ public final class NewsActivity extends Activity {
     private void openSettings() {
         startActivity(new android.content.Intent(this, NewsSettingsActivity.class));
         overridePendingTransition(0, 0);
-    }
-
-    private View toggleRow(String label, boolean checked, M3Switch.OnCheckedChange onChange) {
-        LinearLayout row = Ui.row(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-        row.addView(Ui.text(this, label, 13f, theme.onSurface, Typeface.NORMAL),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        M3Switch sw = new M3Switch(this, theme, checked);
-        sw.setOnCheckedChange(onChange);
-        row.addView(sw, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 26)));
-        return row;
     }
 
     private void refreshOnline() {
