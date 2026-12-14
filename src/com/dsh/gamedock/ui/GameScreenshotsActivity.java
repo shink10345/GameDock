@@ -404,7 +404,9 @@ public final class GameScreenshotsActivity extends Activity {
                         closeWithAnimation();
                         return;
                     }
-                    // 还有图：留在查看器里滑到相邻一张，不退回列表。
+                    // 还有图：留在查看器里滑到相邻一张，不退回列表；
+                    // 同时标记结果，回到详情页时刷新截图卡（避免残留已删除的图）。
+                    setResult(RESULT_OK);
                     toast("已删除");
                     lastSignature = "";
                 } else {
@@ -814,6 +816,7 @@ public final class GameScreenshotsActivity extends Activity {
             closeWithAnimation();
             return;
         }
+        if (removed > 0) setResult(RESULT_OK);
         lastSignature = "";
         load(false);
         if (removed > 0) toast("已删除 " + removed + " 张截图");
