@@ -367,6 +367,35 @@ public final class LibraryRepository {
             stat.lifetimeMs = total == null ? stat.totalMs : total;
         }
         Collections.sort(out, (a, b) -> Long.compare(b.totalMs, a.totalMs));
+        // 「继续游玩」必须先能续上：最近一次游玩的游戏即使 7 天内时长不靠前、甚至超过 7 天，也置顶。
+        String latestPkg = db.latestSessionPkg();
+        GameStat recent = null;
+        if (latestPkg != null) {
+            recent = perGame.get(latestPkg);
+            if (recent == null) {
+                Game game = games.get(latestPkg);
+                if (game != null && !game.hidden && game.installed) {
+                    recent = new GameStat(game);
+                    Long total = lifetime.get(latestPkg);
+                    recent.lifetimeMs = total == null ? 0 : total;
+                }
+            }
+        }
+        if (recent == null) {
+            for (GameStat stat : out) {
+                if (recent == null || stat.lastPlayed > recent.lastPlayed) recent = stat;
+            }
+        }
+        if (recent != null && limit > 0) {
+            List<GameStat> result = new ArrayList<>();
+            result.add(recent);
+            for (GameStat stat : out) {
+                if (stat == recent) continue;
+                if (result.size() >= limit) break;
+                result.add(stat);
+            }
+            return result;
+        }
         if (out.size() > limit) out = new ArrayList<>(out.subList(0, limit));
         return out;
     }

@@ -70,9 +70,7 @@ public final class HeroCarousel extends FrameLayout {
         View iconBox;
         View stats;
         View cta;
-        CoverImageView cover;
         String pkg;
-        String loadedUrl;
     }
 
     public HeroCarousel(Context context, Theme theme, int style,
@@ -113,44 +111,11 @@ public final class HeroCarousel extends FrameLayout {
         setItems(new ArrayList<>(items));
     }
 
-    /**
-     * 刷新头版封面：资讯抓取/刷新后 DB 里才有图，卡片是之前建好的，
-     * 不重建的话就一直显示旧图/图标——之前要杀进程重启才能加载，就是缺这一步。
-     */
-    public void refreshCovers() {
-        Context context = getContext();
-        com.dsh.gamedock.data.Db db = com.dsh.gamedock.data.Db.get(context);
-        for (Holder holder : holders) {
-            if (holder.cover == null || holder.pkg == null) continue;
-            String url = db.heroImageForPkg(holder.pkg);
-            if (url.isEmpty()) continue;
-            // 同一张图已经在显示：不用重建模糊位图。
-            if (url.equals(holder.loadedUrl)) continue;
-            Bitmap cached = com.dsh.gamedock.util.ImageCache.cached(context, url);
-            if (cached != null) {
-                holder.cover.setAlpha(1f);
-                holder.cover.setCover(cached);
-                holder.loadedUrl = url;
-            } else {
-                com.dsh.gamedock.util.ImageCache.load(context, url, Ui.dp(context, 720),
-                        bmp -> {
-                            if (bmp == null || holder.cover.getParent() == null) return;
-                            holder.cover.setAlpha(0f);
-                            holder.cover.setCover(bmp);
-                            holder.loadedUrl = url;
-                            holder.cover.animate().alpha(1f)
-                                    .setDuration(Motion.duration(200)).start();
-                        });
-            }
-        }
-    }
-
     public void setItems(List<GameStat> list) {
         List<GameStat> next = list == null ? new ArrayList<>() : list;
         // 签名里必须带上「封面图与模糊」开关：否则关掉开关后签名没变、卡片不重建，
         // 只能重启 App 才生效（用户反馈的「关闭仍需重启」就是这个）。
         StringBuilder sig = new StringBuilder().append("style").append(style)
-                .append('|').append(com.dsh.gamedock.data.Prefs.get().heroCoverStyle())
                 .append('|');
         for (GameStat stat : next) {
             sig.append(stat.game.pkg).append(':').append(stat.totalMs)
@@ -215,221 +180,7 @@ public final class HeroCarousel extends FrameLayout {
     }
 
     private View card(GameStat stat) {
-        if (!com.dsh.gamedock.data.Prefs.get().heroCoverStyle()) {
-            return buildLegacyCard(stat);
-        }
-        final Game game = stat.game;
-        Context context = getContext();
-        int[] iconColors = IconColors.of(context, game.pkg, game.versionCode, theme);
-        int tonal = com.dsh.gamedock.ui.theme.Tint.of(iconColors[0], theme);
-
-        // 背景只露在文字区（图片不透明地盖住上半部），四档只影响文字区的底色倾向。
-        int base;
-        if (style == 1) {
-            base = theme.primary;
-        } else if (style == 2) {
-            base = theme.surfaceContainerHighest;
-        } else {
-            base = tonal;
-        }
-        int top = Theme.blend(base, 0xFF000000, 0.55f);
-        int bottom = Theme.blend(base, 0xFF000000, 0.85f);
-        android.graphics.drawable.GradientDrawable bg =
-                new android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{top, bottom});
-        bg.setCornerRadius(Ui.dpF(context, Ui.RADIUS_SECTION));
-
-        // 文字颜色等拿到封面后按图片亮度决定（亮图用深字、暗图用白字）。
-        final boolean[] brightBox = {false};
-
-        FrameLayout card = new FrameLayout(context);
-        card.setBackground(bg);
-        card.setClipToOutline(true);
-        card.setClickable(true);
-        card.setFocusable(true);
-        card.setContentDescription("继续游玩：" + game.title + "，近 7 天 "
-                + TimeText.steam(stat.totalMs) + "，点按查看详情");
-        Ui.pressScale(card);
-        card.setOnClickListener(v -> {
-            if (onClick != null) onClick.run(game);
-        });
-        card.setOnLongClickListener(v -> {
-            if (onLongClick != null) onLongClick.run(game);
-            return true;
-        });
-        Holder holder = new Holder();
-        holder.card = card;
-        holder.pkg = game.pkg;
-
-        // 封面样式开关：开 = 封面图 + 模糊 + 透明按钮（Play 风格）；
-        // 关 = 纯渐变卡片 + 白胶囊按钮。
-        final boolean coverStyle = com.dsh.gamedock.data.Prefs.get().heroCoverStyle();
-        String imageUrl = "";
-        Bitmap photo = null;
-        View fade = null;
-        if (coverStyle) {
-            imageUrl = com.dsh.gamedock.data.Db.get(context)
-                    .heroImageForPkg(game.pkg);
-            photo = imageUrl.isEmpty() ? null
-                    : com.dsh.gamedock.util.ImageCache.cached(context, imageUrl);
-            Bitmap cover = photo != null ? photo
-                    : AppIcons.load(context, game.pkg, Ui.dp(context, 240));
-            // 封面：上半清晰、往下用 alpha 渐变过渡到模糊（连续过渡，没有分层断层）。
-            CoverImageView coverView = new CoverImageView(context);
-            if (cover != null) {
-                coverView.setCover(cover);
-                brightBox[0] = CoverImageView.isBright(cover);
-            }
-            holder.cover = coverView;
-            holder.loadedUrl = imageUrl;
-            card.addView(coverView, new FrameLayout.LayoutParams(
-                    LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-            // 文字底下再压一层轻渐变：亮图用白纱、暗图用黑纱，配合反色文字保证可读。
-            fade = new View(context);
-            android.graphics.drawable.GradientDrawable fadeDrawable =
-                    new android.graphics.drawable.GradientDrawable(
-                            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                            new int[]{0x00000000, brightBox[0] ? 0x8CFFFFFF : 0x5C000000});
-            fade.setBackground(fadeDrawable);
-            card.addView(fade, new FrameLayout.LayoutParams(
-                    LayoutParams.MATCH_PARENT, Ui.dp(context, 120), Gravity.BOTTOM));
-        }
-
-        LinearLayout column = Ui.column(context);
-        column.setPadding(Ui.dp(context, 16), Ui.dp(context, 9),
-                Ui.dp(context, 16), Ui.dp(context, 9));
-        card.addView(column, new FrameLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
-
-        TextView title = Ui.text(context, game.title, 18f, 0xFFFFFFFF, Typeface.BOLD);
-        title.setSingleLine(true);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        column.addView(title);
-
-        String channel = game.channelName.isEmpty() ? "未知渠道" : game.channelName;
-        TextView subText = Ui.text(context, channel + " · 近 7 天 "
-                        + TimeText.steam(stat.totalMs) + " · " + lastPlayedText(stat),
-                11f, 0xC4FFFFFF, Typeface.NORMAL);
-        subText.setSingleLine(true);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        slp.topMargin = Ui.dp(context, 3);
-        column.addView(subText, slp);
-        holder.stats = subText;
-
-        final boolean[] launching = {false};
-        LinearLayout cta = Ui.row(context);
-        cta.setGravity(Gravity.CENTER_VERTICAL);
-        if (coverStyle) {
-            // 半透明白底 + 细白描边 + 白字，和封面融合。
-            cta.setBackground(Ui.roundedStroke(context, 0x80FFFFFF,
-                    com.dsh.gamedock.ui.M3E.SHAPE_FULL, 0x80FFFFFF, 1));
-        } else {
-            cta.setBackground(Ui.rounded(context, 0xE6FFFFFF,
-                    com.dsh.gamedock.ui.M3E.SHAPE_FULL));
-        }
-        cta.setPadding(Ui.dp(context, 18), 0, Ui.dp(context, 18), 0);
-        cta.setClickable(true);
-        cta.setFocusable(true);
-        cta.setContentDescription("启动 " + game.title);
-        // 按下缩到 0.90（比原来 0.94 更明显）；抬起交给点击时的强调动画，
-        // 只有手势被取消时才直接回弹。
-        cta.setOnTouchListener((v, event) -> {
-            if (!coverStyle) return false;
-            if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
-                v.animate().cancel();
-                v.animate().scaleX(0.85f).scaleY(0.85f)
-                        .setDuration(Motion.duration(80))
-                        .setInterpolator(Motion.STANDARD).start();
-            } else if (event.getActionMasked()
-                    == android.view.MotionEvent.ACTION_CANCEL) {
-                v.animate().cancel();
-                v.animate().scaleX(1f).scaleY(1f)
-                        .setDuration(Motion.duration(160))
-                        .setInterpolator(Motion.ELASTIC).start();
-            }
-            return false;
-        });
-        cta.setOnClickListener(v -> {
-            if (!coverStyle) {
-                if (onLaunch != null) onLaunch.run(game);
-                return;
-            }
-            if (launching[0]) return;
-            launching[0] = true;
-            // 启动很快，先把反馈做足：按下态弹到 1.06 再回落，稍等一拍再启动，
-            // 否则页面瞬间切走，用户根本看不到按钮动过。
-            v.animate().cancel();
-            v.animate().scaleX(1.03f).scaleY(1.03f)
-                    .setDuration(Motion.duration(120))
-                    .setInterpolator(Motion.STANDARD)
-                    .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f)
-                            .setDuration(Motion.duration(160))
-                            .setInterpolator(Motion.ELASTIC).start())
-                    .start();
-            v.postDelayed(() -> {
-                launching[0] = false;
-                if (onLaunch != null) onLaunch.run(game);
-            }, Motion.duration(160));
-        });
-        TextView ctaLabel = Ui.text(context, "继续游玩", 12f,
-                coverStyle ? 0xFFFFFFFF : 0xFF1B1B1F, Typeface.BOLD);
-        if (coverStyle) {
-            ctaLabel.setShadowLayer(Ui.dp(context, 4), 0, Ui.dp(context, 1), 0x99000000);
-        }
-        cta.addView(ctaLabel, new LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams ctaLp = new LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, Ui.dp(context, 32));
-        ctaLp.topMargin = Ui.dp(context, 6);
-        column.addView(cta, ctaLp);
-        holder.cta = cta;
-        // 文字颜色按封面亮度反色（亮图深字 / 暗图白字），按钮描边跟着换。
-        final int onColor = brightBox[0] ? 0xFF1B1B1F : 0xFFFFFFFF;
-        final int muted = brightBox[0] ? 0xB31B1B1F : 0xC4FFFFFF;
-        title.setTextColor(onColor);
-        subText.setTextColor(muted);
-        ctaLabel.setTextColor(onColor);
-        cta.setBackground(coverStyle
-                ? Ui.roundedStroke(context, brightBox[0] ? 0x59FFFFFF : 0x80FFFFFF,
-                        com.dsh.gamedock.ui.M3E.SHAPE_FULL,
-                        brightBox[0] ? 0x661B1B1F : 0x80FFFFFF, 1)
-                : Ui.rounded(context, 0xE6FFFFFF, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
-        if (coverStyle) {
-            ctaLabel.setShadowLayer(Ui.dp(context, 4), 0, Ui.dp(context, 1),
-                    brightBox[0] ? 0x66FFFFFF : 0x99000000);
-        }
-        if (coverStyle && photo == null && !imageUrl.isEmpty() && holder.cover != null) {
-            final CoverImageView coverView = holder.cover;
-            final TextView t = title;
-            final TextView st = subText;
-            final View f = fade;
-            com.dsh.gamedock.util.ImageCache.load(context, imageUrl, Ui.dp(context, 720),
-                    bmp -> {
-                        if (bmp == null || coverView.getParent() == null) return;
-                        boolean bright = CoverImageView.isBright(bmp);
-                        int c = bright ? 0xFF1B1B1F : 0xFFFFFFFF;
-                        int m = bright ? 0xB31B1B1F : 0xC4FFFFFF;
-                        coverView.setAlpha(0f);
-                        coverView.setCover(bmp);
-                        coverView.animate().alpha(1f)
-                                .setDuration(Motion.duration(240)).start();
-                        t.setTextColor(c);
-                        st.setTextColor(m);
-                        if (f != null) {
-                            android.graphics.drawable.GradientDrawable g =
-                                    new android.graphics.drawable.GradientDrawable(
-                                            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                                            new int[]{0x00000000,
-                                                    bright ? 0x8CFFFFFF : 0x5C000000});
-                            f.setBackground(g);
-                        }
-                    });
-        }
-        holders.add(holder);
-        return card;
+        return buildLegacyCard(stat);
     }
 
     private View buildLegacyCard(GameStat stat) {

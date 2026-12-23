@@ -119,15 +119,6 @@ public final class MainActivity extends Activity implements Host {
         buildScene(tab, -1, -1, -1, null, 0f, 0f);
         registerActiveReceiver();
         com.dsh.gamedock.track.NewsFetcher.maybeRefresh(this);
-        // 「关掉重开就刷新一次」：启动时头版还有游戏缺封面，就忽略 6 小时节流再抓一次。
-        io.execute(() -> {
-            try {
-                if (libraryPage != null && libraryPage.heroNeedsCover()) {
-                    com.dsh.gamedock.track.NewsFetcher.refreshNow(getApplicationContext());
-                }
-            } catch (Throwable ignored) {
-            }
-        });
         com.dsh.gamedock.track.NewsFetcher.refreshForNewGames(this);
     }
 
@@ -159,30 +150,8 @@ public final class MainActivity extends Activity implements Host {
             activeReceiverOn = true;
         } catch (Throwable ignored) {
         }
-        try {
-            android.content.IntentFilter newsFilter =
-                    new android.content.IntentFilter("com.dsh.gamedock.action.NEWS_UPDATED");
-            if (android.os.Build.VERSION.SDK_INT >= 33) {
-                registerReceiver(newsReceiver, newsFilter,
-                        android.content.Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                registerReceiver(newsReceiver, newsFilter);
-            }
-            newsReceiverOn = true;
-        } catch (Throwable ignored) {
-        }
     }
 
-    /** 资讯抓取到新图后刷新头版封面（不用杀进程重启）。 */
-    private final android.content.BroadcastReceiver newsReceiver =
-            new android.content.BroadcastReceiver() {
-                @Override
-                public void onReceive(android.content.Context context,
-                                      android.content.Intent intent) {
-                    if (libraryPage != null) libraryPage.refreshHeroCovers();
-                }
-            };
-    private boolean newsReceiverOn;
 
     private void unregisterActiveReceiver() {
         if (!activeReceiverOn || activeReceiver == null) return;
@@ -192,13 +161,6 @@ public final class MainActivity extends Activity implements Host {
         }
         activeReceiverOn = false;
         activeReceiver = null;
-        if (newsReceiverOn) {
-            try {
-                unregisterReceiver(newsReceiver);
-            } catch (Throwable ignored) {
-            }
-            newsReceiverOn = false;
-        }
     }
 
     /**
@@ -381,8 +343,6 @@ public final class MainActivity extends Activity implements Host {
         internalNavigation = false;
         if (libraryPage != null) {
             libraryPage.setUsageGranted(UsageAccess.has(this));
-            // 资讯可能在后台抓到了新图：回到前台时刷新头版封面，不必杀进程重启。
-            libraryPage.refreshHeroCovers();
         }
         if (current == 2 && settingsPage != null) settingsPage.refreshState();
         if (UsageAccess.has(this) && Prefs.get().autoTrack()) {
@@ -747,20 +707,6 @@ public final class MainActivity extends Activity implements Host {
                 reloadLibrary();
                 refreshStats();
             });
-        });
-    }
-
-    @Override
-    public void refreshHeroCoverIfNeeded() {
-        if (libraryPage == null) return;
-        libraryPage.refreshHeroCovers();
-        io.execute(() -> {
-            try {
-                if (libraryPage.heroNeedsCover()) {
-                    com.dsh.gamedock.track.NewsFetcher.refreshNow(getApplicationContext());
-                }
-            } catch (Throwable ignored) {
-            }
         });
     }
 

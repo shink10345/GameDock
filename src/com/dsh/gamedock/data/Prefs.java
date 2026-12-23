@@ -535,14 +535,6 @@ public final class Prefs {
         sp.edit().putBoolean("bili_prompted", value).apply();
     }
 
-    /** 继续游玩卡片是否使用「封面图 + 模糊」这套样式；关闭后退回纯渐变卡片。 */
-    public boolean heroCoverStyle() {
-        return sp.getBoolean("hero_cover_style", true);
-    }
-
-    public void setHeroCoverStyle(boolean value) {
-        sp.edit().putBoolean("hero_cover_style", value).apply();
-    }
 
     /** 页面切换动效：0 滑动，1 淡入，2 缩放，3 扩散。 */
     public int pageMotion() {

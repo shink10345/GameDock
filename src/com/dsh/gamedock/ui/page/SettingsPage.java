@@ -813,22 +813,6 @@ public final class SettingsPage extends FrameLayout {
         glp.topMargin = Ui.dp(context, 8.0f);
         block2.addView(grid, glp);
         section.addView(block2, new LinearLayout.LayoutParams(-1, -2));
-
-        // 封面单独一块：两种卡片的封面开关放一起，和背景设置分开。
-        LinearLayout block3 = Ui.column(context);
-        block3.setPadding(Ui.dp(context, 14.0f), Ui.dp(context, 12.0f),
-                Ui.dp(context, 14.0f), Ui.dp(context, 12.0f));
-        block3.addView(Ui.text(context, "封面图", 15.0f, this.theme.onSurface, 1));
-
-        M3Switch coverSwitch = new M3Switch(context, this.theme, Prefs.get().heroCoverStyle());
-        coverSwitch.setOnCheckedChange(checked -> {
-            Prefs.get().setHeroCoverStyle(checked);
-            host.reloadLibrary();
-            host.refreshHeroCoverIfNeeded();
-        });
-        block3.addView(toggleRow(context, Icons.of("cardstyle"), "继续游玩卡封面图",
-                "封面图 + 渐变模糊", coverSwitch), new LinearLayout.LayoutParams(-1, -2));
-        section.addView(block3, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void buildNavPage(Context context) {
@@ -1085,7 +1069,6 @@ public final class SettingsPage extends FrameLayout {
         switchRow(card, Icons.of("sync"), "新游戏自动获取资讯",
                 "连接 Wi-Fi 时抓取资讯与封面", Prefs.get().newsAutoNewGames(), value -> {
                     Prefs.get().setNewsAutoNewGames(value);
-                    if (value) host.refreshHeroCoverIfNeeded();
                 });
         addDivider(card);
         switchRow(card, Icons.of("phone"), "移动网络下也获取",

@@ -1269,17 +1269,7 @@ public final class Db extends SQLiteOpenHelper {
     // 资讯
     // ------------------------------------------------------------------
 
-    /**
-     * 头版封面：只取 B 站**视频**的封面（`/video/BV…` 的条目）。
-     * 视频封面通常是官方 PV / EP 的竖版宣传图，比专栏配图、官网公告图更接近
-     * 商店里的"游戏宣传图"；没有视频封面就返回空，卡片回退游戏图标。
-     */
-    /** 头版大卡：只取 B站视频封面（PV/EP 类宣传图），没有就回退游戏图标。 */
-    public String heroImageForPkg(String pkg) {
-        return updateCoverForPkg(pkg);
-    }
-
-    /** 全部游戏小卡：同样只取 B站视频封面（分辨率由调用方按卡片大小决定）。 */
+    /** 全部游戏小卡：只取 B站视频封面（分辨率由调用方按卡片大小决定）。 */
     public String cardImageForPkg(String pkg) {
         return videoCoverForPkg(pkg);
     }
@@ -1296,21 +1286,6 @@ public final class Db extends SQLiteOpenHelper {
         }
     }
 
-    /**
-     * 继续游玩卡片的封面：只取「最近一次更新」相关的官方公告图（标题含更新/版本/维护），
-     * 排除 B 站视频（活动、宣传视频）的封面；取不到就返回空，由卡片回退到游戏图标。
-     */
-    private String updateCoverForPkg(String pkg) {
-        if (pkg == null || pkg.isEmpty()) return "";
-        try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT image_url FROM news WHERE pkg=? AND image_url<>''"
-                        + " AND (title LIKE '%更新%' OR title LIKE '%版本%' OR title LIKE '%维护%')"
-                        + " AND url NOT LIKE '%/video/BV%'"
-                        + " ORDER BY published_at DESC, fetched_at DESC LIMIT 1",
-                new String[]{pkg})) {
-            return c.moveToFirst() ? c.getString(0) : "";
-        }
-    }
 
     /** 未读资讯条数（未按游戏/筛选区分）。 */
     public int unreadNewsCount() {
