@@ -15,6 +15,7 @@ import android.os.PersistableBundle;
 
 import com.dsh.gamedock.R;
 import com.dsh.gamedock.core.DiaryReminderState;
+import com.dsh.gamedock.core.ErrorLog;
 import com.dsh.gamedock.core.Game;
 import com.dsh.gamedock.core.SessionRow;
 import com.dsh.gamedock.data.Db;
@@ -86,8 +87,9 @@ public final class DiaryReminder {
             DiaryReminderState state = db.reserveDiaryReminder(
                     pkg, start, end, end, dayKey(end), now);
             if (state != null) processDue(context);
-        } catch (Throwable ignored) {
-            // 提醒是锦上添花，任何异常都不能影响计时落库。
+        } catch (Throwable t) {
+            // 提醒是锦上添花，任何异常都不能影响计时落库，但要留痕。
+            ErrorLog.record("DiaryReminder.onSessionEnded", t);
         }
     }
 

@@ -6,6 +6,7 @@ import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.dsh.gamedock.core.ErrorLog;
 import com.dsh.gamedock.core.Game;
 import com.dsh.gamedock.ui.theme.Theme;
 import com.dsh.gamedock.ui.widget.Sheet;
@@ -27,6 +28,8 @@ public final class DiagnosticsSheet {
                 11f, theme.onSurfaceVariant, Typeface.NORMAL);
         note.setPadding(0, 0, 0, Ui.dp(activity, 10));
         content.addView(note);
+
+        addErrorSection(activity, theme, content);
 
         List<Game> games = host.repo().allGames();
         if (games.isEmpty()) {
@@ -67,5 +70,30 @@ public final class DiagnosticsSheet {
             content.addView(Ui.divider(activity, theme));
         }
         sheet.show();
+    }
+
+    /** 最近异常留痕：关键路径 catch 不再无声吞掉，这里能看到发生了什么。 */
+    private static void addErrorSection(Activity activity, Theme theme,
+                                        LinearLayout content) {
+        java.util.List<ErrorLog.Entry> errors = ErrorLog.recent();
+        TextView head = Ui.text(activity,
+                errors.isEmpty() ? "最近异常：无" : "最近异常（" + errors.size() + " 条）",
+                13.5f, theme.onSurface, Typeface.BOLD);
+        head.setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 6));
+        content.addView(head);
+        java.text.SimpleDateFormat fmt =
+                new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.CHINA);
+        for (ErrorLog.Entry e : errors) {
+            String line = fmt.format(new java.util.Date(e.at)) + " · " + e.where
+                    + " · " + e.type
+                    + (e.count > 1 ? " ×" + e.count : "")
+                    + (e.message.isEmpty() ? "" : " · " + e.message);
+            TextView row = Ui.text(activity, line, 10.5f,
+                    theme.onSurfaceVariant, Typeface.NORMAL);
+            row.setLineSpacing(Ui.dp(activity, 2), 1f);
+            row.setPadding(0, Ui.dp(activity, 2), 0, Ui.dp(activity, 2));
+            content.addView(row);
+        }
+        content.addView(Ui.divider(activity, theme));
     }
 }

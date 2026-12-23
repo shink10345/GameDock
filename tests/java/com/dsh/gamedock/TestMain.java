@@ -2,6 +2,7 @@ package com.dsh.gamedock;
 
 import android.app.usage.UsageEvents;
 
+import com.dsh.gamedock.core.ErrorLog;
 import com.dsh.gamedock.core.SessionIndex;
 import com.dsh.gamedock.core.SessionRow;
 import com.dsh.gamedock.track.TrackingEngine;
@@ -24,6 +25,7 @@ public final class TestMain {
         trackingScreenOffClosesAndOnResumes();
         trackingOtherAppResumeDoesNotStop();
         sessionIndexMatchesBruteForce();
+        errorLogRingAndDedupe();
         System.out.println("全部测试通过（" + checks + " 项检查）");
     }
 
@@ -154,6 +156,22 @@ public final class TestMain {
             }
         }
         return best;
+    }
+
+    private static void errorLogRingAndDedupe() {
+        ErrorLog.clear();
+        ErrorLog.record("A.poll", new IllegalStateException("boom"));
+        ErrorLog.record("A.poll", new IllegalStateException("boom again"));
+        eq(ErrorLog.size(), 1, "同位置同类型短时重复应合并");
+        eq(ErrorLog.recent().get(0).count, 2, "合并应计数");
+        for (int i = 0; i < ErrorLog.MAX_ENTRIES + 10; i++) {
+            ErrorLog.record("B." + i, new RuntimeException("x" + i));
+        }
+        eq(ErrorLog.size(), ErrorLog.MAX_ENTRIES, "环形缓冲应封顶");
+        eq(ErrorLog.recent().get(0).where, "B." + (ErrorLog.MAX_ENTRIES + 9),
+                "最新一条应在最前");
+        ErrorLog.clear();
+        eq(ErrorLog.size(), 0, "clear 后应为空");
     }
 
     private static void check(boolean condition, String message) {

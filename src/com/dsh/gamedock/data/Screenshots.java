@@ -188,8 +188,9 @@ public final class Screenshots {
                     group.shots.add(shot);
                 }
             }
-        } catch (Throwable ignored) {
-            // 相册暂时不可读（权限刚被撤销等）时按无截图处理。
+        } catch (Throwable t) {
+            // 相册暂时不可读（权限刚被撤销等）时按无截图处理，但要留痕。
+            com.dsh.gamedock.core.ErrorLog.record("Screenshots.scan", t);
         }
 
         ArrayList<Group> out = new ArrayList<>(groups.values());

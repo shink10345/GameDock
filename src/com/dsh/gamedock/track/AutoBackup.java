@@ -91,6 +91,7 @@ public final class AutoBackup {
         } catch (SecurityException e) {
             return fail("备份目录权限已失效，请在设置里重新选择目录");
         } catch (Throwable t) {
+            com.dsh.gamedock.core.ErrorLog.record("AutoBackup.runNow", t);
             return fail("备份写入失败（" + t.getClass().getSimpleName() + "），请检查目录权限");
         }
     }

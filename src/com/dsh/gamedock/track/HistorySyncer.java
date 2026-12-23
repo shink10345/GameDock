@@ -70,7 +70,8 @@ public final class HistorySyncer {
             try {
                 UsageEvents events = usm.queryEvents(from, to);
                 engine.feed(events);
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                com.dsh.gamedock.core.ErrorLog.record("HistorySyncer.queryEvents", t);
             }
         }
         engine.finish(now);

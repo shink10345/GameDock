@@ -19,6 +19,7 @@ import android.os.IBinder;
 
 import com.dsh.gamedock.App;
 import com.dsh.gamedock.R;
+import com.dsh.gamedock.core.ErrorLog;
 import com.dsh.gamedock.core.ProcBridge;
 import com.dsh.gamedock.core.TimeText;
 import com.dsh.gamedock.data.Db;
@@ -306,8 +307,9 @@ public final class GameWatchService extends Service {
             engine.sync(now);
             recorder.heartbeat(now);
             lastPoll = now;
-        } catch (Throwable ignored) {
-            // 个别 ROM 的 UsageStats 会抛异常，不让服务崩溃。
+        } catch (Throwable t) {
+            // 个别 ROM 的 UsageStats 会抛异常，不让服务崩溃，但要留痕。
+            ErrorLog.record("GameWatchService.poll", t);
         }
         refreshNames(false);
         refreshForegroundState(now);
