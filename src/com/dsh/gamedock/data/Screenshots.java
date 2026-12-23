@@ -11,6 +11,7 @@ import android.os.Process;
 import android.provider.MediaStore;
 
 import com.dsh.gamedock.core.Game;
+import com.dsh.gamedock.core.SessionIndex;
 import com.dsh.gamedock.core.SessionRow;
 
 import java.util.ArrayList;
@@ -121,9 +122,16 @@ public final class Screenshots {
         List<Game> games = Db.get(context).allGames();
         List<SessionRow> sessions = Db.get(context).allSessions();
         Map<String, Game> byPkg = new HashMap<>();
+        ArrayList<Game> visibleGames = new ArrayList<>();
+        ArrayList<String> normalizedTitles = new ArrayList<>();
         for (Game g : games) {
-            if (!g.hidden && !g.isPc()) byPkg.put(g.pkg, g);
+            if (g.hidden || g.isPc()) continue;
+            byPkg.put(g.pkg, g);
+            visibleGames.add(g);
+            normalizedTitles.add(normalize(g.title));
         }
+        Map<String, Game> directoryCache = new HashMap<>();
+        SessionIndex sessionIndex = new SessionIndex(sessions, SESSION_GRACE_MS);
 
         Map<String, Group> groups = new HashMap<>();
         String[] projection = Build.VERSION.SDK_INT >= 29
@@ -150,7 +158,13 @@ public final class Screenshots {
                     Shot shot = new Shot(id, name == null ? "" : name, path == null ? "" : path,
                             date, size, c.getInt(6), c.getInt(7));
 
-                    Game game = matchDirectory(shot.path, games);
+                    Game game;
+                    if (directoryCache.containsKey(shot.path)) {
+                        game = directoryCache.get(shot.path);
+                    } else {
+                        game = matchDirectory(shot.path, visibleGames, normalizedTitles);
+                        directoryCache.put(shot.path, game);
+                    }
                     if (game == null) {
                         // 文件名带包名：是游戏就归组，是别的应用（淘宝/设置等）直接丢弃。
                         String token = packageToken(stripExtension(shot.name));
@@ -161,7 +175,7 @@ public final class Screenshots {
                     }
                     if (game == null) {
                         if (!isSystemShot(shot)) continue;
-                        String pkg = sessionPkg(sessions, shot.date);
+                        String pkg = sessionIndex.pkgAt(shot.date);
                         if (pkg == null) continue;
                         game = byPkg.get(pkg);
                         if (game == null) continue;
@@ -221,19 +235,19 @@ public final class Screenshots {
         return name;
     }
 
-    private static Game matchDirectory(String path, List<Game> games) {
+    private static Game matchDirectory(String path, List<Game> games,
+                                       List<String> normalizedTitles) {
         String dir = directoryName(path);
         if (dir.isEmpty()) return null;
         String needle = normalize(dir);
         if (needle.length() < 2 || isGenericDirectory(needle)) return null;
         Game best = null;
         int bestLength = 0;
-        for (Game g : games) {
-            if (g.hidden || g.isPc()) continue;
-            String title = normalize(g.title);
+        for (int i = 0; i < games.size(); i++) {
+            String title = normalizedTitles.get(i);
             if (title.length() < 2) continue;
             if ((needle.equals(title) || needle.contains(title)) && title.length() > bestLength) {
-                best = g;
+                best = games.get(i);
                 bestLength = title.length();
             }
         }
@@ -252,22 +266,6 @@ public final class Screenshots {
         String text = (shot.name + " " + shot.path).toLowerCase(Locale.ROOT);
         return text.contains("screenshot") || text.contains("screen_shot")
                 || text.contains("screen-shot") || text.contains("截屏") || text.contains("截图");
-    }
-
-    private static String sessionPkg(List<SessionRow> sessions, long date) {
-        String best = null;
-        long bestDistance = Long.MAX_VALUE;
-        long now = System.currentTimeMillis();
-        for (SessionRow s : sessions) {
-            long end = s.end > 0 ? s.end : s.effectiveEnd(now);
-            if (date < s.start - SESSION_GRACE_MS || date > end + SESSION_GRACE_MS) continue;
-            long distance = Math.min(Math.abs(date - s.start), Math.abs(end - date));
-            if (distance < bestDistance) {
-                bestDistance = distance;
-                best = s.pkg;
-            }
-        }
-        return best;
     }
 
     private static boolean isGenericDirectory(String name) {

@@ -78,6 +78,15 @@ for f in docs/DEVELOPMENT.md docs/开始这里.md docs/CONTEXT.md docs/记忆.md
   fi
 done
 
+sec "8. 纯逻辑自动化测试（tools/test.sh）"
+bash "$ROOT/tools/test.sh"
+TEST_RC=$?
+if [ "$TEST_RC" -eq 1 ]; then
+  echo "   ✗ 纯逻辑测试失败"; hit
+elif [ "$TEST_RC" -eq 77 ]; then
+  echo "   （本机无 JDK，跳过；有 JDK 的环境会自动跑）"
+fi
+
 printf '\n'
 if [ "$HITS" -eq 0 ]; then
   printf '\033[32m全部通过\033[0m\n'

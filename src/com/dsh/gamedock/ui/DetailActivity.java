@@ -425,7 +425,7 @@ public final class DetailActivity extends Activity {
         final String target = detail.game.pkg;
         io.execute(() -> {
             Screenshots.Group found = null;
-            for (Screenshots.Group group : Screenshots.load(this, true)) {
+            for (Screenshots.Group group : Screenshots.load(this, false)) {
                 if (target.equals(group.pkg)) {
                     found = group;
                     break;

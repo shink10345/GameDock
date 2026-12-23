@@ -23,8 +23,10 @@ import java.util.Set;
  */
 public final class TrackingEngine {
 
+    private final java.util.function.LongSupplier minSessionMs;
+
     private long minSessionMs() {
-        return com.dsh.gamedock.data.Prefs.get().ignoreMs();
+        return minSessionMs.getAsLong();
     }
 
     private static final long MERGE_GAP = RecordRules.MERGE_GAP_MS;
@@ -74,8 +76,15 @@ public final class TrackingEngine {
     private final java.util.LinkedHashSet<String> resumed = new java.util.LinkedHashSet<>();
 
     public TrackingEngine(Set<String> games, Listener listener) {
+        this(games, listener, () -> com.dsh.gamedock.data.Prefs.get().ignoreMs());
+    }
+
+    /** 测试/回填可注入最小会话时长，避免依赖全局偏好。 */
+    public TrackingEngine(Set<String> games, Listener listener,
+                          java.util.function.LongSupplier minSessionMs) {
         this.games = games;
         this.listener = listener;
+        this.minSessionMs = minSessionMs;
     }
 
     /** 可选：由服务注入系统级进程探测（需要 LSPosed 模块）。 */
@@ -118,9 +127,11 @@ public final class TrackingEngine {
     }
 
     public void handle(UsageEvents.Event event) {
-        long ts = event.getTimeStamp();
-        int type = event.getEventType();
-        String pkg = event.getPackageName();
+        handleEvent(event.getEventType(), event.getPackageName(), event.getTimeStamp());
+    }
+
+    /** 事件入口（与 UsageEvents 解耦，便于自动化测试直接喂事件序列）。 */
+    public void handleEvent(int type, String pkg, long ts) {
         if (ts > lastEventAt) lastEventAt = ts;
         switch (type) {
             case UsageEvents.Event.SCREEN_NON_INTERACTIVE:

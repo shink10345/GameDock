@@ -51,12 +51,14 @@ public final class GameWatchService extends Service {
     }
 
     private static final int NOTIFICATION_ID = 7101;
-    /** 亮屏时 1 秒轮询一次（UsageStats 能提供的最小有效粒度），通知同步刷新。 */
-    private static final long POLL_SCREEN_ON = 1000L;
-    /** 熄屏后记录本就不计时，放宽到 5 秒，省电。 */
-    private static final long POLL_SCREEN_OFF = 5000L;
-    /** 通知跟轮询同频，避免"通知停在一个时间点上不动"的延迟感。 */
-    private static final long NOTIFY_EVERY = 1000L;
+    /** 正在游玩时 1 秒轮询一次，保证退出确认与实时通知及时。 */
+    private static final long POLL_ACTIVE = 1000L;
+    /** 亮屏空闲时放宽到 3 秒；UsageEvents 带原始时间戳，放宽不影响计时精度。 */
+    private static final long POLL_IDLE = 3000L;
+    /** 熄屏后记录本就不计时，放宽到 15 秒；亮屏广播会立刻唤醒轮询。 */
+    private static final long POLL_SCREEN_OFF = 15_000L;
+    /** 暂停期间不计时，15 秒检查一次是否到期即可。 */
+    private static final long POLL_PAUSED = 15_000L;
 
     private HandlerThread thread;
     private Handler worker;
@@ -67,6 +69,7 @@ public final class GameWatchService extends Service {
     private TrackingEngine engine;
     private long lastPoll;
     private long lastNotify;
+    private String lastNotificationKey;
     private long lastNamesAt;
     private long lastAccessCheck;
     private boolean accessOk;
@@ -83,9 +86,7 @@ public final class GameWatchService extends Service {
         @Override
         public void run() {
             poll();
-            if (worker != null) {
-                worker.postDelayed(this, screenOn ? POLL_SCREEN_ON : POLL_SCREEN_OFF);
-            }
+            if (worker != null) worker.postDelayed(this, nextPollDelay());
         }
     };
 
@@ -262,6 +263,18 @@ public final class GameWatchService extends Service {
         }
     }
 
+    private long nextPollDelay() {
+        long now = System.currentTimeMillis();
+        long pauseUntil = Prefs.get().pauseUntil();
+        if (pauseUntil > now) {
+            return Math.max(250L, Math.min(POLL_PAUSED, pauseUntil - now + 250L));
+        }
+        if (!screenOn) return POLL_SCREEN_OFF;
+        boolean active = (engine != null && engine.hasActive())
+                || (recorder != null && recorder.activePackage() != null);
+        return active ? POLL_ACTIVE : POLL_IDLE;
+    }
+
     private void poll() {
         long now = System.currentTimeMillis();
         if (!hasAccess()) {
@@ -375,8 +388,12 @@ public final class GameWatchService extends Service {
 
     private void updateNotification(long now, boolean force) {
         if (!foregroundShown) return;
-        if (!force && now - lastNotify < NOTIFY_EVERY) return;
+        String key = notificationKey(now);
+        if (!force && key.equals(lastNotificationKey)) return;
+        if (force && key.equals(lastNotificationKey)
+                && now - lastNotify < 60_000L) return;
         lastNotify = now;
+        lastNotificationKey = key;
         Notification n = buildNotification(now, false);
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null) nm.notify(NOTIFICATION_ID, n);
@@ -433,6 +450,23 @@ public final class GameWatchService extends Service {
         long h = totalMinutes / 60L;
         long m = totalMinutes % 60L;
         return m == 0L ? h + " 小时" : h + " 小时 " + m + " 分";
+    }
+
+    /** 通知可见内容指纹：内容没变就不重复 notify，避免空闲时每秒重建通知。 */
+    private String notificationKey(long now) {
+        long pauseUntil = Prefs.get().pauseUntil();
+        if (pauseUntil > now) {
+            long leftMinutes = (pauseUntil - now + 59_999L) / 60_000L;
+            return "paused:" + leftMinutes + ":" + Prefs.get().pauseMinutes();
+        }
+        String pkg = recorder != null ? recorder.activePackage() : null;
+        if (pkg == null) return "idle:" + Prefs.get().pauseMinutes();
+        long start = recorder.activeStart();
+        boolean live = Prefs.get().liveNotification();
+        long tick = live ? Math.max(0L, now - start) / 1000L : 0L;
+        String name = names.get(pkg);
+        return "playing:" + pkg + ":" + start + ":" + live + ":" + tick + ":"
+                + (name == null ? "" : name) + ":" + Prefs.get().pauseMinutes();
     }
 
     private Notification buildNotification(long now, boolean initial) {

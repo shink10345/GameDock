@@ -847,19 +847,15 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     public long totalPlayed(String pkg, long now) {
-        long total = 0;
-        try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT start_ms,end_ms,heartbeat_ms FROM sessions WHERE pkg=? AND (end_ms>0 OR heartbeat_ms>0)",
-                new String[]{pkg})) {
-            while (c.moveToNext()) {
-                long s = c.getLong(0);
-                long e = c.getLong(1);
-                long hb = c.getLong(2);
-                if (e <= 0) e = Math.min(Math.max(hb, s), now);
-                total += Math.max(0, e - s);
-            }
+        // 聚合在 SQLite 内完成，避免会话很多时逐行把数据搬到 Java。
+        String sql = "SELECT COALESCE(SUM(MAX(0,"
+                + " (CASE WHEN end_ms>0 THEN end_ms"
+                + " ELSE MIN(MAX(heartbeat_ms,start_ms),?) END) - start_ms)),0)"
+                + " FROM sessions WHERE pkg=? AND (end_ms>0 OR heartbeat_ms>0)";
+        try (Cursor c = getReadableDatabase().rawQuery(sql,
+                new String[]{String.valueOf(now), pkg})) {
+            return c.moveToFirst() ? c.getLong(0) : 0L;
         }
-        return total;
     }
 
     public long todayTotalMs() {
@@ -870,22 +866,17 @@ public final class Db extends SQLiteOpenHelper {
         cal.set(Calendar.MILLISECOND, 0);
         long dayStart = cal.getTimeInMillis();
         long now = System.currentTimeMillis();
-        long total = 0;
-        try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT start_ms,end_ms,heartbeat_ms FROM sessions "
-                        + "WHERE start_ms<? AND (end_ms=0 OR end_ms>?)",
-                new String[]{String.valueOf(now), String.valueOf(dayStart)})) {
-            while (c.moveToNext()) {
-                long start = c.getLong(0);
-                long end = c.getLong(1);
-                long hb = c.getLong(2);
-                if (end <= 0) end = Math.min(Math.max(hb, start), now);
-                long from = Math.max(start, dayStart);
-                long to = Math.min(end, now);
-                if (to > from) total += to - from;
-            }
+        String effectiveEnd = "(CASE WHEN end_ms>0 THEN end_ms"
+                + " ELSE MIN(MAX(heartbeat_ms,start_ms),?) END)";
+        String sql = "SELECT COALESCE(SUM(MAX(0,"
+                + " MIN(" + effectiveEnd + ",?) - MAX(start_ms,?))),0)"
+                + " FROM sessions WHERE start_ms<? AND (end_ms=0 OR end_ms>?)";
+        try (Cursor c = getReadableDatabase().rawQuery(sql,
+                new String[]{String.valueOf(now), String.valueOf(now),
+                        String.valueOf(dayStart), String.valueOf(now),
+                        String.valueOf(dayStart)})) {
+            return c.moveToFirst() ? c.getLong(0) : 0L;
         }
-        return total;
     }
 
     public long firstRecorded() {

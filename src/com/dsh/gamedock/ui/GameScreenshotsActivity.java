@@ -44,6 +44,8 @@ public final class GameScreenshotsActivity extends Activity {
     public static final String EXTRA_PKG = "pkg";
     private static final int REQ_SHOTS = 1006;
     private static final int COLUMNS = 3;
+    /** 增量渲染：先画最近一页缩略图，点「加载更多」再追加，避免几千张图一次建完。 */
+    private static final int PAGE_SIZE = 120;
 
     private Theme theme;
     private String pkg;
@@ -78,6 +80,7 @@ public final class GameScreenshotsActivity extends Activity {
     private int insetsBottom;
     private int loadToken;
     private String lastSignature = "";
+    private int visibleShotLimit = PAGE_SIZE;
 
     /** 交给系统相册查看：滑动、缩放、分享、删除都由系统处理。 */
     public static void openInGallery(Context context, Screenshots.Shot shot) {
@@ -437,6 +440,7 @@ public final class GameScreenshotsActivity extends Activity {
                 if (token != loadToken) return;
                 shots.clear();
                 shots.addAll(all);
+                visibleShotLimit = PAGE_SIZE;
                 render();
             });
         });
@@ -491,7 +495,7 @@ public final class GameScreenshotsActivity extends Activity {
                 : total + " 张截图 · " + zoomText + " · 长按可批量选择");
         StringBuilder signature = new StringBuilder();
         for (Screenshots.Shot shot : shots) signature.append(shot.id).append(',');
-        String next = signature.toString();
+        String next = visibleShotLimit + "/" + zoomLevel + ":" + signature;
         if (next.equals(lastSignature) && content.getChildCount() > 0) return;
         lastSignature = next;
         rebuild();
@@ -513,7 +517,9 @@ public final class GameScreenshotsActivity extends Activity {
         LinearLayout card = null;
         LinearLayout row = null;
         int inRow = 0;
-        for (Screenshots.Shot shot : shots) {
+        int shown = Math.min(visibleShotLimit, shots.size());
+        for (int index = 0; index < shown; index++) {
+            Screenshots.Shot shot = shots.get(index);
             long key = keyFor(shot.date);
             if (key != currentKey) {
                 currentKey = key;
@@ -540,6 +546,22 @@ public final class GameScreenshotsActivity extends Activity {
             if (inRow % columns > 0) lp.leftMargin = gap;
             row.addView(cell, lp);
             inRow++;
+        }
+        if (shown < shots.size()) {
+            com.dsh.gamedock.ui.widget.M3Button more =
+                    new com.dsh.gamedock.ui.widget.M3Button(this, theme,
+                            "加载更多（还有 " + (shots.size() - shown) + " 张）",
+                            Icons.of("expand"),
+                            com.dsh.gamedock.ui.widget.M3Button.TONAL);
+            more.setOnClickListener(v -> {
+                visibleShotLimit += PAGE_SIZE;
+                rebuild();
+            });
+            LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52));
+            moreLp.topMargin = Ui.dp(this, 16);
+            moreLp.bottomMargin = Ui.dp(this, 12);
+            content.addView(more, moreLp);
         }
         if (keepScroll > 0) scroll.post(() -> scroll.scrollTo(0, keepScroll));
         if (pendingJumpKey != Long.MIN_VALUE) {
@@ -605,6 +627,12 @@ public final class GameScreenshotsActivity extends Activity {
             lastSignature = "";
         }
         pendingJumpKey = java.time.LocalDate.of(year, month, day).toEpochDay();
+        for (int i = 0; i < shots.size(); i++) {
+            if (keyFor(shots.get(i).date) == pendingJumpKey && i >= visibleShotLimit) {
+                visibleShotLimit = i + PAGE_SIZE;
+                break;
+            }
+        }
         rebuild();
     }
 

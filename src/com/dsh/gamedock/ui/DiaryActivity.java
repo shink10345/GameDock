@@ -61,6 +61,8 @@ public final class DiaryActivity extends Activity {
     private static final int FILTER_DIARY = 1;
     private static final int FILTER_MILESTONE = 2;
     private static final int DISPLAY_SESSION_LIMIT = 200;
+    /** 时间线增量渲染：先画最近一页，点「加载更多」再追加，避免几年数据一次建几百张卡。 */
+    private static final int PAGE_SIZE = 60;
     private static final long SHOT_GRACE_MS = 120_000L;
     private static final long[] MILESTONE_HOURS = {10L, 50L, 100L, 200L, 500L, 1000L};
 
@@ -70,6 +72,7 @@ public final class DiaryActivity extends Activity {
     private boolean openEditorTarget;
     private boolean targetHandled;
     private int filter = FILTER_ALL;
+    private int visibleItemLimit = PAGE_SIZE;
     private long editingStart;
     private long draftStart;
     private String draftText;
@@ -360,6 +363,7 @@ public final class DiaryActivity extends Activity {
                 return;
             }
             filter = index;
+            visibleItemLimit = PAGE_SIZE;
             renderTimeline();
         });
         LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
@@ -416,10 +420,36 @@ public final class DiaryActivity extends Activity {
         if (items.isEmpty()) {
             timeline.addView(emptyCard());
         } else {
-            for (Item item : items) {
+            // 正在编辑的那条必须在已渲染范围内（通知点开的旧会话可能排得很后面）。
+            if (editingStart > 0) {
+                for (int i = 0; i < items.size(); i++) {
+                    Item item = items.get(i);
+                    if (item.session != null && item.session.start == editingStart
+                            && i >= visibleItemLimit) {
+                        visibleItemLimit = i + 1;
+                        break;
+                    }
+                }
+            }
+            int shown = Math.min(visibleItemLimit, items.size());
+            for (int i = 0; i < shown; i++) {
+                Item item = items.get(i);
                 timeline.addView(item.milestone != null
                         ? milestoneRow(item.milestone)
                         : sessionRow(item.session));
+            }
+            if (shown < items.size()) {
+                TextView more = pillButton(
+                        "加载更多（还有 " + (items.size() - shown) + " 条）", true, v -> {
+                            visibleItemLimit += PAGE_SIZE;
+                            renderTimeline();
+                        });
+                LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                moreLp.topMargin = Ui.dp(this, 4);
+                moreLp.bottomMargin = Ui.dp(this, 12);
+                timeline.addView(more, moreLp);
             }
             if (filter == FILTER_ALL && data.sessions.size() > DISPLAY_SESSION_LIMIT) {
                 TextView note = Ui.text(this,
