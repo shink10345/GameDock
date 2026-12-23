@@ -9,11 +9,11 @@
 
 | 层 | 目录 | 职责 | 允许依赖 |
 | --- | --- | --- | --- |
-| 领域 | `core/` | 游戏、游玩记录、统计窗口、格式化 | 仅 `java.*`/`java.time` |
-| 数据 | `data/` | SQLite、仓库、偏好 | `core/`、Android SDK |
+| 领域 | `core/` | 游戏、游玩记录、统计窗口、格式化、`ErrorLog`、`SessionIndex`、日记模型 | 仅 `java.*`/`java.time` |
+| 数据 | `data/` | SQLite、`DiaryDao`（日记/提醒存储）、仓库、偏好 | `core/`、Android SDK |
 | 识别 | `scan/` | 安装应用扫描、游戏判定、渠道映射 | `core/`、PackageManager |
 | 计时 | `track/` | 使用事件解析、前台服务、历史回填 | `core/`、`data/`、UsageStats |
-| 界面 | `ui/` | Material 3 页面与组件 | 全部 |
+| 界面 | `ui/` | Material 3 页面与组件（含 `DiaryActivity` 时间线） | 全部 |
 
 `core` 不引用 Android，便于将来把 PC / 主机板块的统计窗口直接复用。
 
@@ -86,7 +86,8 @@ poll
 | `KEYGUARD_HIDDEN` | `locked=false`；游戏仍在前台则重开（不增加启动） |
 | `DEVICE_SHUTDOWN` | 收尾 |
 
-收尾时若本段 `< MIN_SESSION(2000ms)`，调用 `onSessionDiscard` 删除刚插入的行。
+收尾时若本段 `< MIN_SESSION(2000ms，可注入用于测试)`，调用 `onSessionDiscard` 删除刚插入的行。
+记录服务的轮询是自适应的：游玩中 1 秒、亮屏空闲 3 秒、熄屏 15 秒；事件带原始时间戳，计时精度不受影响。
 
 `Recorder` 的实现：
 
@@ -107,6 +108,9 @@ games(pkg PK, title, version_name, channel_id, channel_name, channel_source,
 sessions(pkg, start_ms, end_ms, heartbeat_ms, source, PRIMARY KEY(pkg,start_ms))
 launches(pkg, ts, source, PRIMARY KEY(pkg,ts))
 updates(id pk, pkg, old_version, new_version, old_code, new_code, ts, seen)
+news(id PK, pkg, game, source, title, url, published_at, fetched_at, read, image_url)
+diary_entries(pkg, session_start_ms, body, created_at, updated_at, PRIMARY KEY(pkg,session_start_ms))
+diary_reminders(pkg, session_start_ms, session_end_ms, due_at, day_key, state, created_at, updated_at)
 kv(k PK, v)
 ```
 
@@ -232,11 +236,19 @@ for 每个第三方应用（预装游戏分类为 GAME 也保留）:
 | UI 构建/动画 | 主线程 |
 | 扫描、历史回填、统计查询 | `MainActivity` 单线程 `ExecutorService` |
 | 使用事件轮询 | `HandlerThread("gamedock-watch")` |
-| SQLite | 各调用线程；`SQLiteOpenHelper` 线程安全，写操作 `synchronized` |
+| SQLite | 各调用线程；`SQLiteOpenHelper` 线程安全，写操作 `synchronized`（日记事务在 `DiaryDao`） |
+| 异常留痕 | `ErrorLog` 环形缓冲（最近 50 条，重复合并计数，线程安全） |
+| 日记提醒 | `DiaryReminder`（Recorder 钩子触发；待发状态落库，JobScheduler 兜底恢复） |
 
 UI 只通过 `Host` 接口触发数据操作，不直接访问 `Db`，方便替换为其它存储。
 
 ---
+
+## 10. 自动化测试
+
+- `tests/java/com/dsh/gamedock/TestMain.java`：桌面 JVM 可跑的纯逻辑测试（TrackingEngine 事件序列、
+  SessionIndex 与全量扫描的等价性、ErrorLog 等），5017 项检查；`tests/stubs/` 提供最小的 Android 桩；
+- `tools/test.sh` 编译并运行；`tools/check.sh --strict` 第 8 节自动调用（没有 JDK 的环境跳过）。
 
 ## 9. 扩展到 PC / 主机板块
 

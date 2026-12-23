@@ -11,15 +11,15 @@
 - 版本：`0.47.8 (430)`
 - APK：`/sdcard/Download/DSH/gamedock/dist/GameDock.apk`
 - 副本：`/sdcard/Download/DSH/游迹-GameTrace-0.47.8.apk`
-- 大小：约 268 KB
+- 大小：约 406 KB
 - SHA-256：`51992ab39c3690b12f05ee5bfe786d2b8dff16868884927987d2bfc2f7438a0c`
-- 最近安装：2026-12-01 18:00 左右（0.19.2 覆盖安装，versionCode 61）
+- 最近安装：2026-12-23（0.47.8 (430) 覆盖安装）
 - 已安装并验证可启动。
 
 工程根：`/sdcard/Download/DSH/gamedock`
 
-- Java 源文件：78 个
-- Java 总行数：16527 行
+- Java 源文件：120 个
+- Java 总行数：29143 行
 - minSdk 26，targetSdk 35，compileSdk 36
 - 测试设备：Xiaomi M098FE，Android 17 (SDK 37)
 
@@ -104,6 +104,8 @@ gamedock/
 │   ├── track/              使用记录、更新检查
 │   ├── ui/                 页面、Sheet、主题、图标
 │   └── widget/             Widget / QS Tile
+├── tests/                  纯逻辑自动化测试（桌面 JDK，tools/test.sh）
+├── tools/                  check.sh / test.sh / release.sh / publish.sh / sync_docs.py
 ├── res/                    values / drawable / mipmap
 └── dist/GameDock.apk
 ```
@@ -123,7 +125,16 @@ gamedock/
 | `src/.../ui/widget/SwipePager.java` | 三页横向滑动容器 |
 | `src/.../ui/widget/HeroCarousel.java` | 首页常玩大卡翻页 |
 | `src/.../util/IconColors.java` | 图标取色（头版渐变） |
-| `src/.../data/Db.java` | SQLite schema v5、迁移、备份 |
+| `src/.../data/Db.java` | SQLite schema v11、迁移、备份（日记委托给 DiaryDao） |
+| `src/.../data/DiaryDao.java` | 游戏日记与提醒状态存储 |
+| `src/.../core/DiaryEntry.java` / `DiaryReminderState.java` | 日记与提醒状态模型 |
+| `src/.../core/ErrorLog.java` | 关键路径异常留痕（最近 50 条，诊断页可见） |
+| `src/.../core/SessionIndex.java` | 会话归属二分索引（截图按游玩时间归组） |
+| `src/.../ui/DiaryActivity.java` | 游戏日记时间线（60 条/页增量渲染） |
+| `src/.../track/DiaryReminder.java` | 日记提醒（45 分钟门槛，结束即提醒） |
+| `src/.../ui/page/GameScreenshotsActivity.java` | 截图列表（日期分组、捏合缩放、120 张/页） |
+| `tests/java/com/dsh/gamedock/TestMain.java` | 5017 项纯逻辑测试入口 |
+| `tools/test.sh` | 运行测试（check.sh 第 8 节自动执行） |
 | `src/.../data/LibraryRepository.java` | UI 与数据层入口 |
 | `src/.../scan/GameScanner.java` | 游戏识别评分 |
 | `src/.../ui/AppIcons.java` | 桌面图标 alias 切换 |
@@ -213,7 +224,7 @@ gamedock/
   「打开详情」用 `DetailActivity.EXTRA_PKG`，无正在玩的游戏时回 `MainActivity`。
 - **搜索**：`util/Pinyin`（ICU Han-Latin 逐字转写 + LRU 缓存）给标题/标签/备注生成首字母与全拼。
 
-## 7. 数据模型（v5）
+## 7. 数据模型（v11）
 
 表：
 
@@ -230,7 +241,11 @@ gamedock/
   - 表示**游戏级前台游玩区间**，不拆分游戏内对局
 - `launches`
 - `updates`
+- `news`（资讯，含 `image_url` 封面）
+- `diary_entries`（主键 `(pkg, session_start_ms)`，`body`、`created_at`、`updated_at`）
+- `diary_reminders`（主键 `(pkg, session_start_ms)`，`state` 0 待发/1 已通知/2 已划掉/3 已写，`day_key`）
 - `kv`
+- 备份 JSON schema 7：`games` / `sessions` / `launches` / `updates` / `diary`
 
 ## 8. 外观 / 主题 / 图标（重点）
 
