@@ -518,6 +518,30 @@ public final class DetailActivity extends Activity {
         buildScreenshotCard(content, group, at);
     }
 
+    /** 游戏日记入口：进入时间线（日记页顶部有累计时长、日记篇数和关联截图数）。 */
+    private void addDiaryCard(LinearLayout parent) {
+        if (detail == null || detail.game == null) return;
+        final String target = detail.game.pkg;
+        LinearLayout card = Ui.column(this);
+        card.setBackground(Ui.card(this, theme));
+        card.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
+        ListRow row = new ListRow(this, theme)
+                .title("游戏日记")
+                .status("时间线")
+                .chevron()
+                .clickable(() -> {
+                    startActivity(new Intent(this, DiaryActivity.class)
+                            .putExtra(DiaryActivity.EXTRA_PKG, target));
+                    overridePendingTransition(0, 0);
+                });
+        card.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 12);
+        parent.addView(card, lp);
+    }
+
     private void openScreenshotList(String pkg) {
         Intent intent = new Intent(this, GameScreenshotsActivity.class)
                 .putExtra(GameScreenshotsActivity.EXTRA_PKG, pkg);
@@ -1104,6 +1128,7 @@ public final class DetailActivity extends Activity {
 
         addNewsCard(content);
         addScreenshotCard(content);
+        addDiaryCard(content);
 
         // 信息
         LinearLayout info = Ui.column(this);

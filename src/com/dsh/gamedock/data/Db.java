@@ -38,7 +38,7 @@ import java.util.Locale;
 public final class Db extends SQLiteOpenHelper {
 
     private static final String NAME = "gamedock.db";
-    private static final int VERSION = 9;
+    private static final int VERSION = 10;
     private static volatile Db instance;
 
     private static final String GAME_COLS =
@@ -111,6 +111,13 @@ public final class Db extends SQLiteOpenHelper {
                 + "source INTEGER NOT NULL DEFAULT 0,"
                 + "PRIMARY KEY(pkg,start_ms))");
         db.execSQL("CREATE INDEX idx_sessions_start ON sessions(start_ms)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS diary ("
+                + "pkg TEXT NOT NULL,"
+                + "session_start INTEGER NOT NULL,"
+                + "text TEXT NOT NULL DEFAULT '',"
+                + "created_at INTEGER NOT NULL DEFAULT 0,"
+                + "updated_at INTEGER NOT NULL DEFAULT 0,"
+                + "PRIMARY KEY(pkg,session_start))");
         db.execSQL("CREATE TABLE launches ("
                 + "pkg TEXT NOT NULL,"
                 + "ts INTEGER NOT NULL,"
@@ -150,6 +157,16 @@ public final class Db extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 10) {
+            // v10：游戏日记，独立表存储。
+            db.execSQL("CREATE TABLE IF NOT EXISTS diary ("
+                    + "pkg TEXT NOT NULL,"
+                    + "session_start INTEGER NOT NULL,"
+                    + "text TEXT NOT NULL DEFAULT '',"
+                    + "created_at INTEGER NOT NULL DEFAULT 0,"
+                    + "updated_at INTEGER NOT NULL DEFAULT 0,"
+                    + "PRIMARY KEY(pkg,session_start))");
+        }
         if (oldVersion < 8) {
             // v8：资讯表补索引（旧库升级路径）。
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_published ON news(published_at)");
@@ -868,6 +885,51 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     // ---------------------------------------------------------------------
+    // 游戏日记
+    // ---------------------------------------------------------------------
+
+    /** 给一次游玩写/改日记（按 pkg + 这次游玩的开始时间 upsert）。 */
+    public synchronized void saveDiary(String pkg, long sessionStart, String text) {
+        String safe = text == null ? "" : text.trim();
+        long now = System.currentTimeMillis();
+        getWritableDatabase().execSQL(
+                "INSERT INTO diary(pkg,session_start,text,created_at,updated_at) VALUES(?,?,?,?,?) "
+                        + "ON CONFLICT(pkg,session_start) DO UPDATE SET text=excluded.text, "
+                        + "updated_at=excluded.updated_at",
+                new Object[]{pkg, sessionStart, safe, now, now});
+    }
+
+    public synchronized java.util.List<com.dsh.gamedock.core.DiaryEntry> diaryForPkg(String pkg) {
+        java.util.ArrayList<com.dsh.gamedock.core.DiaryEntry> out = new java.util.ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT pkg,session_start,text,created_at,updated_at FROM diary WHERE pkg=? "
+                        + "ORDER BY session_start DESC", new String[]{pkg})) {
+            while (c.moveToNext()) {
+                com.dsh.gamedock.core.DiaryEntry e = new com.dsh.gamedock.core.DiaryEntry();
+                e.pkg = c.getString(0);
+                e.sessionStart = c.getLong(1);
+                e.text = c.getString(2);
+                e.createdAt = c.getLong(3);
+                e.updatedAt = c.getLong(4);
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
+    public synchronized java.util.Map<Long, com.dsh.gamedock.core.DiaryEntry> diaryMap(String pkg) {
+        java.util.HashMap<Long, com.dsh.gamedock.core.DiaryEntry> map = new java.util.HashMap<>();
+        for (com.dsh.gamedock.core.DiaryEntry e : diaryForPkg(pkg)) map.put(e.sessionStart, e);
+        return map;
+    }
+
+    public synchronized int diaryCount() {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM diary", null)) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
+
+    // ---------------------------------------------------------------------
     // backup / export
     // ---------------------------------------------------------------------
 
@@ -875,7 +937,7 @@ public final class Db extends SQLiteOpenHelper {
         try {
             JSONObject root = new JSONObject();
             root.put("app", "GameDock");
-            root.put("schema", 6);
+            root.put("schema", 7);
             root.put("exported_at", System.currentTimeMillis());
             JSONArray games = new JSONArray();
             try (Cursor c = getReadableDatabase().rawQuery(
@@ -970,6 +1032,22 @@ public final class Db extends SQLiteOpenHelper {
                 }
             }
             root.put("updates", updates);
+
+            JSONArray diary = new JSONArray();
+            try (Cursor c = getReadableDatabase().rawQuery(
+                    "SELECT pkg,session_start,text,created_at,updated_at FROM diary "
+                            + "ORDER BY pkg,session_start", null)) {
+                while (c.moveToNext()) {
+                    JSONObject o = new JSONObject();
+                    o.put("pkg", c.getString(0));
+                    o.put("session_start", c.getLong(1));
+                    o.put("text", c.getString(2));
+                    o.put("created_at", c.getLong(3));
+                    o.put("updated_at", c.getLong(4));
+                    diary.put(o);
+                }
+            }
+            root.put("diary", diary);
             return root.toString(2);
         } catch (Throwable t) {
             return null;
@@ -981,13 +1059,14 @@ public final class Db extends SQLiteOpenHelper {
         if (!"GameDock".equals(root.optString("app"))) {
             throw new IllegalArgumentException("不是 GameDock 备份");
         }
-        if (root.optInt("schema", 4) > 6) {
+        if (root.optInt("schema", 4) > 7) {
             throw new IllegalArgumentException("备份来自更高版本");
         }
         JSONArray games = root.optJSONArray("games");
         JSONArray sessions = root.optJSONArray("sessions");
         JSONArray launches = root.optJSONArray("launches");
         JSONArray updates = root.optJSONArray("updates");
+        JSONArray diary = root.optJSONArray("diary");
         if (games == null) throw new IllegalArgumentException("备份缺少游戏库");
 
         SQLiteDatabase db = getWritableDatabase();
@@ -997,6 +1076,7 @@ public final class Db extends SQLiteOpenHelper {
             db.delete("sessions", null, null);
             db.delete("launches", null, null);
             db.delete("updates", null, null);
+            db.delete("diary", null, null);
             for (int i = 0; i < games.length(); i++) {
                 JSONObject o = games.getJSONObject(i);
                 ContentValues cv = new ContentValues();
@@ -1074,6 +1154,18 @@ public final class Db extends SQLiteOpenHelper {
                     cv.put("ts", o.optLong("ts"));
                     cv.put("seen", o.optBoolean("seen") ? 1 : 0);
                     db.insert("updates", null, cv);
+                }
+            }
+            if (diary != null) {
+                for (int i = 0; i < diary.length(); i++) {
+                    JSONObject o = diary.getJSONObject(i);
+                    ContentValues cv = new ContentValues();
+                    cv.put("pkg", o.optString("pkg"));
+                    cv.put("session_start", o.optLong("session_start"));
+                    cv.put("text", o.optString("text"));
+                    cv.put("created_at", o.optLong("created_at"));
+                    cv.put("updated_at", o.optLong("updated_at"));
+                    db.insertWithOnConflict("diary", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
                 }
             }
             db.setTransactionSuccessful();

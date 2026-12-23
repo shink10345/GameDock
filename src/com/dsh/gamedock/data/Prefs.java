@@ -198,6 +198,23 @@ public final class Prefs {
         sp.edit().putBoolean("detail_news", value).apply();
     }
 
+    /** 日记提醒：同一游戏每天最多一次；划掉后当天不再提醒。 */
+    public String diaryRemindedDate(String pkg) {
+        return sp.getString("diary_reminded_" + pkg, "");
+    }
+
+    public void setDiaryRemindedDate(String pkg, String date) {
+        sp.edit().putString("diary_reminded_" + pkg, date == null ? "" : date).apply();
+    }
+
+    public String diaryDismissedDate(String pkg) {
+        return sp.getString("diary_dismissed_" + pkg, "");
+    }
+
+    public void setDiaryDismissedDate(String pkg, String date) {
+        sp.edit().putString("diary_dismissed_" + pkg, date == null ? "" : date).apply();
+    }
+
     public long newsNotifyAt() {
         return sp.getLong("news_notify_at", 0L);
     }
