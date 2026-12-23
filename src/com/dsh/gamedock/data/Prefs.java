@@ -302,7 +302,7 @@ public final class Prefs {
 
     /**
      * 游戏日记结束提醒。默认开：这是用户主动选择的功能，且规则克制
-     * （满 20 分钟、结束 3 分钟后、同游戏每天最多一次），设置里可关。
+     * （满 45 分钟、退出游戏时提醒、同游戏每天最多一次），设置里可关。
      */
     public boolean diaryReminder() {
         return sp.getBoolean("diary_reminder", true);

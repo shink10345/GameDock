@@ -519,7 +519,7 @@ public final class SettingsPage extends FrameLayout {
             }
         });
         LinearLayout diaryRow = toggleRow(context, Icons.of("diary"), "游戏日记提醒",
-                "游玩满 20 分钟，结束 3 分钟后轻轻提醒写一句", diarySwitch);
+                "游玩满 45 分钟，退出游戏时轻轻提醒写一句", diarySwitch);
         card.addView(diaryRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addDivider(card);

@@ -33,9 +33,8 @@ import java.util.Locale;
 /**
  * 游戏日记结束提醒。
  *
- * <p>规则：单次游玩满 20 分钟、结束 3 分钟后安静提醒；3 分钟内回到同一游戏取消；
- * 同一游戏每天最多一次；划掉/不用了后当天不再提醒。待发状态落库，延迟任务用
- * JobScheduler 持久化排程，进程被杀或重启后仍能恢复，不依赖内存 Handler。</p>
+ * <p>规则：单次游玩满 45 分钟、退出游戏确认会话结束时安静提醒；回到同一游戏取消已挂通知；
+ * 同一游戏每天最多一次；划掉/不用了后当天不再提醒。待发状态落库并立即处理，JobScheduler 持久化排程作兜底恢复，不依赖内存 Handler。</p>
  */
 public final class DiaryReminder {
 
@@ -46,8 +45,7 @@ public final class DiaryReminder {
     public static final String EXTRA_SESSION_START = "session_start";
     public static final String KEY_REPLY = "diary_reply";
 
-    static final long MIN_SESSION_MS = 20L * 60_000L;
-    static final long DELAY_MS = 3L * 60_000L;
+    static final long MIN_SESSION_MS = 45L * 60_000L;
     private static final long STALE_END_MS = 10L * 60_000L;
     private static final long EXPIRE_PENDING_MS = 12L * 3600_000L;
     private static final int JOB_ID = 7601;
@@ -86,8 +84,8 @@ public final class DiaryReminder {
             if (game == null || game.hidden || game.isPc()) return;
             if (db.diaryEntry(pkg, start) != null) return;
             DiaryReminderState state = db.reserveDiaryReminder(
-                    pkg, start, end, end + DELAY_MS, dayKey(end + DELAY_MS), now);
-            if (state != null) scheduleNext(context, true);
+                    pkg, start, end, end, dayKey(end), now);
+            if (state != null) processDue(context);
         } catch (Throwable ignored) {
             // 提醒是锦上添花，任何异常都不能影响计时落库。
         }
@@ -206,6 +204,11 @@ public final class DiaryReminder {
         Db db = Db.get(context);
         SessionRow session = db.findSession(state.pkg, state.sessionStart);
         if (session == null || session.open()) {
+            db.deleteDiaryReminder(state.pkg, state.sessionStart);
+            return false;
+        }
+        if (session.end - session.start < MIN_SESSION_MS) {
+            // 旧版本预留的短会话提醒在新门槛下不再发出。
             db.deleteDiaryReminder(state.pkg, state.sessionStart);
             return false;
         }

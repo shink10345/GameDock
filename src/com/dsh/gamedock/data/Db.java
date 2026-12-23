@@ -1139,7 +1139,7 @@ public final class Db extends SQLiteOpenHelper {
                 new String[]{pkg, String.valueOf(sessionStart)});
     }
 
-    /** 取消尚未发出的提醒并释放当天名额（3 分钟内回到游戏、手动写完、关闭开关时用）。 */
+    /** 取消尚未发出的提醒并释放当天名额（回到游戏、手动写完、关闭开关时用）。 */
     public synchronized List<DiaryReminderState> cancelPendingDiaryReminders(String pkg) {
         ArrayList<DiaryReminderState> out = new ArrayList<>();
         String sql = "SELECT pkg,session_start_ms,session_end_ms,due_at,day_key,state,created_at,updated_at "
