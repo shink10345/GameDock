@@ -3,26 +3,24 @@ package com.dsh.gamedock.track;
 import android.app.job.JobParameters;
 import android.app.job.JobService;
 
-/** 游玩结束后延迟 3 分钟发日记提醒（JobScheduler 一次性任务）。 */
+/** 游戏日记提醒的延迟任务：到期后在后台线程校验状态并发通知。 */
 public final class DiaryReminderJobService extends JobService {
 
     @Override
     public boolean onStartJob(JobParameters params) {
-        try {
-            android.os.PersistableBundle ex = params.getExtras();
-            String pkg = ex.getString("pkg");
-            String title = ex.getString("title");
-            long start = ex.getLong("session_start");
-            long duration = ex.getLong("duration");
-            DiaryNotifier.notifyReminder(this, pkg, title, start, duration);
-        } catch (Throwable ignored) {
-        }
-        jobFinished(params, false);
-        return false;
+        new Thread(() -> {
+            try {
+                DiaryReminder.processDue(getApplicationContext());
+            } finally {
+                jobFinished(params, false);
+            }
+        }, "diary-reminder").start();
+        return true;
     }
 
     @Override
     public boolean onStopJob(JobParameters params) {
-        return false;
+        // 状态已落库；系统停止任务时要求稍后重跑，避免提醒丢失。
+        return true;
     }
 }

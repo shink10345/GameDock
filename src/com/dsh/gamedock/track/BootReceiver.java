@@ -17,6 +17,7 @@ public final class BootReceiver extends BroadcastReceiver {
         // 重启后补排一次周期备份任务（JobScheduler setPersisted 之外的兜底）。
         AutoBackup.schedule(context);
         com.dsh.gamedock.track.NewsScheduler.ensure(context);
+        DiaryReminder.reschedulePending(context);
         if (!Prefs.get().autoTrack()) return;
         if (!UsageAccess.has(context)) return;
         GameWatchService.start(context);

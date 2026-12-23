@@ -1,10 +1,20 @@
 package com.dsh.gamedock.core;
 
-/** 一条游戏日记：关联一次游玩（pkg + session_start），文字可随时修改。 */
+/** 一次游玩对应的日记。用 pkg + sessionStart 关联 sessions，不随会话行替换而丢失。 */
 public final class DiaryEntry {
-    public String pkg = "";
-    public long sessionStart;
-    public String text = "";
-    public long createdAt;
-    public long updatedAt;
+
+    public final String pkg;
+    public final long sessionStart;
+    public final String body;
+    public final long createdAt;
+    public final long updatedAt;
+
+    public DiaryEntry(String pkg, long sessionStart, String body,
+                      long createdAt, long updatedAt) {
+        this.pkg = pkg == null ? "" : pkg;
+        this.sessionStart = sessionStart;
+        this.body = body == null ? "" : body;
+        this.createdAt = createdAt;
+        this.updatedAt = updatedAt;
+    }
 }

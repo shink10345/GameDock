@@ -45,12 +45,6 @@ public final class GameWatchService extends Service {
     /** 通知栏：取消暂停，从当前时刻继续计时。 */
     public static final String ACTION_RESUME = "com.dsh.gamedock.action.RESUME";
 
-    /** 日记提醒：本次游玩满 20 分钟才算「值得写一句」，结束后 3 分钟提醒。 */
-    private static final long DIARY_MIN_MS = 20L * 60_000L;
-    private String diaryPkg;
-    private long diaryStart;
-    private boolean diaryArmed;
-
     /** 暂停时长（分钟）由设置决定。 */
     private static long pauseMillis() {
         return Prefs.get().pauseMinutes() * 60_000L;
@@ -297,7 +291,6 @@ public final class GameWatchService extends Service {
             UsageEvents events = usm.queryEvents(Math.max(lastPoll - 1500L, now - 24 * 3600_000L), now);
             engine.feed(events);
             engine.sync(now);
-            diaryReminderTick(now);
             recorder.heartbeat(now);
             lastPoll = now;
         } catch (Throwable ignored) {
@@ -305,51 +298,6 @@ public final class GameWatchService extends Service {
         }
         refreshNames(false);
         refreshForegroundState(now);
-    }
-
-    /** 游玩满 20 分钟标记候选；会话结束时安排 3 分钟后的日记提醒。 */
-    private void diaryReminderTick(long now) {
-        try {
-            boolean active = engine != null && engine.hasActive();
-            if (!active) {
-                flushDiarySession(now);
-                return;
-            }
-            String pkg = engine.activePackage();
-            long start = engine.activeStart();
-            if (pkg == null || start <= 0) {
-                flushDiarySession(now);
-                return;
-            }
-            if (!pkg.equals(diaryPkg) || start != diaryStart) {
-                flushDiarySession(now);
-                diaryPkg = pkg;
-                diaryStart = start;
-                diaryArmed = false;
-            }
-            if (!diaryArmed && now - start >= DIARY_MIN_MS) {
-                diaryArmed = true;
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private void flushDiarySession(long now) {
-        if (diaryPkg == null) return;
-        String pkg = diaryPkg;
-        long start = diaryStart;
-        boolean armed = diaryArmed;
-        diaryPkg = null;
-        diaryStart = 0;
-        diaryArmed = false;
-        if (!armed) return;
-        String title = "";
-        try {
-            com.dsh.gamedock.core.Game game = Db.get(this).gameMap().get(pkg);
-            if (game != null) title = game.title;
-        } catch (Throwable ignored) {
-        }
-        DiaryReminderScheduler.schedule(this, pkg, title, start, now);
     }
 
     /** 服务重启时恢复“当前前台应用/屏幕/锁屏”状态，避免错过已经开始游玩的游戏。 */
@@ -573,10 +521,6 @@ public final class GameWatchService extends Service {
 
     @Override
     public void onDestroy() {
-        try {
-            flushDiarySession(System.currentTimeMillis());
-        } catch (Throwable ignored) {
-        }
         try {
             unregisterReceiver(screenReceiver);
         } catch (Throwable ignored) {

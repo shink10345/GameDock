@@ -40,12 +40,14 @@ public final class Recorder implements TrackingEngine.Listener {
         lastHeartbeat = now;
         db.openSession(pkg, start, now);
         db.touchLastPlayed(pkg, start);
+        DiaryReminder.onSessionStarted(context, pkg);
         notifyActive();
     }
 
     @Override
     public void onSessionEnd(String pkg, long start, long end) {
         db.closeSession(pkg, start, end);
+        DiaryReminder.onSessionEnded(context, pkg, start, end);
         if (pkg.equals(activePkg)) {
             activePkg = null;
             activeStart = 0;
@@ -56,6 +58,7 @@ public final class Recorder implements TrackingEngine.Listener {
     @Override
     public void onSessionDiscard(String pkg, long start) {
         db.deleteSession(pkg, start);
+        DiaryReminder.onSessionDiscarded(context, pkg, start);
         if (pkg.equals(activePkg)) {
             activePkg = null;
             activeStart = 0;

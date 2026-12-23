@@ -187,14 +187,20 @@
             android:theme="@style/Theme.GameDock" />
 
         <activity
-            android:name=".ui.DiaryActivity"
-            android:exported="false"
-            android:theme="@style/Theme.GameDock" />
-
-        <activity
             android:name=".ui.NewsSettingsActivity"
             android:exported="false"
             android:theme="@style/Theme.GameDock.Detail" />
+
+        <service
+            android:name=".track.NewsJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <activity
+            android:name=".ui.DiaryActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.GameDock" />
 
         <service
             android:name=".track.DiaryReminderJobService"
@@ -202,17 +208,8 @@
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <receiver
-            android:name=".track.DiaryReplyReceiver"
+            android:name=".track.DiaryReminderReceiver"
             android:exported="false" />
-
-        <receiver
-            android:name=".track.DiaryDismissReceiver"
-            android:exported="false" />
-
-        <service
-            android:name=".track.NewsJobService"
-            android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <activity
             android:name=".ui.DetailActivity"

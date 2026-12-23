@@ -39,7 +39,7 @@ public final class DataHealthSheet {
 
         TextView hint = Ui.text(activity,
                 "异常游玩：负时长、单次超过 6 小时、或超过 10 分钟仍未收尾的记录。"
-                        + "清理只删除这些记录，不影响游戏库。",
+                        + "清理会删除这些记录及挂在上面的日记，不影响游戏库。",
                 11f, theme.onSurfaceVariant, Typeface.NORMAL);
         hint.setLineSpacing(Ui.dp(activity, 2), 1f);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(

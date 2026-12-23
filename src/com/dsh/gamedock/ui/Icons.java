@@ -52,6 +52,8 @@ public final class Icons {
             case "sync": return R.drawable.ic_sync;
             case "remove": return R.drawable.ic_remove;
             case "edit": return R.drawable.ic_edit;
+            case "diary": return R.drawable.ic_edit;
+            case "photo": return R.drawable.ic_photo_library;
             case "lock": return R.drawable.ic_lock;
             case "share": return R.drawable.ic_share;
             case "clean": return R.drawable.ic_cleaning_services;

@@ -198,23 +198,6 @@ public final class Prefs {
         sp.edit().putBoolean("detail_news", value).apply();
     }
 
-    /** 日记提醒：同一游戏每天最多一次；划掉后当天不再提醒。 */
-    public String diaryRemindedDate(String pkg) {
-        return sp.getString("diary_reminded_" + pkg, "");
-    }
-
-    public void setDiaryRemindedDate(String pkg, String date) {
-        sp.edit().putString("diary_reminded_" + pkg, date == null ? "" : date).apply();
-    }
-
-    public String diaryDismissedDate(String pkg) {
-        return sp.getString("diary_dismissed_" + pkg, "");
-    }
-
-    public void setDiaryDismissedDate(String pkg, String date) {
-        sp.edit().putString("diary_dismissed_" + pkg, date == null ? "" : date).apply();
-    }
-
     public long newsNotifyAt() {
         return sp.getLong("news_notify_at", 0L);
     }
@@ -315,6 +298,18 @@ public final class Prefs {
 
     public void setPauseUntil(long ts) {
         sp.edit().putLong("pause_until", ts).apply();
+    }
+
+    /**
+     * 游戏日记结束提醒。默认开：这是用户主动选择的功能，且规则克制
+     * （满 20 分钟、结束 3 分钟后、同游戏每天最多一次），设置里可关。
+     */
+    public boolean diaryReminder() {
+        return sp.getBoolean("diary_reminder", true);
+    }
+
+    public void setDiaryReminder(boolean value) {
+        sp.edit().putBoolean("diary_reminder", value).apply();
     }
 
     public boolean liveNotification() {
@@ -552,6 +547,7 @@ public final class Prefs {
         sp.edit().putBoolean("bili_prompted", value).apply();
     }
 
+    /** 继续游玩卡片是否使用「封面图 + 模糊」这套样式；关闭后退回纯渐变卡片。 */
 
     /** 页面切换动效：0 滑动，1 淡入，2 缩放，3 扩散。 */
     public int pageMotion() {

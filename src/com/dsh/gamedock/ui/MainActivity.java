@@ -152,7 +152,6 @@ public final class MainActivity extends Activity implements Host {
         }
     }
 
-
     private void unregisterActiveReceiver() {
         if (!activeReceiverOn || activeReceiver == null) return;
         try {
@@ -340,6 +339,8 @@ public final class MainActivity extends Activity implements Host {
             });
         }
         checkStartupUpdate();
+        // 通知权限可能刚在系统设置里打开，恢复待发日记提醒排程。
+        com.dsh.gamedock.track.DiaryReminder.reschedulePending(this);
         internalNavigation = false;
         if (libraryPage != null) {
             libraryPage.setUsageGranted(UsageAccess.has(this));
@@ -996,7 +997,7 @@ public final class MainActivity extends Activity implements Host {
                 }
                 pendingRestoreJson = json;
                 runOnUiThread(() -> new M3Dialog(this, theme, "恢复数据？",
-                        "将用备份覆盖本机游戏库、游玩记录、启动记录与更新历史；此操作无法撤销。",
+                        "将用备份覆盖本机游戏库、游玩记录、游戏日记、启动记录与更新历史；此操作无法撤销。",
                         "取消", "恢复", theme.error, this::applyRestore).show());
             });
         }
@@ -1008,6 +1009,7 @@ public final class MainActivity extends Activity implements Host {
         io.execute(() -> {
             int count;
             try {
+                com.dsh.gamedock.track.DiaryReminder.cancelAll(this);
                 count = repo().importJson(json);
             } catch (Throwable t) {
                 count = -1;
@@ -1328,6 +1330,7 @@ public final class MainActivity extends Activity implements Host {
     @Override
     public void clearStats() {
         io.execute(() -> {
+            com.dsh.gamedock.track.DiaryReminder.cancelAll(this);
             repo().clearStats();
             runOnUiThread(() -> {
                 snack("统计数据已清除");

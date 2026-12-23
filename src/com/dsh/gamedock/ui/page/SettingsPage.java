@@ -509,6 +509,21 @@ public final class SettingsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addDivider(card);
 
+        M3Switch diarySwitch = new M3Switch(context, theme, Prefs.get().diaryReminder());
+        diarySwitch.setOnCheckedChange(checked -> {
+            Prefs.get().setDiaryReminder(checked);
+            if (!checked) {
+                com.dsh.gamedock.track.DiaryReminder.cancelAll(context);
+            } else {
+                com.dsh.gamedock.track.DiaryReminder.reschedulePending(context);
+            }
+        });
+        LinearLayout diaryRow = toggleRow(context, Icons.of("diary"), "游戏日记提醒",
+                "游玩满 20 分钟，结束 3 分钟后轻轻提醒写一句", diarySwitch);
+        card.addView(diaryRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        addDivider(card);
+
         LinearLayout pauseBlock = Ui.column(context);
         pauseBlock.setPadding(Ui.dp(context, 10), Ui.dp(context, 12),
                 Ui.dp(context, 10), Ui.dp(context, 12));
@@ -813,6 +828,7 @@ public final class SettingsPage extends FrameLayout {
         glp.topMargin = Ui.dp(context, 8.0f);
         block2.addView(grid, glp);
         section.addView(block2, new LinearLayout.LayoutParams(-1, -2));
+
     }
 
     private void buildNavPage(Context context) {
@@ -1125,7 +1141,7 @@ public final class SettingsPage extends FrameLayout {
         addDivider(card);
         RowRef clear = statusRow(card, Icons.of("delete"), "清除统计数据", null,
                 "", true, () -> new M3Dialog(context, theme, "清除统计数据？",
-                        "将删除本机记录的全部游玩记录与启动历史，无法恢复。",
+                        "将删除本机记录的全部游玩记录、游戏日记与启动历史，无法恢复。",
                         "取消", "清除", theme.error, host::clearStats).show());
         clear.row.accent(theme.error);
     }

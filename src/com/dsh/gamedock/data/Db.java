@@ -6,6 +6,8 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
+import com.dsh.gamedock.core.DiaryEntry;
+import com.dsh.gamedock.core.DiaryReminderState;
 import com.dsh.gamedock.core.Game;
 import com.dsh.gamedock.core.SessionRow;
 import com.dsh.gamedock.core.UpdateEvent;
@@ -33,12 +35,15 @@ import java.util.Locale;
  *   <li>games：游戏库识别结果（隐藏、手动加入、渠道、证据）</li>
  *   <li>sessions：每次前台游玩区间，主键 (pkg, start_ms) 天然去重</li>
  *   <li>launches：启动事件，主键 (pkg, ts)</li>
+ *   <li>diary_entries：游戏日记，主键 (pkg, session_start_ms)，与 sessions 分开存，
+ *       会话行被 REPLACE/合并时不会冲掉日记</li>
+ *   <li>diary_reminders：日记结束提醒的待发/已发/已划掉状态，保证去重与进程重启后可恢复</li>
  * </ul>
  */
 public final class Db extends SQLiteOpenHelper {
 
     private static final String NAME = "gamedock.db";
-    private static final int VERSION = 10;
+    private static final int VERSION = 11;
     private static volatile Db instance;
 
     private static final String GAME_COLS =
@@ -111,13 +116,6 @@ public final class Db extends SQLiteOpenHelper {
                 + "source INTEGER NOT NULL DEFAULT 0,"
                 + "PRIMARY KEY(pkg,start_ms))");
         db.execSQL("CREATE INDEX idx_sessions_start ON sessions(start_ms)");
-        db.execSQL("CREATE TABLE IF NOT EXISTS diary ("
-                + "pkg TEXT NOT NULL,"
-                + "session_start INTEGER NOT NULL,"
-                + "text TEXT NOT NULL DEFAULT '',"
-                + "created_at INTEGER NOT NULL DEFAULT 0,"
-                + "updated_at INTEGER NOT NULL DEFAULT 0,"
-                + "PRIMARY KEY(pkg,session_start))");
         db.execSQL("CREATE TABLE launches ("
                 + "pkg TEXT NOT NULL,"
                 + "ts INTEGER NOT NULL,"
@@ -135,7 +133,49 @@ public final class Db extends SQLiteOpenHelper {
                 + "ts INTEGER NOT NULL DEFAULT 0,"
                 + "seen INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX idx_updates_ts ON updates(ts)");
+        createDiaryTables(db);
         createNewsTable(db);
+    }
+
+    private static void createDiaryTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS diary_entries ("
+                + "pkg TEXT NOT NULL,"
+                + "session_start_ms INTEGER NOT NULL,"
+                + "body TEXT NOT NULL DEFAULT '',"
+                + "created_at INTEGER NOT NULL DEFAULT 0,"
+                + "updated_at INTEGER NOT NULL DEFAULT 0,"
+                + "PRIMARY KEY(pkg,session_start_ms))");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_diary_pkg ON diary_entries(pkg)");
+        // state: 0 待发，1 已通知，2 已划掉/不用了，3 已写日记。day_key 是游玩结束当天的本地日期。
+        db.execSQL("CREATE TABLE IF NOT EXISTS diary_reminders ("
+                + "pkg TEXT NOT NULL,"
+                + "session_start_ms INTEGER NOT NULL,"
+                + "session_end_ms INTEGER NOT NULL DEFAULT 0,"
+                + "due_at INTEGER NOT NULL DEFAULT 0,"
+                + "day_key TEXT NOT NULL DEFAULT '',"
+                + "state INTEGER NOT NULL DEFAULT 0,"
+                + "created_at INTEGER NOT NULL DEFAULT 0,"
+                + "updated_at INTEGER NOT NULL DEFAULT 0,"
+                + "PRIMARY KEY(pkg,session_start_ms))");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_diary_reminders_pkg_day "
+                + "ON diary_reminders(pkg,day_key)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_diary_reminders_state_due "
+                + "ON diary_reminders(state,due_at)");
+    }
+
+    /** 兼容 427 自研版 v10 的 diary 表：搬到 diary_entries 后删除旧表。 */
+    private static void migrateLegacyDiary(SQLiteDatabase db) {
+        try {
+            db.execSQL("INSERT OR IGNORE INTO diary_entries"
+                    + "(pkg,session_start_ms,body,created_at,updated_at) "
+                    + "SELECT pkg,session_start,text,created_at,updated_at FROM diary");
+        } catch (Throwable ignored) {
+            // 没有旧 diary 表：全新 v11 库或从未装过自研版。
+        }
+        try {
+            db.execSQL("DROP TABLE IF EXISTS diary");
+        } catch (Throwable ignored) {
+        }
     }
 
     private static void createNewsTable(SQLiteDatabase db) {
@@ -155,29 +195,35 @@ public final class Db extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_pkg ON news(pkg)");
     }
 
+    private static boolean hasColumn(SQLiteDatabase db, String table, String column) {
+        try (Cursor c = db.rawQuery("PRAGMA table_info(" + table + ")", null)) {
+            while (c.moveToNext()) {
+                if (column.equals(c.getString(1))) return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (oldVersion < 10) {
-            // v10：游戏日记，独立表存储。
-            db.execSQL("CREATE TABLE IF NOT EXISTS diary ("
-                    + "pkg TEXT NOT NULL,"
-                    + "session_start INTEGER NOT NULL,"
-                    + "text TEXT NOT NULL DEFAULT '',"
-                    + "created_at INTEGER NOT NULL DEFAULT 0,"
-                    + "updated_at INTEGER NOT NULL DEFAULT 0,"
-                    + "PRIMARY KEY(pkg,session_start))");
+        if (oldVersion < 11) {
+            // v11：游戏日记与结束提醒状态。独立建表，不改 sessions 结构；
+            // 若旧库来自 427 自研版（v10 的 diary 表），把它搬到 diary_entries 后删表。
+            createDiaryTables(db);
+            migrateLegacyDiary(db);
+        }
+        if (oldVersion < 7) {
+            // v7 才有资讯表；必须先建表再补索引/列，否则更老版本升级直接失败。
+            createNewsTable(db);
         }
         if (oldVersion < 8) {
             // v8：资讯表补索引（旧库升级路径）。
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_published ON news(published_at)");
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_pkg ON news(pkg)");
         }
-        if (oldVersion < 9) {
+        if (oldVersion < 9 && !hasColumn(db, "news", "image_url")) {
             // v9：资讯配图地址（头版封面用）。
             db.execSQL("ALTER TABLE news ADD COLUMN image_url TEXT NOT NULL DEFAULT ''");
-        }
-        if (oldVersion < 7) {
-            createNewsTable(db);
         }
         if (oldVersion < 6) {
             // PC 板块：平台、外部来源、聚合时长。旧记录一律视为 Android 会话数据。
@@ -702,7 +748,13 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     public synchronized void deleteSession(String pkg, long start) {
-        getWritableDatabase().delete("sessions", "pkg=? AND start_ms=?",
+        SQLiteDatabase db = getWritableDatabase();
+        db.delete("sessions", "pkg=? AND start_ms=?",
+                new String[]{pkg, String.valueOf(start)});
+        // 会话被丢弃（误触/异常）时，对应日记与待提醒也一起清掉，不留孤儿。
+        db.delete("diary_entries", "pkg=? AND session_start_ms=?",
+                new String[]{pkg, String.valueOf(start)});
+        db.delete("diary_reminders", "pkg=? AND session_start_ms=?",
                 new String[]{pkg, String.valueOf(start)});
     }
 
@@ -862,7 +914,16 @@ public final class Db extends SQLiteOpenHelper {
                 + " OR (end_ms=0 AND start_ms<?)";
         String[] args = new String[]{String.valueOf(MAX_SESSION_MS),
                 String.valueOf(now - 10 * 60_000L)};
-        int deleted = getWritableDatabase().delete("sessions", where, args);
+        SQLiteDatabase db = getWritableDatabase();
+        int deleted = db.delete("sessions", where, args);
+        if (deleted > 0) {
+            db.execSQL("DELETE FROM diary_entries WHERE NOT EXISTS ("
+                    + "SELECT 1 FROM sessions WHERE sessions.pkg=diary_entries.pkg "
+                    + "AND sessions.start_ms=diary_entries.session_start_ms)");
+            db.execSQL("DELETE FROM diary_reminders WHERE state=0 AND NOT EXISTS ("
+                    + "SELECT 1 FROM sessions WHERE sessions.pkg=diary_reminders.pkg "
+                    + "AND sessions.start_ms=diary_reminders.session_start_ms)");
+        }
         return deleted;
     }
 
@@ -888,45 +949,232 @@ public final class Db extends SQLiteOpenHelper {
     // 游戏日记
     // ---------------------------------------------------------------------
 
-    /** 给一次游玩写/改日记（按 pkg + 这次游玩的开始时间 upsert）。 */
-    public synchronized void saveDiary(String pkg, long sessionStart, String text) {
-        String safe = text == null ? "" : text.trim();
-        long now = System.currentTimeMillis();
-        getWritableDatabase().execSQL(
-                "INSERT INTO diary(pkg,session_start,text,created_at,updated_at) VALUES(?,?,?,?,?) "
-                        + "ON CONFLICT(pkg,session_start) DO UPDATE SET text=excluded.text, "
-                        + "updated_at=excluded.updated_at",
-                new Object[]{pkg, sessionStart, safe, now, now});
-    }
-
-    public synchronized java.util.List<com.dsh.gamedock.core.DiaryEntry> diaryForPkg(String pkg) {
-        java.util.ArrayList<com.dsh.gamedock.core.DiaryEntry> out = new java.util.ArrayList<>();
+    /** 某款游戏的全部会话（升序），日记时间线计算里程碑用。 */
+    public List<SessionRow> sessionsForPkg(String pkg) {
+        ArrayList<SessionRow> out = new ArrayList<>();
+        if (pkg == null || pkg.isEmpty()) return out;
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT pkg,session_start,text,created_at,updated_at FROM diary WHERE pkg=? "
-                        + "ORDER BY session_start DESC", new String[]{pkg})) {
+                "SELECT pkg,start_ms,end_ms,heartbeat_ms FROM sessions "
+                        + "WHERE pkg=? ORDER BY start_ms",
+                new String[]{pkg})) {
             while (c.moveToNext()) {
-                com.dsh.gamedock.core.DiaryEntry e = new com.dsh.gamedock.core.DiaryEntry();
-                e.pkg = c.getString(0);
-                e.sessionStart = c.getLong(1);
-                e.text = c.getString(2);
-                e.createdAt = c.getLong(3);
-                e.updatedAt = c.getLong(4);
-                out.add(e);
+                out.add(new SessionRow(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3)));
             }
         }
         return out;
     }
 
-    public synchronized java.util.Map<Long, com.dsh.gamedock.core.DiaryEntry> diaryMap(String pkg) {
-        java.util.HashMap<Long, com.dsh.gamedock.core.DiaryEntry> map = new java.util.HashMap<>();
-        for (com.dsh.gamedock.core.DiaryEntry e : diaryForPkg(pkg)) map.put(e.sessionStart, e);
-        return map;
+    public SessionRow findSession(String pkg, long start) {
+        if (pkg == null || pkg.isEmpty() || start <= 0) return null;
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT pkg,start_ms,end_ms,heartbeat_ms FROM sessions "
+                        + "WHERE pkg=? AND start_ms=? LIMIT 1",
+                new String[]{pkg, String.valueOf(start)})) {
+            return c.moveToFirst()
+                    ? new SessionRow(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3))
+                    : null;
+        }
     }
 
-    public synchronized int diaryCount() {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM diary", null)) {
+    /** 某款游戏的日记，按会话开始时间倒序。 */
+    public List<DiaryEntry> diaryEntries(String pkg) {
+        ArrayList<DiaryEntry> out = new ArrayList<>();
+        if (pkg == null || pkg.isEmpty()) return out;
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT pkg,session_start_ms,body,created_at,updated_at FROM diary_entries "
+                        + "WHERE pkg=? ORDER BY session_start_ms DESC",
+                new String[]{pkg})) {
+            while (c.moveToNext()) out.add(readDiaryEntry(c));
+        }
+        return out;
+    }
+
+    public DiaryEntry diaryEntry(String pkg, long sessionStart) {
+        if (pkg == null || pkg.isEmpty() || sessionStart <= 0) return null;
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT pkg,session_start_ms,body,created_at,updated_at FROM diary_entries "
+                        + "WHERE pkg=? AND session_start_ms=? LIMIT 1",
+                new String[]{pkg, String.valueOf(sessionStart)})) {
+            return c.moveToFirst() ? readDiaryEntry(c) : null;
+        }
+    }
+
+    private static DiaryEntry readDiaryEntry(Cursor c) {
+        return new DiaryEntry(c.getString(0), c.getLong(1), c.getString(2),
+                c.getLong(3), c.getLong(4));
+    }
+
+    public int diaryCount(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return 0;
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM diary_entries WHERE pkg=?", new String[]{pkg})) {
             return c.moveToFirst() ? c.getInt(0) : 0;
         }
+    }
+
+    /**
+     * 写入/更新日记。空正文视为删除，避免留下“写过但空白”的假记录。
+     *
+     * @return true 表示已保存非空日记；false 表示已删除或参数无效
+     */
+    public synchronized boolean upsertDiaryEntry(String pkg, long sessionStart,
+                                                 String body, long now) {
+        if (pkg == null || pkg.isEmpty() || sessionStart <= 0) return false;
+        if (findSession(pkg, sessionStart) == null) return false;
+        String clean = truncateDiaryBody(body == null ? "" : body.trim());
+        if (clean.isEmpty()) {
+            deleteDiaryEntry(pkg, sessionStart);
+            return false;
+        }
+        DiaryEntry old = diaryEntry(pkg, sessionStart);
+        ContentValues cv = new ContentValues();
+        cv.put("pkg", pkg);
+        cv.put("session_start_ms", sessionStart);
+        cv.put("body", clean);
+        cv.put("created_at", old != null && old.createdAt > 0 ? old.createdAt : now);
+        cv.put("updated_at", now);
+        getWritableDatabase().insertWithOnConflict("diary_entries", null, cv,
+                SQLiteDatabase.CONFLICT_REPLACE);
+        return true;
+    }
+
+    private static String truncateDiaryBody(String body) {
+        if (body.length() <= 2000) return body;
+        int end = 2000;
+        if (Character.isHighSurrogate(body.charAt(end - 1))) end--;
+        return body.substring(0, end).trim();
+    }
+
+    public synchronized int deleteDiaryEntry(String pkg, long sessionStart) {
+        if (pkg == null || pkg.isEmpty() || sessionStart <= 0) return 0;
+        return getWritableDatabase().delete("diary_entries",
+                "pkg=? AND session_start_ms=?",
+                new String[]{pkg, String.valueOf(sessionStart)});
+    }
+
+    // ---------------------------------------------------------------------
+    // 游戏日记结束提醒状态
+    // ---------------------------------------------------------------------
+
+    /**
+     * 预留一次提醒。同一游戏同一天只要已有待发/已通知/已划掉/已写状态，
+     * 就不再为另一段会话排提醒；返回 null 表示被每日一次规则挡住。
+     */
+    public synchronized DiaryReminderState reserveDiaryReminder(
+            String pkg, long sessionStart, long sessionEnd, long dueAt,
+            String dayKey, long now) {
+        if (pkg == null || pkg.isEmpty() || sessionStart <= 0 || dayKey == null) return null;
+        DiaryReminderState existing = diaryReminder(pkg, sessionStart);
+        if (existing != null) return existing.state == DiaryReminderState.PENDING ? existing : null;
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT 1 FROM diary_reminders WHERE pkg=? AND day_key=? LIMIT 1",
+                new String[]{pkg, dayKey})) {
+            if (c.moveToFirst()) return null;
+        }
+        ContentValues cv = new ContentValues();
+        cv.put("pkg", pkg);
+        cv.put("session_start_ms", sessionStart);
+        cv.put("session_end_ms", sessionEnd);
+        cv.put("due_at", dueAt);
+        cv.put("day_key", dayKey);
+        cv.put("state", DiaryReminderState.PENDING);
+        cv.put("created_at", now);
+        cv.put("updated_at", now);
+        long row = getWritableDatabase().insertWithOnConflict("diary_reminders", null, cv,
+                SQLiteDatabase.CONFLICT_IGNORE);
+        return row > 0 ? diaryReminder(pkg, sessionStart) : null;
+    }
+
+    public DiaryReminderState diaryReminder(String pkg, long sessionStart) {
+        if (pkg == null || pkg.isEmpty() || sessionStart <= 0) return null;
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT pkg,session_start_ms,session_end_ms,due_at,day_key,state,created_at,updated_at "
+                        + "FROM diary_reminders WHERE pkg=? AND session_start_ms=? LIMIT 1",
+                new String[]{pkg, String.valueOf(sessionStart)})) {
+            return c.moveToFirst() ? readDiaryReminder(c) : null;
+        }
+    }
+
+    public List<DiaryReminderState> pendingDiaryReminders() {
+        return diaryRemindersInState(DiaryReminderState.PENDING);
+    }
+
+    public List<DiaryReminderState> diaryRemindersInState(int state) {
+        ArrayList<DiaryReminderState> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT pkg,session_start_ms,session_end_ms,due_at,day_key,state,created_at,updated_at "
+                        + "FROM diary_reminders WHERE state=? ORDER BY due_at",
+                new String[]{String.valueOf(state)})) {
+            while (c.moveToNext()) out.add(readDiaryReminder(c));
+        }
+        return out;
+    }
+
+    private static DiaryReminderState readDiaryReminder(Cursor c) {
+        return new DiaryReminderState(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3),
+                c.getString(4), c.getInt(5), c.getLong(6), c.getLong(7));
+    }
+
+    public synchronized void setDiaryReminderState(String pkg, long sessionStart,
+                                                   int state, long now) {
+        if (pkg == null || pkg.isEmpty() || sessionStart <= 0) return;
+        ContentValues cv = new ContentValues();
+        cv.put("state", state);
+        cv.put("updated_at", now);
+        getWritableDatabase().update("diary_reminders", cv,
+                "pkg=? AND session_start_ms=?",
+                new String[]{pkg, String.valueOf(sessionStart)});
+    }
+
+    /** 更新状态并把记账日期改到处置当天（跨午夜划掉/写完时用）。 */
+    public synchronized void setDiaryReminderStateAndDay(String pkg, long sessionStart,
+                                                         int state, String dayKey, long now) {
+        if (pkg == null || pkg.isEmpty() || sessionStart <= 0 || dayKey == null) return;
+        ContentValues cv = new ContentValues();
+        cv.put("state", state);
+        cv.put("day_key", dayKey);
+        cv.put("updated_at", now);
+        getWritableDatabase().update("diary_reminders", cv,
+                "pkg=? AND session_start_ms=?",
+                new String[]{pkg, String.valueOf(sessionStart)});
+    }
+
+    /** 取消尚未发出的提醒并释放当天名额（3 分钟内回到游戏、手动写完、关闭开关时用）。 */
+    public synchronized List<DiaryReminderState> cancelPendingDiaryReminders(String pkg) {
+        ArrayList<DiaryReminderState> out = new ArrayList<>();
+        String sql = "SELECT pkg,session_start_ms,session_end_ms,due_at,day_key,state,created_at,updated_at "
+                + "FROM diary_reminders WHERE state=?";
+        String[] args;
+        if (pkg == null || pkg.isEmpty()) {
+            args = new String[]{String.valueOf(DiaryReminderState.PENDING)};
+        } else {
+            sql += " AND pkg=?";
+            args = new String[]{String.valueOf(DiaryReminderState.PENDING), pkg};
+        }
+        try (Cursor c = getReadableDatabase().rawQuery(sql, args)) {
+            while (c.moveToNext()) out.add(readDiaryReminder(c));
+        }
+        if (pkg == null || pkg.isEmpty()) {
+            getWritableDatabase().delete("diary_reminders", "state=?",
+                    new String[]{String.valueOf(DiaryReminderState.PENDING)});
+        } else {
+            getWritableDatabase().delete("diary_reminders", "state=? AND pkg=?",
+                    new String[]{String.valueOf(DiaryReminderState.PENDING), pkg});
+        }
+        return out;
+    }
+
+    public synchronized void deleteDiaryReminder(String pkg, long sessionStart) {
+        if (pkg == null || pkg.isEmpty() || sessionStart <= 0) return;
+        getWritableDatabase().delete("diary_reminders",
+                "pkg=? AND session_start_ms=?",
+                new String[]{pkg, String.valueOf(sessionStart)});
+    }
+
+    /** 清掉很旧的提醒状态，避免表无限增长；保留最近 90 天足够覆盖“每天一次”判断。 */
+    public synchronized void pruneDiaryReminders(long before) {
+        getWritableDatabase().delete("diary_reminders", "updated_at>0 AND updated_at<?",
+                new String[]{String.valueOf(before)});
     }
 
     // ---------------------------------------------------------------------
@@ -1035,19 +1283,19 @@ public final class Db extends SQLiteOpenHelper {
 
             JSONArray diary = new JSONArray();
             try (Cursor c = getReadableDatabase().rawQuery(
-                    "SELECT pkg,session_start,text,created_at,updated_at FROM diary "
-                            + "ORDER BY pkg,session_start", null)) {
+                    "SELECT pkg,session_start_ms,body,created_at,updated_at "
+                            + "FROM diary_entries ORDER BY pkg,session_start_ms", null)) {
                 while (c.moveToNext()) {
                     JSONObject o = new JSONObject();
                     o.put("pkg", c.getString(0));
-                    o.put("session_start", c.getLong(1));
-                    o.put("text", c.getString(2));
+                    o.put("session_start_ms", c.getLong(1));
+                    o.put("body", c.getString(2));
                     o.put("created_at", c.getLong(3));
                     o.put("updated_at", c.getLong(4));
                     diary.put(o);
                 }
             }
-            root.put("diary", diary);
+            root.put("diary_entries", diary);
             return root.toString(2);
         } catch (Throwable t) {
             return null;
@@ -1066,7 +1314,8 @@ public final class Db extends SQLiteOpenHelper {
         JSONArray sessions = root.optJSONArray("sessions");
         JSONArray launches = root.optJSONArray("launches");
         JSONArray updates = root.optJSONArray("updates");
-        JSONArray diary = root.optJSONArray("diary");
+        // schema 7 起才有日记；旧备份没有这个字段时按空日记恢复，不残留当前日记。
+        JSONArray diary = root.optJSONArray("diary_entries");
         if (games == null) throw new IllegalArgumentException("备份缺少游戏库");
 
         SQLiteDatabase db = getWritableDatabase();
@@ -1076,7 +1325,8 @@ public final class Db extends SQLiteOpenHelper {
             db.delete("sessions", null, null);
             db.delete("launches", null, null);
             db.delete("updates", null, null);
-            db.delete("diary", null, null);
+            db.delete("diary_entries", null, null);
+            db.delete("diary_reminders", null, null);
             for (int i = 0; i < games.length(); i++) {
                 JSONObject o = games.getJSONObject(i);
                 ContentValues cv = new ContentValues();
@@ -1159,15 +1409,23 @@ public final class Db extends SQLiteOpenHelper {
             if (diary != null) {
                 for (int i = 0; i < diary.length(); i++) {
                     JSONObject o = diary.getJSONObject(i);
+                    String body = o.optString("body").trim();
+                    if (body.isEmpty()) continue;
+                    body = truncateDiaryBody(body);
                     ContentValues cv = new ContentValues();
-                    cv.put("pkg", o.optString("pkg"));
-                    cv.put("session_start", o.optLong("session_start"));
-                    cv.put("text", o.optString("text"));
+                    cv.put("pkg", o.getString("pkg"));
+                    cv.put("session_start_ms", o.getLong("session_start_ms"));
+                    cv.put("body", body);
                     cv.put("created_at", o.optLong("created_at"));
                     cv.put("updated_at", o.optLong("updated_at"));
-                    db.insertWithOnConflict("diary", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+                    db.insertWithOnConflict("diary_entries", null, cv,
+                            SQLiteDatabase.CONFLICT_REPLACE);
                 }
             }
+            // 备份里若有对不上会话的日记（手工改过备份等），不留孤儿，避免篇数与时间线不一致。
+            db.execSQL("DELETE FROM diary_entries WHERE NOT EXISTS ("
+                    + "SELECT 1 FROM sessions WHERE sessions.pkg=diary_entries.pkg "
+                    + "AND sessions.start_ms=diary_entries.session_start_ms)");
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -1214,6 +1472,9 @@ public final class Db extends SQLiteOpenHelper {
         try {
             db.delete("sessions", null, null);
             db.delete("launches", null, null);
+            // 日记挂在会话上；统计清掉后日记没有可回看的记录，一并清掉。
+            db.delete("diary_entries", null, null);
+            db.delete("diary_reminders", null, null);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -1361,12 +1622,11 @@ public final class Db extends SQLiteOpenHelper {
     // 资讯
     // ------------------------------------------------------------------
 
-    /** 全部游戏小卡：只取 B站视频封面（分辨率由调用方按卡片大小决定）。 */
+    /** 全部游戏小卡：同样只取 B站视频封面（分辨率由调用方按卡片大小决定）。 */
     public String cardImageForPkg(String pkg) {
         return videoCoverForPkg(pkg);
     }
 
-    /** 最近一条 B 站视频封面（PV/EP 宣传图），全部游戏小卡用。 */
     private String videoCoverForPkg(String pkg) {
         if (pkg == null || pkg.isEmpty()) return "";
         try (Cursor c = getReadableDatabase().rawQuery(
@@ -1377,7 +1637,6 @@ public final class Db extends SQLiteOpenHelper {
             return c.moveToFirst() ? c.getString(0) : "";
         }
     }
-
 
     /** 未读资讯条数（未按游戏/筛选区分）。 */
     public int unreadNewsCount() {
