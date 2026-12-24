@@ -23,6 +23,14 @@ public final class App extends Application {
     public void onCreate() {
         super.onCreate();
         try {
+            // 异常留痕最先就绪：落盘到私有目录 + 崩溃捕获，
+            // 后面任何初始化崩了也能在诊断页留下证据。
+            com.dsh.gamedock.core.ErrorLog.init(
+                    new java.io.File(getFilesDir(), "errorlog.tsv"));
+            com.dsh.gamedock.core.ErrorLog.installCrashHandler();
+        } catch (Throwable ignored) {
+        }
+        try {
             // root 探测放到后台线程，避免主线程执行 su 造成卡顿/ANR。
             new Thread(() -> com.dsh.gamedock.core.RootBridge.available()).start();
             com.dsh.gamedock.widget.WatchdogJobService.ensureScheduled(this);

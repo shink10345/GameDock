@@ -2,6 +2,7 @@ package com.dsh.gamedock.track;
 
 import android.content.Context;
 
+import com.dsh.gamedock.core.ErrorLog;
 import com.dsh.gamedock.core.NewsItem;
 import com.dsh.gamedock.data.Db;
 import com.dsh.gamedock.data.Prefs;
@@ -193,7 +194,9 @@ public final class NewsFetcher {
                         items.add(copy);
                     }
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                // 单个来源失败仍静默跳过，但留痕：资讯不更新时诊断页能看出是哪个来源。
+                ErrorLog.record("NewsFetcher." + source.kind + "(" + source.game + ")", t);
             }
         }
         long now = System.currentTimeMillis();
@@ -332,7 +335,8 @@ public final class NewsFetcher {
                 item.publishedAt = v.optLong("created", 0) * 1000L;
                 out.add(item);
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            ErrorLog.record("NewsFetcher.fromBilibili", t);
         }
         return out;
     }
@@ -366,7 +370,8 @@ public final class NewsFetcher {
                 item.publishedAt = v.optLong("publish_time", 0) * 1000L;
                 out.add(item);
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            ErrorLog.record("NewsFetcher.fromBilibiliArticle", t);
         }
         return out;
     }
@@ -604,7 +609,10 @@ public final class NewsFetcher {
                 }
                 return new String(out.toByteArray(), StandardCharsets.UTF_8);
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            // 网络层失败留痕（重试的重复记录会被 ErrorLog 合并计数）；
+            // 非 2xx 是风控/限流的常态，仍静默返回 null 不记录。
+            ErrorLog.record("NewsFetcher.httpGet", t);
             return null;
         } finally {
             if (conn != null) conn.disconnect();

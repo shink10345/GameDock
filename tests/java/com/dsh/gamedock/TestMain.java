@@ -26,6 +26,7 @@ public final class TestMain {
         trackingOtherAppResumeDoesNotStop();
         sessionIndexMatchesBruteForce();
         errorLogRingAndDedupe();
+        errorLogPersistenceRoundTrip();
         System.out.println("全部测试通过（" + checks + " 项检查）");
     }
 
@@ -172,6 +173,54 @@ public final class TestMain {
                 "最新一条应在最前");
         ErrorLog.clear();
         eq(ErrorLog.size(), 0, "clear 后应为空");
+    }
+
+    private static void errorLogPersistenceRoundTrip() {
+        // 序列化往返：含制表符/换行/反斜杠的消息不能串行。
+        ErrorLog.clear();
+        ErrorLog.record("Crash.main", new RuntimeException("a\tb\nc\\d"));
+        ErrorLog.record("NewsFetcher.httpGet", new java.io.IOException("timeout"));
+        List<ErrorLog.Entry> decoded = ErrorLog.decode(ErrorLog.encode(ErrorLog.recent()));
+        // encode 输入是 recent()（新→旧），decode 保持输入顺序。
+        eq(decoded.size(), 2, "序列化往返条数");
+        eq(decoded.get(1).where, "Crash.main", "往返 where");
+        eq(decoded.get(1).message, "a\tb\nc\\d", "往返 message 转义");
+        eq(decoded.get(0).type, "IOException", "往返 type");
+        check(decoded.get(0).at > 0, "往返时间戳");
+
+        // 坏行跳过、超量截断到最后 50 条。
+        StringBuilder many = new StringBuilder("not-a-valid-line\n1\t2\tonly-three\n");
+        for (int i = 0; i < ErrorLog.MAX_ENTRIES + 5; i++) {
+            many.append(1000L + i).append('\t').append(1).append('\t')
+                    .append("W.").append(i).append('\t').append("E").append('\t')
+                    .append("m").append(i).append('\n');
+        }
+        List<ErrorLog.Entry> capped = ErrorLog.decode(many.toString());
+        eq(capped.size(), ErrorLog.MAX_ENTRIES, "decode 超量应截断");
+        eq(capped.get(0).where, "W.5", "decode 应保留最后 50 条");
+        eq(ErrorLog.decode("").size(), 0, "空文本 decode 为空");
+        eq(ErrorLog.decode(null).size(), 0, "null decode 为空");
+
+        // 落盘往返：init 后 record 写文件，文件内容可 decode 回来。
+        try {
+            java.io.File tmp = java.io.File.createTempFile("errorlog-test", ".tsv");
+            tmp.deleteOnExit();
+            ErrorLog.clear();
+            ErrorLog.init(tmp);
+            ErrorLog.record("GameScanner.scan", new IllegalStateException("pm died"));
+            ErrorLog.flushPersistForTest(); // 非崩溃落盘是异步的，断言前等它写完
+            String onDisk = new String(java.nio.file.Files.readAllBytes(tmp.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            List<ErrorLog.Entry> fromDisk = ErrorLog.decode(onDisk);
+            eq(fromDisk.size(), 1, "落盘条数");
+            eq(fromDisk.get(0).where, "GameScanner.scan", "落盘 where");
+            ErrorLog.clear();
+            ErrorLog.flushPersistForTest();
+            eq(new String(java.nio.file.Files.readAllBytes(tmp.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8), "", "clear 应清空落盘");
+        } catch (java.io.IOException e) {
+            throw new AssertionError("落盘测试 IO 失败", e);
+        }
     }
 
     private static void check(boolean condition, String message) {

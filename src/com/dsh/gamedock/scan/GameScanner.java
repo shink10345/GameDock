@@ -184,6 +184,7 @@ public final class GameScanner {
             }
         } catch (Throwable t) {
             report.error = t.getClass().getSimpleName() + ": " + t.getMessage();
+            com.dsh.gamedock.core.ErrorLog.record("GameScanner.scan", t);
         }
         report.durationMs = System.currentTimeMillis() - begin;
         return report;

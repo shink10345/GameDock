@@ -83,16 +83,42 @@ public final class DiagnosticsSheet {
         content.addView(head);
         java.text.SimpleDateFormat fmt =
                 new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.CHINA);
+        StringBuilder copyText = new StringBuilder();
+        copyText.append("GameDock 最近异常（").append(errors.size()).append(" 条）\n");
         for (ErrorLog.Entry e : errors) {
             String line = fmt.format(new java.util.Date(e.at)) + " · " + e.where
                     + " · " + e.type
                     + (e.count > 1 ? " ×" + e.count : "")
                     + (e.message.isEmpty() ? "" : " · " + e.message);
+            copyText.append(line).append('\n');
             TextView row = Ui.text(activity, line, 10.5f,
                     theme.onSurfaceVariant, Typeface.NORMAL);
             row.setLineSpacing(Ui.dp(activity, 2), 1f);
             row.setPadding(0, Ui.dp(activity, 2), 0, Ui.dp(activity, 2));
             content.addView(row);
+        }
+        if (!errors.isEmpty()) {
+            // 一键复制：粘贴即可发给协作者对账，不用截屏逐条抄。
+            TextView copy = Ui.text(activity, "复制最近异常", 12.5f,
+                    theme.primary, Typeface.BOLD);
+            copy.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 8));
+            copy.setOnClickListener(v -> {
+                try {
+                    android.content.ClipboardManager clipboard =
+                            (android.content.ClipboardManager) activity.getSystemService(
+                                    android.content.Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                                "GameDock 最近异常", copyText.toString()));
+                        android.widget.Toast.makeText(activity, "已复制最近异常",
+                                android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                } catch (Throwable t) {
+                    ErrorLog.record("DiagnosticsSheet.copyErrors", t);
+                }
+            });
+            Ui.pressScale(copy);
+            content.addView(copy);
         }
         content.addView(Ui.divider(activity, theme));
     }
