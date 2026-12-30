@@ -37,7 +37,7 @@ public final class WatchdogJobService extends JobService {
 
     @Override
     public boolean onStartJob(JobParameters params) {
-        if (Prefs.get().autoTrack() && UsageAccess.has(this)) {
+        if (Prefs.get().autoTrack() && UsageAccess.has(this) && !GameWatchService.isRunning()) {
             GameWatchService.start(this);
         }
         return false;

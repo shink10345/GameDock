@@ -140,6 +140,12 @@ public final class ErrorLog {
         if (t == null) return;
         String type = t.getClass().getSimpleName();
         String message = t.getMessage() == null ? "" : t.getMessage();
+        if (message.isEmpty() || syncPersist) {
+            String loc = topAppFrame(t);
+            if (!loc.isEmpty()) {
+                message = message.isEmpty() ? loc : (message + " @" + loc);
+            }
+        }
         if (message.length() > MAX_MESSAGE) message = message.substring(0, MAX_MESSAGE);
         long now = System.currentTimeMillis();
         String snapshot = null;
@@ -175,6 +181,27 @@ public final class ErrorLog {
         }
         // 同步写在 ENTRIES 锁外做，避免持锁 IO 堵住其他线程的 record。
         if (snapshot != null) writeIfNewer(target, snapshot, seq);
+    }
+
+    /** 提取首个应用内堆栈帧（SimpleClass:line）；无应用帧时回退首个堆栈帧。 */
+    private static String topAppFrame(Throwable t) {
+        StackTraceElement[] trace = t.getStackTrace();
+        if (trace == null || trace.length == 0) return "";
+        StackTraceElement chosen = null;
+        for (StackTraceElement el : trace) {
+            if (el == null || el.getClassName() == null) continue;
+            if (el.getClassName().startsWith("com.dsh.gamedock.")) {
+                chosen = el;
+                break;
+            }
+        }
+        if (chosen == null) chosen = trace[0];
+        if (chosen == null || chosen.getClassName() == null) return "";
+        String cls = chosen.getClassName();
+        int dot = cls.lastIndexOf('.');
+        String simple = dot >= 0 ? cls.substring(dot + 1) : cls;
+        int line = chosen.getLineNumber();
+        return line > 0 ? (simple + ":" + line) : (simple + "." + chosen.getMethodName());
     }
 
     /** 最近异常，新的在前。 */

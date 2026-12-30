@@ -47,9 +47,10 @@ public final class HistorySyncer {
 
             @Override
             public void onSessionEnd(String pkg, long start, long end) {
-                db.insertBackfillSession(pkg, start, end);
-                db.touchLastPlayed(pkg, start);
-                inserted[0]++;
+                if (db.insertBackfillSession(pkg, start, end)) {
+                    db.touchLastPlayed(pkg, start);
+                    inserted[0]++;
+                }
             }
 
             @Override
@@ -70,6 +71,7 @@ public final class HistorySyncer {
             try {
                 UsageEvents events = usm.queryEvents(from, to);
                 engine.feed(events);
+                engine.sync(to);
             } catch (Throwable t) {
                 com.dsh.gamedock.core.ErrorLog.record("HistorySyncer.queryEvents", t);
             }

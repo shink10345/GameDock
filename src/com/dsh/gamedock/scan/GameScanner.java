@@ -168,12 +168,12 @@ public final class GameScanner {
 
                 Game g = new Game(ai.packageName);
                 g.title = label;
-                g.systemApp = false;
+                g.systemApp = isSystem(ai);
                 g.launchable = true;
                 g.installed = true;
                 g.confidence = d.score;
                 g.evidence = d.evidence.toString();
-                g.sizeBytes = fileSize(ai.sourceDir);
+                g.sizeBytes = apkSize(ai);
                 fillPackageInfo(g);
 
                 ChannelInfo channel = channels.resolve(ai.packageName, ai);
@@ -223,6 +223,7 @@ public final class GameScanner {
         Detection d = new Detection();
         String lowerLabel = label.toLowerCase(Locale.ROOT);
         String pkg = ai.packageName;
+        String lowerPkg = pkg.toLowerCase(Locale.ROOT);
 
         if (NON_GAME_PKGS.contains(pkg)) {
             d.score = -200;
@@ -230,7 +231,7 @@ public final class GameScanner {
             return d;
         }
         for (String word : NON_GAME_WORDS) {
-            if (label.contains(word)) {
+            if (lowerLabel.contains(word.toLowerCase(Locale.ROOT))) {
                 d.score -= 120;
                 d.why("名称含非游戏词“" + word + "”");
                 break;
@@ -256,7 +257,7 @@ public final class GameScanner {
         }
 
         for (String prefix : GAME_PREFIXES) {
-            if (pkg.startsWith(prefix)) {
+            if (lowerPkg.startsWith(prefix.toLowerCase(Locale.ROOT))) {
                 d.score += 50;
                 d.why("发行商包名 " + prefix);
                 break;
@@ -264,7 +265,7 @@ public final class GameScanner {
         }
 
         for (String word : GAME_WORDS) {
-            if (label.contains(word)) {
+            if (lowerLabel.contains(word.toLowerCase(Locale.ROOT))) {
                 d.score += 25;
                 d.why("名称含“" + word + "”");
                 break;
@@ -276,19 +277,28 @@ public final class GameScanner {
         }
 
         try {
-            if (pm.getInstallerPackageName(pkg) != null) {
-                String installer = pm.getInstallerPackageName(pkg);
-                if (installer != null && (installer.contains("game") || installer.contains("taptap")
-                        || installer.contains("vending"))) {
-                    d.score += 5;
-                    d.why("来自游戏分发渠道");
-                }
+            String installer = installerPackage(pkg);
+            if (installer != null && (installer.contains("game") || installer.contains("taptap")
+                    || installer.contains("vending"))) {
+                d.score += 5;
+                d.why("来自游戏分发渠道");
             }
         } catch (Throwable ignored) {
         }
 
         d.game = d.score >= 60;
         return d;
+    }
+
+    private String installerPackage(String pkg) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                return pm.getInstallSourceInfo(pkg).getInstallingPackageName();
+            }
+            return pm.getInstallerPackageName(pkg);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static String engineFromMeta(ApplicationInfo ai) {
@@ -340,6 +350,14 @@ public final class GameScanner {
             g.installTime = installed > 946684800000L ? installed : 0;
         } catch (Throwable ignored) {
         }
+    }
+
+    private static long apkSize(ApplicationInfo ai) {
+        long total = fileSize(ai.sourceDir);
+        if (ai.splitSourceDirs != null) {
+            for (String split : ai.splitSourceDirs) total += fileSize(split);
+        }
+        return total;
     }
 
     private static long fileSize(String path) {

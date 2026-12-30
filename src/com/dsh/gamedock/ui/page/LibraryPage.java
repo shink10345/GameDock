@@ -13,6 +13,7 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -40,9 +41,13 @@ import com.dsh.gamedock.util.Pinyin;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * 游戏库：头版、搜索、筛选、卡片网格与批量/单卡操作。
@@ -51,6 +56,42 @@ import java.util.Map;
  * 标签管理/筛选入口放在「全部游戏」标题右侧，与卡片样式并列。</p>
  */
 public final class LibraryPage extends FrameLayout {
+
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "gamedock-lib-io");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static final class SearchEntry {
+        final String lowerAll;
+        final String title;
+        final String tags;
+        final String note;
+        String pinyinAll;
+
+        SearchEntry(Game g) {
+            this.title = g.title == null ? "" : g.title;
+            this.tags = g.tags == null ? "" : g.tags;
+            this.note = g.note == null ? "" : g.note;
+            String pkg = g.pkg == null ? "" : g.pkg;
+            this.lowerAll = (title + '\n' + pkg + '\n' + tags + '\n' + note).toLowerCase(Locale.ROOT);
+        }
+
+        boolean matches(String q, boolean ascii) {
+            if (lowerAll.contains(q)) return true;
+            if (!ascii) return false;
+            if (pinyinAll == null) {
+                String[] t = Pinyin.index(title);
+                String[] tg = Pinyin.index(tags);
+                String[] n = Pinyin.index(note);
+                pinyinAll = t[0] + '\n' + t[1] + '\n'
+                        + tg[0] + '\n' + tg[1] + '\n'
+                        + n[0] + '\n' + n[1];
+            }
+            return pinyinAll.contains(q);
+        }
+    }
 
     private final Host host;
     private final Theme theme;
@@ -81,6 +122,7 @@ public final class LibraryPage extends FrameLayout {
     private ImageView scanIcon;
 
     private final Map<String, GameCard> cards = new HashMap<>();
+    private final Map<String, SearchEntry> searchIndex = new HashMap<>();
     private final Map<String, Long> totals = new HashMap<>();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable renderQuery = () -> render(false);
@@ -201,11 +243,16 @@ public final class LibraryPage extends FrameLayout {
         ghLp.topMargin = Ui.dp(context, 18);
         content.addView(gridHeader, ghLp);
 
+        HorizontalScrollView filterScroll = new HorizontalScrollView(context);
+        filterScroll.setHorizontalScrollBarEnabled(false);
+        filterScroll.setOverScrollMode(OVER_SCROLL_NEVER);
         filterBar = Ui.row(context);
+        filterScroll.addView(filterBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         flp.topMargin = Ui.dp(context, 8);
-        content.addView(filterBar, flp);
+        content.addView(filterScroll, flp);
         rebuildFilterChips();
 
         grid = new GridLayout(context);
@@ -256,6 +303,7 @@ public final class LibraryPage extends FrameLayout {
         query = "";
         if (searchInput != null) searchInput.setText("");
         if (searchWrap != null) closeSearch();
+        applyHeroVisibility();
         rebuildFilterChips();
     }
 
@@ -293,6 +341,13 @@ public final class LibraryPage extends FrameLayout {
 
     public void setGames(List<Game> list) {
         games = list == null ? new ArrayList<>() : list;
+        Set<String> present = new HashSet<>(games.size());
+        searchIndex.clear();
+        for (Game g : games) {
+            present.add(g.pkg);
+            searchIndex.put(g.pkg, new SearchEntry(g));
+        }
+        cards.keySet().retainAll(present);
         rebuildFilterChips();
         render(true);
     }
@@ -376,6 +431,7 @@ public final class LibraryPage extends FrameLayout {
     }
 
     private void render(boolean animate, int slideDirection) {
+        applyHeroVisibility();
         List<Game> filtered = filterGames();
         boolean sameOrder = sameOrder(filtered);
         Map<String, int[]> before = null;
@@ -460,18 +516,22 @@ public final class LibraryPage extends FrameLayout {
     private List<Game> filterGames() {
         List<Game> out = new ArrayList<>();
         String q = query.trim().toLowerCase(Locale.ROOT);
+        boolean ascii = !q.isEmpty() && Pinyin.isAsciiQuery(q);
         for (Game g : games) {
             if (filterMode == 1 && !g.favorite) continue;
             if (Features.UPDATES && filterMode == 2
                     && !g.hasStoreUpdate() && !g.hasPendingUpdate()) continue;
             if (!tagFilter.isEmpty() && !tagsContain(g.tags, tagFilter)) continue;
-            if (q.isEmpty()
-                    || Pinyin.matches(g.title, q)
-                    || g.pkg.toLowerCase(Locale.ROOT).contains(q)
-                    || Pinyin.matches(g.tags, q)
-                    || Pinyin.matches(g.note, q)) {
+            if (q.isEmpty()) {
                 out.add(g);
+                continue;
             }
+            SearchEntry entry = searchIndex.get(g.pkg);
+            if (entry == null) {
+                entry = new SearchEntry(g);
+                searchIndex.put(g.pkg, entry);
+            }
+            if (entry.matches(q, ascii)) out.add(g);
         }
         return out;
     }
@@ -562,7 +622,6 @@ public final class LibraryPage extends FrameLayout {
 
     private void applyHeroVisibility() {
         if (heroSection == null) return;
-        boolean show = heroEnabled && heroHasData && !query.trim().isEmpty() == false;
         boolean visible = heroEnabled && heroHasData && query.trim().isEmpty();
         heroSection.setVisibility(visible ? VISIBLE : GONE);
     }
@@ -874,15 +933,15 @@ public final class LibraryPage extends FrameLayout {
                 game.channelName.isEmpty() ? "未知渠道" : game.channelName,
                 () -> host.launchGame(game));
         sheet.addAction(Icons.of("star"), game.favorite ? "取消收藏" : "收藏",
-                "收藏后可在「收藏」里快速找到", () -> {
+                "收藏后可在「收藏」里快速找到", () -> IO.execute(() -> {
                     host.repo().setFavorite(game.pkg, !game.favorite);
-                    host.reloadLibrary();
-                });
+                    ui.post(host::reloadLibrary);
+                }));
         sheet.addAction(Icons.of("pin"), game.pinned ? "取消置顶" : "置顶",
-                "置顶的游戏排在游戏库最前", () -> {
+                "置顶的游戏排在游戏库最前", () -> IO.execute(() -> {
                     host.repo().setPinned(game.pkg, !game.pinned);
-                    host.reloadLibrary();
-                });
+                    ui.post(host::reloadLibrary);
+                }));
         boolean noTrack = Prefs.get().isNoTrack(game.pkg);
         sheet.addAction(Icons.of("timer"), noTrack ? "恢复计时" : "不记录时间",
                 noTrack ? "重新统计这款游戏的时长与启动" : "保留在库中，但不统计时长与启动", () -> {
@@ -895,11 +954,13 @@ public final class LibraryPage extends FrameLayout {
         sheet.addAction(Icons.of("hide"), "从游戏库隐藏", "可在设置里恢复",
                 () -> new M3Dialog(getContext(), theme, "隐藏这款游戏？",
                         "游戏仍会保留在设备上，可随时在设置 → 数据 → 已隐藏的游戏里恢复。",
-                        "取消", "隐藏", theme.error, () -> {
+                        "取消", "隐藏", theme.error, () -> IO.execute(() -> {
                     host.repo().setHidden(game.pkg, true);
-                    host.snack("已移出游戏库");
-                    host.reloadLibrary();
-                }).show());
+                    ui.post(() -> {
+                        host.snack("已移出游戏库");
+                        host.reloadLibrary();
+                    });
+                })).show());
         sheet.show();
     }
 

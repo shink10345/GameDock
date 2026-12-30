@@ -83,7 +83,11 @@ public final class DiaryActivity extends Activity {
     private LinearLayout content;
     private LinearLayout timeline;
     private TextView subtitle;
+    private TextView diaryCountView;
     private Data data;
+    private List<Item> renderedItems = new ArrayList<>();
+    private int renderedCount;
+    private View loadMoreView;
     private final Map<Long, View> sessionCardRows = new HashMap<>();
     private EditText editorInput;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -236,7 +240,7 @@ public final class DiaryActivity extends Activity {
         try {
             if (!Screenshots.hasPermission(this) || out.sessions.isEmpty()) return;
             Screenshots.Group group = null;
-            for (Screenshots.Group candidate : Screenshots.load(this, true)) {
+            for (Screenshots.Group candidate : Screenshots.load(this, false)) {
                 if (pkg.equals(candidate.pkg)) {
                     group = candidate;
                     break;
@@ -320,6 +324,7 @@ public final class DiaryActivity extends Activity {
         content.removeAllViews();
         sessionCardRows.clear();
         editorInput = null;
+        diaryCountView = null;
         if (data == null || data.game == null) {
             subtitle.setText("");
             content.addView(Ui.text(this, "找不到这个游戏", 16f,
@@ -346,7 +351,9 @@ public final class DiaryActivity extends Activity {
                 Ui.dp(this, 16), Ui.dp(this, 14));
         stats.addView(statCol(data.totalMs > 0 ? TimeText.steam(data.totalMs) : "—", "累计游玩"),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        stats.addView(statCol(data.diaryByStart.size() + " 篇", "日记"),
+        LinearLayout diaryCol = statCol(data.diaryByStart.size() + " 篇", "日记");
+        diaryCountView = (TextView) diaryCol.getChildAt(0);
+        stats.addView(diaryCol,
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         stats.addView(statCol(data.associatedShots + " 张", "关联截图"),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -415,15 +422,17 @@ public final class DiaryActivity extends Activity {
         timeline.removeAllViews();
         sessionCardRows.clear();
         editorInput = null;
+        loadMoreView = null;
+        renderedCount = 0;
 
-        List<Item> items = buildItems();
-        if (items.isEmpty()) {
+        renderedItems = buildItems();
+        if (renderedItems.isEmpty()) {
             timeline.addView(emptyCard());
         } else {
             // 正在编辑的那条必须在已渲染范围内（通知点开的旧会话可能排得很后面）。
             if (editingStart > 0) {
-                for (int i = 0; i < items.size(); i++) {
-                    Item item = items.get(i);
+                for (int i = 0; i < renderedItems.size(); i++) {
+                    Item item = renderedItems.get(i);
                     if (item.session != null && item.session.start == editingStart
                             && i >= visibleItemLimit) {
                         visibleItemLimit = i + 1;
@@ -431,25 +440,16 @@ public final class DiaryActivity extends Activity {
                     }
                 }
             }
-            int shown = Math.min(visibleItemLimit, items.size());
+            int shown = Math.min(visibleItemLimit, renderedItems.size());
             for (int i = 0; i < shown; i++) {
-                Item item = items.get(i);
+                Item item = renderedItems.get(i);
                 timeline.addView(item.milestone != null
                         ? milestoneRow(item.milestone)
                         : sessionRow(item.session));
             }
-            if (shown < items.size()) {
-                TextView more = pillButton(
-                        "加载更多（还有 " + (items.size() - shown) + " 条）", true, v -> {
-                            visibleItemLimit += PAGE_SIZE;
-                            renderTimeline();
-                        });
-                LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT);
-                moreLp.topMargin = Ui.dp(this, 4);
-                moreLp.bottomMargin = Ui.dp(this, 12);
-                timeline.addView(more, moreLp);
+            renderedCount = shown;
+            if (renderedCount < renderedItems.size()) {
+                addLoadMoreButton();
             }
             if (filter == FILTER_ALL && data.sessions.size() > DISPLAY_SESSION_LIMIT) {
                 TextView note = Ui.text(this,
@@ -466,6 +466,45 @@ public final class DiaryActivity extends Activity {
         if (scroll != null && scrollY > 0) {
             scroll.post(() -> scroll.scrollTo(0, scrollY));
         }
+    }
+
+    /** 增量追加下一页卡片：不清空已渲染视图，避免滚动位置跳动与缩略图重载。 */
+    private void appendNextPage() {
+        if (timeline == null || renderedItems == null || renderedCount >= renderedItems.size()) return;
+        visibleItemLimit += PAGE_SIZE;
+        int insertAt = loadMoreView != null ? timeline.indexOfChild(loadMoreView) : timeline.getChildCount();
+        if (insertAt < 0) insertAt = timeline.getChildCount();
+        int nextEnd = Math.min(visibleItemLimit, renderedItems.size());
+        for (int i = renderedCount; i < nextEnd; i++) {
+            Item item = renderedItems.get(i);
+            View row = item.milestone != null
+                    ? milestoneRow(item.milestone)
+                    : sessionRow(item.session);
+            timeline.addView(row, insertAt++);
+        }
+        renderedCount = nextEnd;
+        if (renderedCount >= renderedItems.size()) {
+            if (loadMoreView != null) {
+                timeline.removeView(loadMoreView);
+                loadMoreView = null;
+            }
+        } else if (loadMoreView instanceof TextView) {
+            ((TextView) loadMoreView).setText(
+                    "加载更多（还有 " + (renderedItems.size() - renderedCount) + " 条）");
+        }
+    }
+
+    private void addLoadMoreButton() {
+        TextView more = pillButton(
+                "加载更多（还有 " + (renderedItems.size() - renderedCount) + " 条）", true,
+                v -> appendNextPage());
+        LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        moreLp.topMargin = Ui.dp(this, 4);
+        moreLp.bottomMargin = Ui.dp(this, 12);
+        loadMoreView = more;
+        timeline.addView(more, moreLp);
     }
 
     private List<Item> buildItems() {
@@ -801,39 +840,66 @@ public final class DiaryActivity extends Activity {
     }
 
     private void saveEditor(SessionRow session, EditText input) {
-        String body = input.getText().toString().trim();
+        final String body = input.getText().toString().trim();
         if (body.isEmpty()) {
             Toast.makeText(this, "写一句再保存吧", Toast.LENGTH_SHORT).show();
             input.requestFocus();
             return;
         }
-        boolean saved = Db.get(this).upsertDiaryEntry(
-                pkg, session.start, body, System.currentTimeMillis());
-        if (!saved) {
-            Toast.makeText(this, "保存失败", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        DiaryReminder.onDiarySaved(this, pkg, session.start);
-        editingStart = 0L;
-        draftStart = 0L;
-        draftText = null;
-        hideKeyboard();
-        Toast.makeText(this, "已记下", Toast.LENGTH_SHORT).show();
-        load();
+        final String targetPkg = pkg;
+        final long sessionStart = session.start;
+        final long now = System.currentTimeMillis();
+        io.execute(() -> {
+            boolean saved = Db.get(this).upsertDiaryEntry(targetPkg, sessionStart, body, now);
+            if (saved) DiaryReminder.onDiarySaved(this, targetPkg, sessionStart);
+            runOnUiThread(() -> {
+                if (destroyed || isFinishing()) return;
+                if (!saved) {
+                    Toast.makeText(this, "保存失败", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (data != null) {
+                    DiaryEntry old = data.diaryByStart.get(sessionStart);
+                    long created = old != null ? old.createdAt : now;
+                    data.diaryByStart.put(sessionStart,
+                            new DiaryEntry(targetPkg, sessionStart, body, created, now));
+                    if (diaryCountView != null) {
+                        diaryCountView.setText(data.diaryByStart.size() + " 篇");
+                    }
+                }
+                editingStart = 0L;
+                draftStart = 0L;
+                draftText = null;
+                hideKeyboard();
+                Toast.makeText(this, "已记下", Toast.LENGTH_SHORT).show();
+                renderTimeline();
+            });
+        });
     }
 
     private void confirmDelete(SessionRow session) {
+        final String targetPkg = pkg;
+        final long sessionStart = session.start;
         new M3Dialog(this, theme, "删除这篇日记？",
                 "游玩记录和截图不会受影响，只是删掉写下的文字。",
-                "取消", "删除", theme.error, () -> {
-            Db.get(this).deleteDiaryEntry(pkg, session.start);
-            editingStart = 0L;
-            draftStart = 0L;
-            draftText = null;
-            hideKeyboard();
-            Toast.makeText(this, "已删除", Toast.LENGTH_SHORT).show();
-            load();
-        }).show();
+                "取消", "删除", theme.error, () -> io.execute(() -> {
+            Db.get(this).deleteDiaryEntry(targetPkg, sessionStart);
+            runOnUiThread(() -> {
+                if (destroyed || isFinishing()) return;
+                if (data != null) {
+                    data.diaryByStart.remove(sessionStart);
+                    if (diaryCountView != null) {
+                        diaryCountView.setText(data.diaryByStart.size() + " 篇");
+                    }
+                }
+                editingStart = 0L;
+                draftStart = 0L;
+                draftText = null;
+                hideKeyboard();
+                Toast.makeText(this, "已删除", Toast.LENGTH_SHORT).show();
+                renderTimeline();
+            });
+        })).show();
     }
 
     private void focusEditor() {

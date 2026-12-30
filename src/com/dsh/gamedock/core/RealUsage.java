@@ -57,7 +57,8 @@ public final class RealUsage {
 
     public static synchronized Map<String, Long> range(Context context, long from, long to) {
         long now = System.currentTimeMillis();
-        if (cache != null && cacheFrom == from && cacheTo == to && now - cacheAt < CACHE_MS) {
+        if (cache != null && cacheFrom == from && Math.abs(to - cacheTo) < CACHE_MS
+                && now - cacheAt < CACHE_MS) {
             return cache;
         }
         Map<String, Long> result = new LinkedHashMap<>();
@@ -112,13 +113,29 @@ public final class RealUsage {
         String cmd = "content call --uri " + URI + " --method summary --arg '" + from + ":" + to + "'";
         Process process = null;
         try {
-            process = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-                String line;
-                while ((line = r.readLine()) != null) sb.append(line).append('\n');
+            process = new ProcessBuilder("su", "-c", cmd)
+                    .redirectErrorStream(true)
+                    .start();
+            final Process proc = process;
+            final StringBuilder sb = new StringBuilder();
+            Thread reader = new Thread(() -> {
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        sb.append(line).append('\n');
+                        if (sb.length() > 512 * 1024) break;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }, "real-usage");
+            reader.setDaemon(true);
+            reader.start();
+            if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                lastError = "UsagePlus 读取超时";
+                return null;
             }
-            process.waitFor();
+            reader.join(300);
             String out = sb.toString();
             int key = out.indexOf("summary=");
             if (key < 0) {

@@ -140,10 +140,18 @@ public final class AutoBackup {
     public static void schedule(Context context) {
         JobScheduler scheduler = context.getSystemService(JobScheduler.class);
         if (scheduler == null) return;
-        scheduler.cancel(JOB_ID);
         int mode = Prefs.get().autoBackupMode();
-        if (mode <= 0 || !hasFolder(context)) return;
+        if (mode <= 0 || !hasFolder(context)) {
+            scheduler.cancel(JOB_ID);
+            return;
+        }
         long interval = mode == 1 ? 24L * 60 * 60 * 1000 : 7L * 24 * 60 * 60 * 1000;
+        JobInfo existing = scheduler.getPendingJob(JOB_ID);
+        if (existing != null && existing.isPeriodic() && existing.getIntervalMillis() == interval) {
+            // 同周期任务已在队列中，不重复 cancel + schedule，避免每次冷启动把计时重置。
+            return;
+        }
+        scheduler.cancel(JOB_ID);
         JobInfo job = new JobInfo.Builder(JOB_ID,
                 new ComponentName(context, BackupJobService.class))
                 .setPeriodic(interval)

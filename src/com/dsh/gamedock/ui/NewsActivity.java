@@ -82,6 +82,13 @@ public final class NewsActivity extends Activity {
     /** 等窗口真正可见再播的入场卡片。 */
     private final List<View> enterQueue = new ArrayList<>();
     private boolean enterPending;
+    private final java.util.concurrent.ExecutorService io =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile boolean destroyed;
+    private int renderToken;
+    private final SimpleDateFormat fmtMonthDay = new SimpleDateFormat("M 月 d 日", Locale.CHINA);
+    private final SimpleDateFormat fmtHourMin = new SimpleDateFormat("HH:mm", Locale.CHINA);
+    private final SimpleDateFormat fmtShortDate = new SimpleDateFormat("MM-dd", Locale.CHINA);
 
     public static void open(Context context) {
         Intent intent = new Intent(context, NewsActivity.class);
@@ -112,24 +119,48 @@ public final class NewsActivity extends Activity {
         list.post(this::render);
         // 首次自动抓取没有回调：2.5 秒后若仍空，从骨架切到空态，避免一直转圈。
         list.postDelayed(() -> {
-            if (!loadedOnce) {
+            if (!destroyed && !loadedOnce) {
                 loadedOnce = true;
                 render();
             }
         }, 2500);
         // 打开页面只在超过节流时间时联网；手动刷新按钮才强制拉取。
-        list.postDelayed(() -> NewsFetcher.maybeRefresh(this), 400);
-        list.postDelayed(this::maybePromptBiliLogin, 600);
+        list.postDelayed(() -> {
+            if (!destroyed) NewsFetcher.maybeRefresh(this);
+        }, 400);
+        list.postDelayed(() -> {
+            if (!destroyed && !isFinishing()) maybePromptBiliLogin();
+        }, 600);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         // 首次进入由 onCreate 的 post(render) 负责播放入场动画；
-        // 之后从详情返回时，只有未读状态真变了才重建列表（上百张卡片重建有开销）。
-        if (list != null && !firstRender && Db.get(this).unreadNewsCount() != lastUnreadCount) {
-            render();
+        // 之后从详情返回时，放后台检查未读数，有变化再重建列表。
+        if (list != null && !firstRender) {
+            final int expected = lastUnreadCount;
+            io.execute(() -> {
+                int current = Db.get(this).unreadNewsCount();
+                if (current != expected) {
+                    runOnUiThread(() -> {
+                        if (!destroyed && !isFinishing()) render();
+                    });
+                }
+            });
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        destroyed = true;
+        if (skeletonAnim != null) {
+            skeletonAnim.cancel();
+            skeletonAnim = null;
+        }
+        if (subtitle != null) subtitle.removeCallbacks(restoreSubtitle);
+        io.shutdownNow();
+        super.onDestroy();
     }
 
     private static String nz(String s) {
@@ -187,11 +218,14 @@ public final class NewsActivity extends Activity {
 
         // 全部已读做成图标按钮，压在刷新左边。
         View readAll = Ui.iconButton(this, theme, Icons.of("check"), 20,
-                theme.onSurfaceVariant, v -> {
+                theme.onSurfaceVariant, v -> io.execute(() -> {
                     Db.get(this).markAllNewsRead();
-                    render();
-                    snackbar("已全部标记为已读");
-                });
+                    runOnUiThread(() -> {
+                        if (destroyed || isFinishing()) return;
+                        render();
+                        snackbar("已全部标记为已读");
+                    });
+                }));
         readAll.setContentDescription("全部标记为已读");
         FrameLayout.LayoutParams readAllLp = new FrameLayout.LayoutParams(
                 Ui.dp(this, 44), Ui.dp(this, 44), Gravity.END | Gravity.CENTER_VERTICAL);
@@ -280,6 +314,28 @@ public final class NewsActivity extends Activity {
     // ------------------------------------------------------------------
 
     private void render() {
+        final int token = ++renderToken;
+        io.execute(() -> {
+            Db db = Db.get(this);
+            List<NewsItem> all = db.latestNews(PAGE_LIMIT);
+            int rawUnread = db.unreadNewsCount();
+            List<NewsDigest.Group> groups = NewsDigest.group(all);
+            LinkedHashSet<String> pkgs = new LinkedHashSet<>();
+            for (NewsDigest.Group g : groups) {
+                if (!g.items.isEmpty()) {
+                    String p = g.items.get(0).pkg;
+                    if (p != null && !p.isEmpty()) pkgs.add(p);
+                }
+            }
+            com.dsh.gamedock.util.AppIcons.prefetch(this, pkgs, Ui.dp(this, 20));
+            runOnUiThread(() -> {
+                if (destroyed || isFinishing() || token != renderToken) return;
+                applyRender(all, groups, rawUnread);
+            });
+        });
+    }
+
+    private void applyRender(List<NewsItem> all, List<NewsDigest.Group> groups, int rawUnread) {
         if (skeletonAnim != null) {
             skeletonAnim.cancel();
             skeletonAnim = null;
@@ -298,7 +354,7 @@ public final class NewsActivity extends Activity {
         if (old.getLayoutParams() != null) fresh.setLayoutParams(old.getLayoutParams());
         list = fresh;
         try {
-            renderContent(enter);
+            renderContent(enter, all, groups, rawUnread);
         } finally {
             swapList(old, fresh);
         }
@@ -315,9 +371,8 @@ public final class NewsActivity extends Activity {
         if (scroll != null) scroll.scrollTo(0, scrollY);
     }
 
-    private void renderContent(boolean enter) {
-        List<NewsItem> all = Db.get(this).latestNews(PAGE_LIMIT);
-
+    private void renderContent(boolean enter, List<NewsItem> all,
+                               List<NewsDigest.Group> groups, int rawUnread) {
         LinkedHashSet<String> gameSet = new LinkedHashSet<>();
         for (NewsItem item : all) {
             if (item.game != null && !item.game.isEmpty()) gameSet.add(item.game);
@@ -327,12 +382,11 @@ public final class NewsActivity extends Activity {
             if (configured != null && !configured.isEmpty()) gameSet.add(configured);
         }
 
-        List<NewsDigest.Group> groups = NewsDigest.group(all);
         int unreadTotal = 0;
         for (NewsDigest.Group g : groups) {
             if (groupUnread(g)) unreadTotal++;
         }
-        lastUnreadCount = unreadTotal;
+        lastUnreadCount = rawUnread;
         if (unreadOnly && unreadTotal == 0) {
             // 未读清空后自动退出未读筛选，避免停在空列表里。
             unreadOnly = false;
@@ -657,7 +711,11 @@ public final class NewsActivity extends Activity {
         tlp.topMargin = Ui.dp(this, 7);
         inner.addView(title, tlp);
 
-        wrap.setOnClickListener(v -> {            for (NewsItem item : group.items) Db.get(this).markNewsRead(item.id);
+        wrap.setOnClickListener(v -> {
+            final List<NewsItem> toMark = new ArrayList<>(group.items);
+            io.execute(() -> {
+                for (NewsItem item : toMark) Db.get(this).markNewsRead(item.id);
+            });
             NewsItem primary = group.primary(Prefs.get().newsOpenBili());
             if (primary != null) {
                 NewsLinker.open(this, primary.game, primary.title, primary.url);
@@ -830,6 +888,7 @@ public final class NewsActivity extends Activity {
             }
             final int result = added;
             runOnUiThread(() -> {
+                if (destroyed || isFinishing()) return;
                 refreshing = false;
                 setRefreshEnabled(true);
                 loadedOnce = true;
@@ -866,7 +925,7 @@ public final class NewsActivity extends Activity {
                 .setDuration(Motion.duration(650))
                 .setInterpolator(Motion.STANDARD)
                 .withEndAction(() -> {
-                    if (refreshIcon == null) return;
+                    if (refreshIcon == null || destroyed) return;
                     refreshIcon.setRotation(0f);
                     if (refreshing) spinRefresh();
                 })
@@ -889,10 +948,9 @@ public final class NewsActivity extends Activity {
         Calendar t = Calendar.getInstance();
         t.setTimeInMillis(ts);
         if (sameDay(now, t)) return "今天";
-        Calendar yesterday = Calendar.getInstance();
-        yesterday.add(Calendar.DAY_OF_YEAR, -1);
-        if (sameDay(yesterday, t)) return "昨天";
-        return new SimpleDateFormat("M 月 d 日", Locale.CHINA).format(new Date(ts));
+        now.add(Calendar.DAY_OF_YEAR, -1);
+        if (sameDay(now, t)) return "昨天";
+        return fmtMonthDay.format(new Date(ts));
     }
 
     private String cardTime(long ts) {
@@ -901,9 +959,9 @@ public final class NewsActivity extends Activity {
         Calendar t = Calendar.getInstance();
         t.setTimeInMillis(ts);
         if (sameDay(now, t)) {
-            return new SimpleDateFormat("HH:mm", Locale.CHINA).format(new Date(ts));
+            return fmtHourMin.format(new Date(ts));
         }
-        return new SimpleDateFormat("MM-dd", Locale.CHINA).format(new Date(ts));
+        return fmtShortDate.format(new Date(ts));
     }
 
     private static boolean sameDay(Calendar a, Calendar b) {

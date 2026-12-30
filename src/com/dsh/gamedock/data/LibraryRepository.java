@@ -154,6 +154,7 @@ public final class LibraryRepository {
 
     public void hideBatch(java.util.Collection<String> pkgs) {
         db.hideBatch(pkgs);
+        invalidateStreakCache();
     }
 
     public void updateMeta(String pkg, String title, String tags, String note,
@@ -169,6 +170,7 @@ public final class LibraryRepository {
 
     public void markNotGame(String pkg) {
         db.markNotGame(pkg);
+        invalidateStreakCache();
     }
 
     public int anomalyCount() {
@@ -176,7 +178,9 @@ public final class LibraryRepository {
     }
 
     public int deleteAnomalies() {
-        return db.deleteAnomalies();
+        int deleted = db.deleteAnomalies();
+        invalidateStreakCache();
+        return deleted;
     }
 
     public int gameCount() {
@@ -196,7 +200,9 @@ public final class LibraryRepository {
     }
 
     public int importJson(String json) throws Exception {
-        return db.importJson(json);
+        int count = db.importJson(json);
+        invalidateStreakCache();
+        return count;
     }
 
     public String exportCsv() {
@@ -217,6 +223,7 @@ public final class LibraryRepository {
 
     public void clearStats() {
         db.clearStats();
+        invalidateStreakCache();
     }
 
     /** 某款游戏最近的游玩记录（详情页“全部记录”用）。 */
@@ -287,6 +294,7 @@ public final class LibraryRepository {
 
     public void setHidden(String pkg, boolean hidden) {
         db.setHidden(pkg, hidden);
+        invalidateStreakCache();
     }
 
     public void addManual(String pkg, String title, boolean launchable) {
@@ -294,13 +302,14 @@ public final class LibraryRepository {
     }
 
     public void applyScan(ScanReport report) {
-        for (Game g : report.games) db.upsertAutoGame(g);
+        db.upsertAutoGames(report.games);
         // 扫描异常时 installedPkgs 可能不完整，不能据此把游戏标记为已卸载。
         if (report.error == null) {
             // 只根据“已安装包列表”标记卸载；不再因某次扫描没命中就自动隐藏。
             // 识别误判交给用户“移出游戏库/标记不是游戏”，避免已有游戏突然消失。
             db.markMissing(report.installedPkgs);
         }
+        invalidateStreakCache();
         prefs.setLastScan(System.currentTimeMillis());
     }
 
@@ -404,59 +413,70 @@ public final class LibraryRepository {
     // 统计
     // ---------------------------------------------------------------------
 
-    /** 最近 months 个月（含本月）的游玩总时长，从旧到新；已卸载/隐藏游戏不计。 */
+    private volatile Set<Long> cachedStreakDays;
+    private volatile long cachedStreakAt;
+
+    private void invalidateStreakCache() {
+        cachedStreakDays = null;
+        cachedStreakAt = 0L;
+    }
+
+    /** 最近 months 个月（含本月）的游玩总时长，跨月会话按月界切分；已卸载/隐藏游戏不计。 */
     public long[] monthlyTotals(int months, long now) {
         long[] out = new long[Math.max(1, months)];
-        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
-        java.time.LocalDate today = java.time.Instant.ofEpochMilli(now)
-                .atZone(zone).toLocalDate();
-        java.time.LocalDate firstMonth = today.withDayOfMonth(1);
-        long[] starts = new long[out.length];
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
+        LocalDate firstMonth = today.withDayOfMonth(1);
+        long[] bounds = new long[out.length + 1];
         for (int i = 0; i < out.length; i++) {
-            starts[i] = firstMonth.minusMonths(out.length - 1 - i)
+            bounds[i] = firstMonth.minusMonths(out.length - 1 - i)
                     .atStartOfDay(zone).toInstant().toEpochMilli();
         }
+        bounds[out.length] = now;
         Map<String, Game> games = db.gameMap();
-        for (SessionRow row : db.sessionsBetween(starts[0], now)) {
+        for (SessionRow row : db.sessionsBetween(bounds[0], now)) {
             Game game = games.get(row.pkg);
             if (game == null || game.hidden || !game.installed) continue;
-            long from = Math.max(starts[0], row.start);
+            long from = Math.max(bounds[0], row.start);
             long to = Math.min(now, row.effectiveEnd(now));
             if (to <= from) continue;
-            int index = 0;
-            for (int i = out.length - 1; i >= 0; i--) {
-                if (row.start >= starts[i]) {
-                    index = i;
-                    break;
-                }
+            for (int i = 0; i < out.length; i++) {
+                long segStart = Math.max(from, bounds[i]);
+                long segEnd = Math.min(to, bounds[i + 1]);
+                if (segEnd > segStart) out[i] += segEnd - segStart;
             }
-            out[index] += to - from;
         }
         return out;
     }
 
     /**
      * 最近 weeks 周（含本周）每天的总时长，从「最早那周的周一」到今天；
-     * 返回长度 weeks*7，未来几天为 0。已卸载/隐藏游戏不计。
+     * 跨午夜会话按日界拆分，避免全部压到开始那天。已卸载/隐藏游戏不计。
      */
     public long[] dailyTotals(int weeks, long now) {
-        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
-        java.time.LocalDate today = java.time.Instant.ofEpochMilli(now)
-                .atZone(zone).toLocalDate();
-        java.time.LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1);
-        java.time.LocalDate start = monday.minusWeeks(Math.max(0, weeks - 1));
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
+        LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1);
+        LocalDate start = monday.minusWeeks(Math.max(0, weeks - 1));
         long[] out = new long[Math.max(1, weeks) * 7];
         long from = start.atStartOfDay(zone).toInstant().toEpochMilli();
         Map<String, Game> games = db.gameMap();
         for (SessionRow row : db.sessionsBetween(from, now)) {
             Game game = games.get(row.pkg);
             if (game == null || game.hidden || !game.installed) continue;
-            long s = Math.max(from, row.start);
-            long e = Math.min(now, row.effectiveEnd(now));
-            if (e <= s) continue;
-            java.time.LocalDate day = java.time.Instant.ofEpochMilli(s).atZone(zone).toLocalDate();
-            int index = (int) java.time.temporal.ChronoUnit.DAYS.between(start, day);
-            if (index >= 0 && index < out.length) out[index] += e - s;
+            long cursor = Math.max(from, row.start);
+            long end = Math.min(now, row.effectiveEnd(now));
+            if (end <= cursor) continue;
+            int guard = 0;
+            while (cursor < end && guard++ < 400) {
+                LocalDate day = Instant.ofEpochMilli(cursor).atZone(zone).toLocalDate();
+                long nextDay = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+                if (nextDay <= cursor) nextDay = cursor + 24L * 3600_000L;
+                long segEnd = Math.min(end, nextDay);
+                int index = (int) ChronoUnit.DAYS.between(start, day);
+                if (index >= 0 && index < out.length) out[index] += segEnd - cursor;
+                cursor = segEnd;
+            }
         }
         return out;
     }
@@ -564,9 +584,8 @@ public final class LibraryRepository {
         d.storageBytes = storageBytes(pkg);
 
         StatRange.Frame week = StatRange.WEEK.frame(now);
-        List<SessionRow> rows = db.sessionsBetween(week.start, now);
+        List<SessionRow> rows = db.sessionsBetweenForPkg(pkg, week.start, now);
         for (SessionRow row : rows) {
-            if (!row.pkg.equals(pkg)) continue;
             long from = Math.max(week.start, row.start);
             long to = Math.min(now, row.effectiveEnd(now));
             if (to > from) week.distribute(from, to, d.week);
@@ -605,6 +624,8 @@ public final class LibraryRepository {
     }
 
     private Set<Long> streakDays(Map<String, Game> games, long now) {
+        Set<Long> hit = cachedStreakDays;
+        if (hit != null && now - cachedStreakAt < 10_000L) return hit;
         HashSet<Long> days = new HashSet<>();
         for (SessionRow row : db.sessionsBetween(now - 366L * 24 * 3600_000L, now)) {
             Game game = games.get(row.pkg);
@@ -613,6 +634,8 @@ public final class LibraryRepository {
             long to = Math.min(now, row.effectiveEnd(now));
             if (to > from) addDays(days, from, to);
         }
+        cachedStreakDays = days;
+        cachedStreakAt = now;
         return days;
     }
 

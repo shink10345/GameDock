@@ -95,6 +95,8 @@ public final class BiliLoginActivity extends Activity {
         settings.setDatabaseEnabled(true);
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(web, true);
@@ -120,6 +122,7 @@ public final class BiliLoginActivity extends Activity {
         String cookie = CookieManager.getInstance().getCookie("https://www.bilibili.com");
         if (cookie == null || !cookie.contains(SESSION_KEY)) return;
         saved = true;
+        if (web != null) web.removeCallbacks(poll);
         Prefs.get().setBiliCookie(cookie);
         android.widget.Toast.makeText(this, "已登录 B 站账号", android.widget.Toast.LENGTH_SHORT).show();
         setResult(RESULT_OK);
@@ -129,7 +132,10 @@ public final class BiliLoginActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (web != null) {
+            web.removeCallbacks(poll);
             web.stopLoading();
+            ViewGroup parent = (ViewGroup) web.getParent();
+            if (parent != null) parent.removeView(web);
             web.destroy();
             web = null;
         }

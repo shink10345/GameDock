@@ -43,7 +43,7 @@ import java.util.Locale;
 public final class Db extends SQLiteOpenHelper {
 
     private static final String NAME = "gamedock.db";
-    private static final int VERSION = 11;
+    private static final int VERSION = 12;
     private static volatile Db instance;
 
     private static final String GAME_COLS =
@@ -54,9 +54,12 @@ public final class Db extends SQLiteOpenHelper {
                     + "favorite,pinned,tags,note,title_override,channel_override,not_game,"
                     + "ignored_version,platform,external_id,source_device,external_ms,duration_source";
 
+    private final DiaryDao diaryDao;
+
     private Db(Context context) {
         super(context.getApplicationContext(), NAME, null, VERSION);
         setWriteAheadLoggingEnabled(true);
+        this.diaryDao = new DiaryDao(this);
     }
 
     public static synchronized void init(Context context) {
@@ -68,10 +71,7 @@ public final class Db extends SQLiteOpenHelper {
         return instance;
     }
 
-    private DiaryDao diaryDao;
-
     private DiaryDao diaryDao() {
-        if (diaryDao == null) diaryDao = new DiaryDao(this);
         return diaryDao;
     }
 
@@ -131,6 +131,7 @@ public final class Db extends SQLiteOpenHelper {
                 + "source INTEGER NOT NULL DEFAULT 0,"
                 + "PRIMARY KEY(pkg,start_ms))");
         db.execSQL("CREATE INDEX idx_sessions_start ON sessions(start_ms)");
+        db.execSQL("CREATE INDEX idx_sessions_end ON sessions(end_ms)");
         db.execSQL("CREATE TABLE launches ("
                 + "pkg TEXT NOT NULL,"
                 + "ts INTEGER NOT NULL,"
@@ -221,6 +222,9 @@ public final class Db extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 12) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_sessions_end ON sessions(end_ms)");
+        }
         if (oldVersion < 11) {
             // v11：游戏日记与结束提醒状态。独立建表，不改 sessions 结构；
             // 若旧库来自 427 自研版（v10 的 diary 表），把它搬到 diary_entries 后删表。
@@ -311,11 +315,32 @@ public final class Db extends SQLiteOpenHelper {
 
     /** 扫描结果合并：保留用户收藏、标签、标题/渠道覆盖、隐藏/手动状态。 */
     public synchronized void upsertAutoGame(Game g) {
-        Game old = findGame(g.pkg);
+        if (g == null) return;
+        upsertAutoGameLocked(getWritableDatabase(), g, findGame(g.pkg), System.currentTimeMillis());
+    }
+
+    /** 批量合并扫描结果：单事务写入 + 预加载旧表，避免每款游戏单独开事务。 */
+    public synchronized void upsertAutoGames(List<Game> games) {
+        if (games == null || games.isEmpty()) return;
+        Map<String, Game> existing = gameMap();
+        long now = System.currentTimeMillis();
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (Game g : games) {
+                if (g == null || g.pkg == null || g.pkg.isEmpty()) continue;
+                upsertAutoGameLocked(db, g, existing.get(g.pkg), now);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private void upsertAutoGameLocked(SQLiteDatabase db, Game g, Game old, long now) {
         // 用户明确标记“不是游戏”后，扫描不再把它恢复。
         if (old != null && old.notGame) return;
 
-        SQLiteDatabase db = getWritableDatabase();
         ContentValues cv = new ContentValues();
         if (old == null || !old.titleOverride) cv.put("title", g.title);
         if (old == null || !old.channelOverride) {
@@ -331,7 +356,6 @@ public final class Db extends SQLiteOpenHelper {
         cv.put("system_app", g.systemApp ? 1 : 0);
         cv.put("size_bytes", g.sizeBytes);
         cv.put("install_time", g.installTime);
-        long now = System.currentTimeMillis();
         if (g.versionCode > 0) cv.put("version_code", g.versionCode);
         boolean versionChanged = old != null && old.versionCode > 0 && g.versionCode > 0
                 && old.versionCode != g.versionCode;
@@ -391,22 +415,27 @@ public final class Db extends SQLiteOpenHelper {
     public synchronized void markMissing(ArrayList<String> installedPkgs) {
         // 扫描失败时可能拿到空列表；此时不能把整个游戏库标记为已卸载。
         if (installedPkgs == null || installedPkgs.isEmpty()) return;
+        // 不用 NOT IN (?,?...)：已装应用超 999 个时，Android 8-10 的 SQLite 会因变量上限直接崩。
+        java.util.HashSet<String> present = new java.util.HashSet<>(installedPkgs);
         SQLiteDatabase db = getWritableDatabase();
+        ArrayList<String> missing = new ArrayList<>();
+        try (Cursor c = db.rawQuery(
+                "SELECT pkg FROM games WHERE platform=? AND installed=1",
+                new String[]{Game.PLATFORM_ANDROID})) {
+            while (c.moveToNext()) {
+                String pkg = c.getString(0);
+                if (!present.contains(pkg)) missing.add(pkg);
+            }
+        }
+        if (missing.isEmpty()) return;
         db.beginTransaction();
         try {
-            // 只处理 Android 平台：PC / 主机记录本来就不在「已安装包」里，
-            // 不能因为一次扫描把 Steam 导入的整库标成“已卸载”。
-            StringBuilder sql = new StringBuilder(
-                    "UPDATE games SET installed=0 WHERE platform=? AND pkg NOT IN (");
-            for (int i = 0; i < installedPkgs.size(); i++) {
-                if (i > 0) sql.append(',');
-                sql.append('?');
+            ContentValues cv = new ContentValues();
+            cv.put("installed", 0);
+            for (String pkg : missing) {
+                db.update("games", cv, "pkg=? AND platform=?",
+                        new String[]{pkg, Game.PLATFORM_ANDROID});
             }
-            sql.append(')');
-            Object[] args = new Object[installedPkgs.size() + 1];
-            args[0] = Game.PLATFORM_ANDROID;
-            for (int i = 0; i < installedPkgs.size(); i++) args[i + 1] = installedPkgs.get(i);
-            db.execSQL(sql.toString(), args);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -732,10 +761,24 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     public UpdateEvent latestUpdate(String pkg) {
-        for (UpdateEvent e : updates(50)) {
-            if (e.pkg.equals(pkg)) return e;
+        if (pkg == null || pkg.isEmpty()) return null;
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id,pkg,old_version,new_version,old_code,new_code,ts,seen "
+                        + "FROM updates WHERE pkg=? ORDER BY ts DESC LIMIT 1",
+                new String[]{pkg})) {
+            if (!c.moveToFirst()) return null;
+            UpdateEvent e = new UpdateEvent();
+            e.id = c.getLong(0);
+            e.pkg = c.getString(1);
+            e.oldVersion = c.getString(2);
+            e.newVersion = c.getString(3);
+            e.oldCode = c.getLong(4);
+            e.newCode = c.getLong(5);
+            e.ts = c.getLong(6);
+            e.seen = c.getInt(7) != 0;
+            e.game = findGame(pkg);
+            return e;
         }
-        return null;
     }
 
     // ---------------------------------------------------------------------
@@ -764,13 +807,17 @@ public final class Db extends SQLiteOpenHelper {
 
     public synchronized void deleteSession(String pkg, long start) {
         SQLiteDatabase db = getWritableDatabase();
-        db.delete("sessions", "pkg=? AND start_ms=?",
-                new String[]{pkg, String.valueOf(start)});
-        // 会话被丢弃（误触/异常）时，对应日记与待提醒也一起清掉，不留孤儿。
-        db.delete("diary_entries", "pkg=? AND session_start_ms=?",
-                new String[]{pkg, String.valueOf(start)});
-        db.delete("diary_reminders", "pkg=? AND session_start_ms=?",
-                new String[]{pkg, String.valueOf(start)});
+        String[] args = new String[]{pkg, String.valueOf(start)};
+        db.beginTransaction();
+        try {
+            db.delete("sessions", "pkg=? AND start_ms=?", args);
+            // 会话被丢弃（误触/异常）时，对应日记与待提醒也一起清掉，不留孤儿。
+            db.delete("diary_entries", "pkg=? AND session_start_ms=?", args);
+            db.delete("diary_reminders", "pkg=? AND session_start_ms=?", args);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     public synchronized void heartbeat(String pkg, long start, long now) {
@@ -791,15 +838,19 @@ public final class Db extends SQLiteOpenHelper {
     /**
      * 历史回填：只有与已有记录不重叠时才插入，避免与实时记录重复计时。
      * 历史数据以 event 时间戳为准，因此可与实时记录主键合并。
+     *
+     * @return true 表示真正插入了一条新记录
      */
-    public synchronized void insertBackfillSession(String pkg, long start, long end) {
+    public synchronized boolean insertBackfillSession(String pkg, long start, long end) {
         // 与实时记录同一套规则：< 30 秒视为误触，不写入历史。
-        if (end - start < Prefs.get().ignoreMs()) return;
+        if (end - start < Prefs.get().ignoreMs()) return false;
         SQLiteDatabase db = getWritableDatabase();
+        String startPlus = String.valueOf(start + 2000L);
         try (Cursor c = db.rawQuery(
-                "SELECT 1 FROM sessions WHERE pkg=? AND end_ms>0 AND start_ms<? AND end_ms>? LIMIT 1",
-                new String[]{pkg, String.valueOf(end - 2000L), String.valueOf(start + 2000L)})) {
-            if (c.moveToFirst()) return;
+                "SELECT 1 FROM sessions WHERE pkg=? AND start_ms<? "
+                        + "AND ((end_ms>0 AND end_ms>?) OR (end_ms=0 AND heartbeat_ms>?)) LIMIT 1",
+                new String[]{pkg, String.valueOf(end - 2000L), startPlus, startPlus})) {
+            if (c.moveToFirst()) return false;
         }
         ContentValues cv = new ContentValues();
         cv.put("pkg", pkg);
@@ -807,7 +858,7 @@ public final class Db extends SQLiteOpenHelper {
         cv.put("end_ms", end);
         cv.put("heartbeat_ms", end);
         cv.put("source", 1);
-        db.insertWithOnConflict("sessions", null, cv, SQLiteDatabase.CONFLICT_IGNORE);
+        return db.insertWithOnConflict("sessions", null, cv, SQLiteDatabase.CONFLICT_IGNORE) > 0;
     }
 
     public List<SessionRow> activeSessions() {
@@ -835,6 +886,19 @@ public final class Db extends SQLiteOpenHelper {
                 + "WHERE start_ms<? AND (end_ms>? OR (end_ms=0 AND heartbeat_ms>?)) ORDER BY start_ms";
         try (Cursor c = getReadableDatabase().rawQuery(sql,
                 new String[]{String.valueOf(to), String.valueOf(from), String.valueOf(from)})) {
+            while (c.moveToNext()) out.add(new SessionRow(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3)));
+        }
+        return out;
+    }
+
+    /** 某款游戏在时间窗内的会话（详情页 7 天趋势用，走主键前缀 pkg 过滤）。 */
+    public List<SessionRow> sessionsBetweenForPkg(String pkg, long from, long to) {
+        ArrayList<SessionRow> out = new ArrayList<>();
+        if (pkg == null || pkg.isEmpty()) return out;
+        String sql = "SELECT pkg,start_ms,end_ms,heartbeat_ms FROM sessions "
+                + "WHERE pkg=? AND start_ms<? AND (end_ms>? OR (end_ms=0 AND heartbeat_ms>?)) ORDER BY start_ms";
+        try (Cursor c = getReadableDatabase().rawQuery(sql,
+                new String[]{pkg, String.valueOf(to), String.valueOf(from), String.valueOf(from)})) {
             while (c.moveToNext()) out.add(new SessionRow(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3)));
         }
         return out;
@@ -881,15 +945,18 @@ public final class Db extends SQLiteOpenHelper {
         cal.set(Calendar.MILLISECOND, 0);
         long dayStart = cal.getTimeInMillis();
         long now = System.currentTimeMillis();
-        String effectiveEnd = "(CASE WHEN end_ms>0 THEN end_ms"
-                + " ELSE MIN(MAX(heartbeat_ms,start_ms),?) END)";
+        String effectiveEnd = "(CASE WHEN s.end_ms>0 THEN s.end_ms"
+                + " ELSE MIN(MAX(s.heartbeat_ms,s.start_ms),?) END)";
+        // 与统计页口径一致：仅统计已安装且未隐藏的 Android 游戏。
         String sql = "SELECT COALESCE(SUM(MAX(0,"
-                + " MIN(" + effectiveEnd + ",?) - MAX(start_ms,?))),0)"
-                + " FROM sessions WHERE start_ms<? AND (end_ms=0 OR end_ms>?)";
+                + " MIN(" + effectiveEnd + ",?) - MAX(s.start_ms,?))),0)"
+                + " FROM sessions s JOIN games g ON g.pkg=s.pkg"
+                + " WHERE g.installed=1 AND g.hidden=0 AND g.platform<>?"
+                + " AND s.start_ms<? AND (s.end_ms>? OR (s.end_ms=0 AND s.heartbeat_ms>?))";
+        String dayStr = String.valueOf(dayStart);
+        String nowStr = String.valueOf(now);
         try (Cursor c = getReadableDatabase().rawQuery(sql,
-                new String[]{String.valueOf(now), String.valueOf(now),
-                        String.valueOf(dayStart), String.valueOf(now),
-                        String.valueOf(dayStart)})) {
+                new String[]{nowStr, nowStr, dayStr, Game.PLATFORM_PC, nowStr, dayStr, dayStr})) {
             return c.moveToFirst() ? c.getLong(0) : 0L;
         }
     }
@@ -902,35 +969,43 @@ public final class Db extends SQLiteOpenHelper {
 
     private static final long MAX_SESSION_MS = 6 * 3600_000L;
 
+    private static final String ANOMALY_WHERE =
+            "(end_ms>0 AND (end_ms<=start_ms OR end_ms-start_ms>?))"
+                    + " OR (end_ms=0 AND ((heartbeat_ms>0 AND heartbeat_ms<?)"
+                    + " OR (heartbeat_ms<=0 AND start_ms<?)))";
+
     public int anomalyCount() {
-        long now = System.currentTimeMillis();
-        String where = "(end_ms>0 AND (end_ms<=start_ms OR end_ms-start_ms>?))"
-                + " OR (end_ms=0 AND start_ms<?)";
+        long cutoff = System.currentTimeMillis() - 10 * 60_000L;
+        String cut = String.valueOf(cutoff);
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT COUNT(*) FROM sessions WHERE " + where,
-                new String[]{String.valueOf(MAX_SESSION_MS), String.valueOf(now - 10 * 60_000L)})) {
+                "SELECT COUNT(*) FROM sessions WHERE " + ANOMALY_WHERE,
+                new String[]{String.valueOf(MAX_SESSION_MS), cut, cut})) {
             return c.moveToFirst() ? c.getInt(0) : 0;
         }
     }
 
-    /** 删除异常游玩记录：负时长/超 6 小时/超过 10 分钟仍未收尾的孤儿记录。 */
-    public int deleteAnomalies() {
-        long now = System.currentTimeMillis();
-        String where = "(end_ms>0 AND (end_ms<=start_ms OR end_ms-start_ms>?))"
-                + " OR (end_ms=0 AND start_ms<?)";
-        String[] args = new String[]{String.valueOf(MAX_SESSION_MS),
-                String.valueOf(now - 10 * 60_000L)};
+    /** 删除异常游玩记录：负时长/超 6 小时/超过 10 分钟无心跳的孤儿记录（不影响仍在游玩的会话）。 */
+    public synchronized int deleteAnomalies() {
+        long cutoff = System.currentTimeMillis() - 10 * 60_000L;
+        String cut = String.valueOf(cutoff);
+        String[] args = new String[]{String.valueOf(MAX_SESSION_MS), cut, cut};
         SQLiteDatabase db = getWritableDatabase();
-        int deleted = db.delete("sessions", where, args);
-        if (deleted > 0) {
-            db.execSQL("DELETE FROM diary_entries WHERE NOT EXISTS ("
-                    + "SELECT 1 FROM sessions WHERE sessions.pkg=diary_entries.pkg "
-                    + "AND sessions.start_ms=diary_entries.session_start_ms)");
-            db.execSQL("DELETE FROM diary_reminders WHERE state=0 AND NOT EXISTS ("
-                    + "SELECT 1 FROM sessions WHERE sessions.pkg=diary_reminders.pkg "
-                    + "AND sessions.start_ms=diary_reminders.session_start_ms)");
+        db.beginTransaction();
+        try {
+            int deleted = db.delete("sessions", ANOMALY_WHERE, args);
+            if (deleted > 0) {
+                db.execSQL("DELETE FROM diary_entries WHERE NOT EXISTS ("
+                        + "SELECT 1 FROM sessions WHERE sessions.pkg=diary_entries.pkg "
+                        + "AND sessions.start_ms=diary_entries.session_start_ms)");
+                db.execSQL("DELETE FROM diary_reminders WHERE state=0 AND NOT EXISTS ("
+                        + "SELECT 1 FROM sessions WHERE sessions.pkg=diary_reminders.pkg "
+                        + "AND sessions.start_ms=diary_reminders.session_start_ms)");
+            }
+            db.setTransactionSuccessful();
+            return deleted;
+        } finally {
+            db.endTransaction();
         }
-        return deleted;
     }
 
     public int gameCount() {
@@ -1050,7 +1125,7 @@ public final class Db extends SQLiteOpenHelper {
     // backup / export
     // ---------------------------------------------------------------------
 
-    public synchronized String exportJson() {
+    public String exportJson() {
         try {
             JSONObject root = new JSONObject();
             root.put("app", "GameDock");
@@ -1167,6 +1242,7 @@ public final class Db extends SQLiteOpenHelper {
             root.put("diary_entries", diary);
             return root.toString(2);
         } catch (Throwable t) {
+            com.dsh.gamedock.core.ErrorLog.record("Db.exportJson", t);
             return null;
         }
     }
@@ -1335,7 +1411,7 @@ public final class Db extends SQLiteOpenHelper {
         return v;
     }
 
-    public void clearStats() {
+    public synchronized void clearStats() {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
@@ -1384,8 +1460,9 @@ public final class Db extends SQLiteOpenHelper {
     /** 每个游戏的历史总时长（包含进行中的游玩），用于游戏库按时长排序。 */
     public Map<String, Long> totalsByPkg(long now) {
         HashMap<String, Long> out = new HashMap<>();
-        String sql = "SELECT pkg,SUM(CASE WHEN end_ms>0 THEN end_ms-start_ms "
-                + "ELSE MAX(0,MIN(heartbeat_ms,?)-start_ms) END) FROM sessions GROUP BY pkg";
+        String sql = "SELECT pkg,SUM(MAX(0,CASE WHEN end_ms>0 THEN end_ms-start_ms "
+                + "ELSE MIN(MAX(heartbeat_ms,start_ms),?)-start_ms END)) "
+                + "FROM sessions WHERE end_ms>0 OR heartbeat_ms>0 GROUP BY pkg";
         try (Cursor c = getReadableDatabase().rawQuery(sql, new String[]{String.valueOf(now)})) {
             while (c.moveToNext()) out.put(c.getString(0), c.getLong(1));
         }
@@ -1408,8 +1485,8 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     /** 手动添加的 PC 记录条数。 */
-    public synchronized int countManualPcGames() {
-        try (Cursor c = getWritableDatabase().rawQuery(
+    public int countManualPcGames() {
+        try (Cursor c = getReadableDatabase().rawQuery(
                 "SELECT COUNT(*) FROM games WHERE platform=? AND pkg LIKE ?",
                 new String[]{Game.PLATFORM_PC, "pc:manual:%"})) {
             return c.moveToFirst() ? c.getInt(0) : 0;
@@ -1483,29 +1560,9 @@ public final class Db extends SQLiteOpenHelper {
         }
     }
 
-    // ---------------------------------------------------------------------
-    // kv
-    // ---------------------------------------------------------------------
-
     // ------------------------------------------------------------------
     // 资讯
     // ------------------------------------------------------------------
-
-    /** 全部游戏小卡：同样只取 B站视频封面（分辨率由调用方按卡片大小决定）。 */
-    public String cardImageForPkg(String pkg) {
-        return videoCoverForPkg(pkg);
-    }
-
-    private String videoCoverForPkg(String pkg) {
-        if (pkg == null || pkg.isEmpty()) return "";
-        try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT image_url FROM news WHERE pkg=? AND image_url<>''"
-                        + " AND url LIKE '%/video/BV%'"
-                        + " ORDER BY published_at DESC, fetched_at DESC LIMIT 1",
-                new String[]{pkg})) {
-            return c.moveToFirst() ? c.getString(0) : "";
-        }
-    }
 
     /** 未读资讯条数（未按游戏/筛选区分）。 */
     public int unreadNewsCount() {
@@ -1557,7 +1614,6 @@ public final class Db extends SQLiteOpenHelper {
                     fix.put("url", item.url);
                     fix.put("published_at", item.publishedAt);
                     fix.put("fetched_at", item.fetchedAt);
-                    // 配图地址也要补：旧条目第一次抓时没有图，重新抓取后应更新。
                     if (item.imageUrl != null && !item.imageUrl.isEmpty()) {
                         fix.put("image_url", item.imageUrl);
                     }
@@ -1572,7 +1628,7 @@ public final class Db extends SQLiteOpenHelper {
         return added;
     }
 
-    public synchronized java.util.List<com.dsh.gamedock.core.NewsItem> latestNews(int limit) {
+    public java.util.List<com.dsh.gamedock.core.NewsItem> latestNews(int limit) {
         java.util.ArrayList<com.dsh.gamedock.core.NewsItem> out = new java.util.ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery(
                 "SELECT id,pkg,game,source,title,url,published_at,fetched_at,read"
@@ -1596,7 +1652,7 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     /** 某款游戏最近几条资讯（详情页用）。 */
-    public synchronized java.util.List<com.dsh.gamedock.core.NewsItem> latestNewsForPkg(
+    public java.util.List<com.dsh.gamedock.core.NewsItem> latestNewsForPkg(
             String pkg, int limit) {
         java.util.ArrayList<com.dsh.gamedock.core.NewsItem> out = new java.util.ArrayList<>();
         if (pkg == null || pkg.isEmpty()) return out;
@@ -1621,11 +1677,8 @@ public final class Db extends SQLiteOpenHelper {
         return out;
     }
 
-    public synchronized int unreadNews() {
-        try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT COUNT(*) FROM news WHERE read=0", null)) {
-            return c.moveToFirst() ? c.getInt(0) : 0;
-        }
+    public int unreadNews() {
+        return unreadNewsCount();
     }
 
     public synchronized void markNewsRead(String id) {

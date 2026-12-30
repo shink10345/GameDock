@@ -46,10 +46,13 @@ public final class GameScreenshotsActivity extends Activity {
     private static final int COLUMNS = 3;
     /** 增量渲染：先画最近一页缩略图，点「加载更多」再追加，避免几千张图一次建完。 */
     private static final int PAGE_SIZE = 120;
+    private static final java.time.format.DateTimeFormatter TIME_FMT =
+            java.time.format.DateTimeFormatter.ofPattern("HH:mm");
 
     private Theme theme;
     private String pkg;
     private String gameTitle = "截图";
+    private TextView titleView;
     private final ArrayList<Screenshots.Shot> shots = new ArrayList<>();
     private final LinkedHashSet<Long> selected = new LinkedHashSet<>();
     private final HashMap<Long, View> markers = new HashMap<>();
@@ -57,6 +60,11 @@ public final class GameScreenshotsActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final android.os.Handler mainHandler =
             new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable observerReload = () -> {
+        if (isFinishing() || isDestroyed() || this.closing) return;
+        Screenshots.invalidate();
+        load(false);
+    };
     private android.database.ContentObserver observer;
     private TextView subtitle;
     private TextView cancelButton;
@@ -118,11 +126,6 @@ public final class GameScreenshotsActivity extends Activity {
         pkg = getIntent().getStringExtra(EXTRA_PKG);
         Ui.edgeToEdge(this, theme);
 
-        if (pkg != null) {
-            Game game = Db.get(this).gameMap().get(pkg);
-            if (game != null && !game.title.isEmpty()) gameTitle = game.title;
-        }
-
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0);
         setContentView(root);
@@ -151,14 +154,28 @@ public final class GameScreenshotsActivity extends Activity {
         back.setContentDescription("返回");
         titleRow.addView(back, new LinearLayout.LayoutParams(
                 Ui.dp(this, 40), Ui.dp(this, 40)));
-        TextView title = Ui.text(this, gameTitle, M3E.HEADLINE_SMALL,
+        titleView = Ui.text(this, gameTitle, M3E.HEADLINE_SMALL,
                 theme.onSurface, Typeface.BOLD);
-        title.setMaxLines(1);
-        title.setEllipsize(TextUtils.TruncateAt.END);
+        titleView.setMaxLines(1);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tlp.leftMargin = Ui.dp(this, 8);
-        titleRow.addView(title, tlp);
+        titleRow.addView(titleView, tlp);
+        if (pkg != null) {
+            final String targetPkg = pkg;
+            io.execute(() -> {
+                Game game = Db.get(this).findGame(targetPkg);
+                if (game != null && game.title != null && !game.title.isEmpty()) {
+                    final String resolved = game.title;
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        gameTitle = resolved;
+                        if (titleView != null) titleView.setText(resolved);
+                    });
+                }
+            });
+        }
         // 日历按钮做成主题色圆钮：primaryContainer 底 + onPrimaryContainer 图标 + ripple。
         dateButton = Ui.iconButton(this, theme, Icons.of("calendar"), 20,
                 theme.onPrimaryContainer, v -> showDatePicker());
@@ -235,8 +252,9 @@ public final class GameScreenshotsActivity extends Activity {
         observer = new android.database.ContentObserver(mainHandler) {
             @Override
             public void onChange(boolean selfChange) {
-                Screenshots.invalidate();
-                load(false);
+                // 批量删除或连拍时会连续触发多次 onChange，去抖 300ms 合并成一次刷新。
+                mainHandler.removeCallbacks(observerReload);
+                mainHandler.postDelayed(observerReload, 300L);
             }
         };
         try {
@@ -267,12 +285,13 @@ public final class GameScreenshotsActivity extends Activity {
                             public boolean onScale(android.view.ScaleGestureDetector d) {
                                 if (handled) return true;
                                 float factor = d.getScaleFactor();
+                                // 捏合（<1）拉远看月/年；张开（>1）放大看天。
                                 if (factor < 0.85f) {
                                     handled = true;
-                                    setZoomLevel(zoomLevel - 1);
+                                    setZoomLevel(zoomLevel + 1);
                                 } else if (factor > 1.15f) {
                                     handled = true;
-                                    setZoomLevel(zoomLevel + 1);
+                                    setZoomLevel(zoomLevel - 1);
                                 }
                                 return true;
                             }
@@ -338,6 +357,20 @@ public final class GameScreenshotsActivity extends Activity {
         viewer.show();
     }
 
+    /** 清理上次分享留下的临时 JPEG，避免缓存目录无限膨胀。 */
+    private void clearOldShareFiles() {
+        File dir = getCacheDir();
+        if (dir == null) return;
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            String n = f.getName();
+            if (n.startsWith("screenshot-share") && n.endsWith(".jpg")) {
+                f.delete();
+            }
+        }
+    }
+
     /** 分享查看器里的当前图（缓存 JPEG + ShareProvider）。 */
     private void shareCurrentShot() {
         Screenshots.Shot shot = viewer.currentShot();
@@ -349,6 +382,7 @@ public final class GameScreenshotsActivity extends Activity {
                 runOnUiThread(() -> toast("读不到这张图片"));
                 return;
             }
+            clearOldShareFiles();
             File file = new File(getCacheDir(), "screenshot-share.jpg");
             try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out);
@@ -357,6 +391,7 @@ public final class GameScreenshotsActivity extends Activity {
                 return;
             }
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 Intent send = new Intent(Intent.ACTION_SEND)
                         .setType("image/jpeg")
                         .putExtra(Intent.EXTRA_STREAM,
@@ -396,10 +431,21 @@ public final class GameScreenshotsActivity extends Activity {
             return;
         }
         new M3Dialog(this, theme, "删除这张截图？", "将从相册中永久删除，无法恢复。",
-                "取消", "删除", theme.error, () -> {
+                "取消", "删除", theme.error, () -> io.execute(() -> {
+            int deleted;
+            boolean permError = false;
             try {
-                if (getContentResolver().delete(shot.uri(), null, null) > 0) {
-                    Screenshots.invalidate();
+                deleted = getContentResolver().delete(shot.uri(), null, null);
+            } catch (Throwable t) {
+                deleted = 0;
+                permError = true;
+            }
+            final int count = deleted;
+            final boolean noPerm = permError;
+            if (count > 0) Screenshots.invalidate();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (count > 0) {
                     if (!viewer.removeCurrent()) {
                         // 删光了：带退出动画回到详情页，并让详情页刷新隐藏截图入口。
                         setResult(RESULT_OK);
@@ -413,12 +459,10 @@ public final class GameScreenshotsActivity extends Activity {
                     toast("已删除");
                     lastSignature = "";
                 } else {
-                    toast("删除失败");
+                    toast(noPerm ? "删除失败：没有文件访问权限" : "删除失败");
                 }
-            } catch (Throwable t) {
-                toast("删除失败：没有文件访问权限");
-            }
-        }).show();
+            });
+        })).show();
     }
 
     private void load(boolean refresh) {
@@ -698,7 +742,7 @@ public final class GameScreenshotsActivity extends Activity {
 
     private String timeOf(long ts) {
         return java.time.Instant.ofEpochMilli(ts).atZone(java.time.ZoneId.systemDefault())
-                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+                .format(TIME_FMT);
     }
 
     private View selectionMarker() {
@@ -730,8 +774,9 @@ public final class GameScreenshotsActivity extends Activity {
     }
 
     private void updateSubtitle() {
+        String zoomText = zoomLevel == 0 ? "按天" : (zoomLevel == 1 ? "按月" : "按年");
         subtitle.setText(selecting ? "已选 " + selected.size() + " 张"
-                : shots.size() + " 张截图 · 长按可批量选择");
+                : shots.size() + " 张截图 · " + zoomText + " · 长按可批量选择");
     }
 
     private void setSelecting(boolean on) {
@@ -742,7 +787,12 @@ public final class GameScreenshotsActivity extends Activity {
         shareButton.setVisibility(on ? View.VISIBLE : View.GONE);
         deleteButton.setVisibility(on ? View.VISIBLE : View.GONE);
         if (!on) selected.clear();
-        rebuild();
+        // 原地切换已有角标显隐，不必销毁并重建整页上百张缩略图。
+        int vis = on ? View.VISIBLE : View.GONE;
+        for (java.util.Map.Entry<Long, View> entry : markers.entrySet()) {
+            entry.getValue().setVisibility(vis);
+            if (!on) applyMarker(entry.getKey(), false);
+        }
         updateSelectionUi();
         updateSubtitle();
     }
@@ -821,34 +871,45 @@ public final class GameScreenshotsActivity extends Activity {
     }
 
     private void doDeleteSelected(List<Long> ids) {
-        int removed = 0;
+        final ArrayList<Screenshots.Shot> targets = new ArrayList<>();
         for (long id : ids) {
             Screenshots.Shot shot = findShot(id);
-            if (shot == null) continue;
-            try {
-                if (getContentResolver().delete(shot.uri(), null, null) > 0) removed++;
-            } catch (Throwable ignored) {
-                // 单张失败不影响其它。
+            if (shot != null) targets.add(shot);
+        }
+        io.execute(() -> {
+            int removed = 0;
+            final java.util.HashSet<Long> deletedIds = new java.util.HashSet<>();
+            for (Screenshots.Shot shot : targets) {
+                try {
+                    if (getContentResolver().delete(shot.uri(), null, null) > 0) {
+                        removed++;
+                        deletedIds.add(shot.id);
+                    }
+                } catch (Throwable ignored) {
+                    // 单张失败不影响其它。
+                }
             }
-        }
-        for (long id : ids) {
-            for (int i = shots.size() - 1; i >= 0; i--) {
-                if (shots.get(i).id == id) shots.remove(i);
-            }
-        }
-        selected.clear();
-        setSelecting(false);
-        Screenshots.invalidate();
-        if (shots.isEmpty()) {
-            setResult(RESULT_OK);
-            closeWithAnimation();
-            return;
-        }
-        if (removed > 0) setResult(RESULT_OK);
-        lastSignature = "";
-        load(false);
-        if (removed > 0) toast("已删除 " + removed + " 张截图");
-        else if (!ids.isEmpty()) toast("删除失败：没有文件访问权限");
+            if (removed > 0) Screenshots.invalidate();
+            final int removedCount = removed;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                for (int i = shots.size() - 1; i >= 0; i--) {
+                    if (deletedIds.contains(shots.get(i).id)) shots.remove(i);
+                }
+                selected.clear();
+                setSelecting(false);
+                if (shots.isEmpty()) {
+                    setResult(RESULT_OK);
+                    closeWithAnimation();
+                    return;
+                }
+                if (removedCount > 0) setResult(RESULT_OK);
+                lastSignature = "";
+                rebuild();
+                if (removedCount > 0) toast("已删除 " + removedCount + " 张截图");
+                else if (!targets.isEmpty()) toast("删除失败：没有文件访问权限");
+            });
+        });
     }
 
     /** 批量分享：同样先把图片压缩写入缓存，避免系统分享面板预览黑图。 */
@@ -862,6 +923,7 @@ public final class GameScreenshotsActivity extends Activity {
         if (targets.isEmpty()) return;
         toast("正在准备 " + targets.size() + " 张图片…");
         io.execute(() -> {
+            clearOldShareFiles();
             final ArrayList<Uri> uris = new ArrayList<>();
             for (int i = 0; i < targets.size(); i++) {
                 Bitmap bitmap = ShotThumbs.getFull(this, targets.get(i), 2000);
@@ -876,6 +938,7 @@ public final class GameScreenshotsActivity extends Activity {
                 }
             }
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 if (uris.isEmpty()) {
                     toast("准备图片失败");
                     return;

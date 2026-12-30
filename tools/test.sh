@@ -15,6 +15,9 @@ javac -encoding UTF-8 -d "$OUT" \
   "$ROOT/src/com/dsh/gamedock/core/RecordRules.java" \
   "$ROOT/src/com/dsh/gamedock/core/SessionRow.java" \
   "$ROOT/src/com/dsh/gamedock/core/SessionIndex.java" \
+  "$ROOT/src/com/dsh/gamedock/core/StatRange.java" \
+  "$ROOT/src/com/dsh/gamedock/core/TimeText.java" \
+  "$ROOT/src/com/dsh/gamedock/core/VersionText.java" \
   "$ROOT/src/com/dsh/gamedock/core/ErrorLog.java" \
   "$ROOT/src/com/dsh/gamedock/track/TrackingEngine.java" \
   "$ROOT/tests/java/com/dsh/gamedock/TestMain.java" || exit 1

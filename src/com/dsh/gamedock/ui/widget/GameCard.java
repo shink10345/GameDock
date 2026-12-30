@@ -82,7 +82,6 @@ public final class GameCard extends FrameLayout {
         boolean compact = style == STYLE_COMPACT;
         int cardRadius = compact ? com.dsh.gamedock.ui.M3E.SHAPE_M
                 : com.dsh.gamedock.ui.M3E.SHAPE_L;
-        applyCardBackground();
         Ui.setRipple(this, theme, cardRadius);
         setClipToOutline(true);
         setClickable(true);
@@ -334,12 +333,7 @@ public final class GameCard extends FrameLayout {
         }
         int color = theme.surfaceContainerHigh;
         int accent = 0;
-        if (tint == 0) {
-            int[] icon = com.dsh.gamedock.util.IconColors.of(getContext(), game.pkg,
-                    game.versionCode, theme);
-            if (icon != null && icon.length > 0) accent = icon[0];
-        }
-        if (game != null) {
+        if ((tint == 0 || tint == 3) && game != null) {
             int[] icon = com.dsh.gamedock.util.IconColors.of(getContext(), game.pkg,
                     game.versionCode, theme);
             if (icon != null && icon.length > 0) accent = icon[0];
@@ -363,6 +357,9 @@ public final class GameCard extends FrameLayout {
             setBackground(g);
             updateTextColors();
             return;
+        }
+        if (tint == 0 && accent != 0) {
+            color = com.dsh.gamedock.ui.theme.Tint.of(accent, theme);
         }
         if (bgApplied && boundTint == tint && color == boundBgColor) return;
         bgApplied = true;

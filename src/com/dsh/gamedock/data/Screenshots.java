@@ -36,6 +36,7 @@ public final class Screenshots {
     private static final long SESSION_GRACE_MS = 120_000L;
     private static List<Group> cache;
     private static long cachedAt;
+    private static String cachedToken;
     private static int cacheUid = -1;
 
     private Screenshots() {
@@ -99,23 +100,68 @@ public final class Screenshots {
     public static synchronized void invalidate() {
         cache = null;
         cachedAt = 0;
+        cachedToken = null;
     }
 
     /** 后台线程调用：按游戏归组后的截图，组内按时间倒序。 */
     public static synchronized List<Group> load(Context context, boolean refresh) {
         int uid = Process.myUid();
-        if (!refresh && cache != null && cacheUid == uid
-                && System.currentTimeMillis() - cachedAt < CACHE_MS) {
+        long now = System.currentTimeMillis();
+        if (!refresh && cache != null && cacheUid == uid && now - cachedAt < CACHE_MS) {
             return cache;
         }
-        ArrayList<Group> result = new ArrayList<>();
-        if (hasPermission(context)) {
-            result.addAll(scan(context));
+        if (!hasPermission(context)) {
+            cache = new ArrayList<>();
+            cachedAt = now;
+            cachedToken = null;
+            cacheUid = uid;
+            return cache;
         }
+        String token = snapshotToken(context);
+        if (cache != null && cacheUid == uid && token != null && token.equals(cachedToken)) {
+            cachedAt = now;
+            return cache;
+        }
+        ArrayList<Group> result = new ArrayList<>(scan(context));
         cache = result;
         cachedAt = System.currentTimeMillis();
+        cachedToken = token;
         cacheUid = uid;
         return result;
+    }
+
+    /** 轻量级变更签名：MediaStore 代数 + 游戏数/会话数，相册和记录均无变化时跳过全表扫描。 */
+    private static String snapshotToken(Context context) {
+        try {
+            Db db = Db.get(context);
+            String media;
+            if (Build.VERSION.SDK_INT >= 30) {
+                media = MediaStore.getVersion(context) + ":"
+                        + MediaStore.getGeneration(context, MediaStore.VOLUME_EXTERNAL);
+            } else if (Build.VERSION.SDK_INT >= 29) {
+                media = MediaStore.getVersion(context) + ":" + queryLegacyMediaTag(context);
+            } else {
+                media = queryLegacyMediaTag(context);
+            }
+            if (media == null) return null;
+            return media + "|" + db.gameCount() + "|" + db.totalSessionCount();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static String queryLegacyMediaTag(Context context) {
+        try (Cursor c = context.getContentResolver().query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                new String[]{MediaStore.Images.Media._ID, MediaStore.Images.Media.DATE_MODIFIED},
+                null, null, MediaStore.Images.Media.DATE_MODIFIED + " DESC")) {
+            if (c == null) return null;
+            int count = c.getCount();
+            if (count == 0 || !c.moveToFirst()) return "0";
+            return count + ":" + c.getLong(0) + ":" + c.getLong(1);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static List<Group> scan(Context context) {
@@ -130,11 +176,13 @@ public final class Screenshots {
             visibleGames.add(g);
             normalizedTitles.add(normalize(g.title));
         }
+        if (visibleGames.isEmpty()) return new ArrayList<>();
         Map<String, Game> directoryCache = new HashMap<>();
         SessionIndex sessionIndex = new SessionIndex(sessions, SESSION_GRACE_MS);
 
         Map<String, Group> groups = new HashMap<>();
-        String[] projection = Build.VERSION.SDK_INT >= 29
+        final boolean hasRelativePath = Build.VERSION.SDK_INT >= 29;
+        String[] projection = hasRelativePath
                 ? new String[]{MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME,
                 MediaStore.Images.Media.RELATIVE_PATH, MediaStore.Images.Media.DATE_TAKEN,
                 MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.SIZE,
@@ -148,38 +196,44 @@ public final class Screenshots {
                 MediaStore.Images.Media.DATE_ADDED + " DESC")) {
             if (c != null) {
                 while (c.moveToNext()) {
-                    long id = c.getLong(0);
-                    String name = c.getString(1);
-                    String path = c.getString(2);
-                    long taken = c.getLong(3);
-                    long added = c.getLong(4) * 1000L;
-                    long size = c.getLong(5);
-                    long date = taken > 0 ? taken : added;
-                    Shot shot = new Shot(id, name == null ? "" : name, path == null ? "" : path,
-                            date, size, c.getInt(6), c.getInt(7));
+                    String rawName = c.getString(1);
+                    String rawPath = c.getString(2);
+                    String name = rawName == null ? "" : rawName;
+                    String path = rawPath == null ? "" : rawPath;
+                    String dirKey = hasRelativePath ? path : parentDir(path);
 
                     Game game;
-                    if (directoryCache.containsKey(shot.path)) {
-                        game = directoryCache.get(shot.path);
+                    if (directoryCache.containsKey(dirKey)) {
+                        game = directoryCache.get(dirKey);
                     } else {
-                        game = matchDirectory(shot.path, visibleGames, normalizedTitles);
-                        directoryCache.put(shot.path, game);
+                        game = matchDirectory(dirKey, visibleGames, normalizedTitles);
+                        directoryCache.put(dirKey, game);
                     }
+                    long date = 0L;
                     if (game == null) {
-                        // 文件名带包名：是游戏就归组，是别的应用（淘宝/设置等）直接丢弃。
-                        String token = packageToken(stripExtension(shot.name));
+                        // 先做低成本字符预判（至少含两个点才可能是三段包名），跳过普通照片的正则开销。
+                        String stem = stripExtension(name);
+                        String token = hasAtLeastTwoDots(stem) ? packageToken(stem) : null;
                         if (token != null) {
                             game = matchPackageToken(token, byPkg);
                             if (game == null) continue;
                         }
                     }
                     if (game == null) {
-                        if (!isSystemShot(shot)) continue;
-                        String pkg = sessionIndex.pkgAt(shot.date);
+                        if (!isSystemShot(name, path)) continue;
+                        long taken = c.getLong(3);
+                        date = taken > 0 ? taken : c.getLong(4) * 1000L;
+                        String pkg = sessionIndex.pkgAt(date);
                         if (pkg == null) continue;
                         game = byPkg.get(pkg);
                         if (game == null) continue;
                     }
+                    if (date == 0L) {
+                        long taken = c.getLong(3);
+                        date = taken > 0 ? taken : c.getLong(4) * 1000L;
+                    }
+                    Shot shot = new Shot(c.getLong(0), name, path, date,
+                            c.getLong(5), c.getInt(6), c.getInt(7));
                     Group group = groups.get(game.pkg);
                     if (group == null) {
                         group = new Group(game.pkg, game.title);
@@ -196,6 +250,19 @@ public final class Screenshots {
         ArrayList<Group> out = new ArrayList<>(groups.values());
         out.sort((a, b) -> Long.compare(latest(b), latest(a)));
         return out;
+    }
+
+    private static boolean hasAtLeastTwoDots(String s) {
+        if (s == null || s.length() < 5) return false;
+        int first = s.indexOf('.');
+        return first > 0 && s.indexOf('.', first + 1) > 0;
+    }
+
+    private static String parentDir(String filePath) {
+        if (filePath == null || filePath.isEmpty()) return "";
+        String clean = filePath.replace('\\', '/');
+        int slash = clean.lastIndexOf('/');
+        return slash <= 0 ? "" : clean.substring(0, slash);
     }
 
     private static long latest(Group group) {
@@ -263,10 +330,15 @@ public final class Screenshots {
         return slash < 0 ? clean : clean.substring(slash + 1);
     }
 
-    private static boolean isSystemShot(Shot shot) {
-        String text = (shot.name + " " + shot.path).toLowerCase(Locale.ROOT);
-        return text.contains("screenshot") || text.contains("screen_shot")
-                || text.contains("screen-shot") || text.contains("截屏") || text.contains("截图");
+    private static boolean isSystemShot(String name, String path) {
+        String lowerName = name.toLowerCase(Locale.ROOT);
+        if (containsShotKeyword(lowerName)) return true;
+        return containsShotKeyword(path.toLowerCase(Locale.ROOT));
+    }
+
+    private static boolean containsShotKeyword(String lower) {
+        return lower.contains("screenshot") || lower.contains("screen_shot")
+                || lower.contains("screen-shot") || lower.contains("截屏") || lower.contains("截图");
     }
 
     private static boolean isGenericDirectory(String name) {

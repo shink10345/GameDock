@@ -61,11 +61,49 @@ public final class TrackingEngine {
     private long lastEndedAt;
     private long lastEndedStart;
     private long lastEventAt;
+    private long screenStateAt;
+    private long lockStateAt;
     private Probe probe;
     /** 收到 STOPPED 的时刻：稍等 1.5s，确认同包没有紧跟着 RESUME 再收尾。 */
     private long pendingStopAt;
     /** 上一次结束是「真的走了」（STOPPED / 划掉 / 杀进程），再启动应当开新段，不合并。 */
     private boolean hardExit;
+    /**
+     * 最近处理过的事件指纹（10 秒滑动窗口）：poll() 回看 1.5s 捕获晚到事件时，
+     * 已处理过的事件不能重复回放（否则会冲掉 pendingStopAt 或把刚点亮的屏幕又置灭）。
+     */
+    private static final long DEDUPE_WINDOW_MS = 10_000L;
+    private static final int DEDUPE_MAX = 256;
+    private final java.util.ArrayDeque<EventKey> recentOrder = new java.util.ArrayDeque<>();
+    private final java.util.HashSet<EventKey> recentSet = new java.util.HashSet<>();
+
+    private static final class EventKey {
+        final long ts;
+        final int type;
+        final String pkg;
+
+        EventKey(long ts, int type, String pkg) {
+            this.ts = ts;
+            this.type = type;
+            this.pkg = pkg == null ? "" : pkg;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof EventKey)) return false;
+            EventKey k = (EventKey) o;
+            return ts == k.ts && type == k.type && pkg.equals(k.pkg);
+        }
+
+        @Override
+        public int hashCode() {
+            int h = Long.hashCode(ts);
+            h = h * 31 + type;
+            return h * 31 + pkg.hashCode();
+        }
+    }
+
     /**
      * 当前处于 RESUMED 的包集合。
      *
@@ -130,32 +168,72 @@ public final class TrackingEngine {
         handleEvent(event.getEventType(), event.getPackageName(), event.getTimeStamp());
     }
 
+    private boolean isDuplicate(int type, String pkg, long ts) {
+        EventKey key = new EventKey(ts, type, pkg);
+        if (!recentSet.add(key)) return true;
+        recentOrder.addLast(key);
+        long cutoff = Math.max(lastEventAt, ts) - DEDUPE_WINDOW_MS;
+        while (recentOrder.size() > DEDUPE_MAX
+                || (!recentOrder.isEmpty() && recentOrder.peekFirst().ts < cutoff)) {
+            EventKey old = recentOrder.removeFirst();
+            recentSet.remove(old);
+        }
+        return false;
+    }
+
+    private void flushPendingStop(long now) {
+        if (pendingStopAt > 0 && now - pendingStopAt > 1500L) {
+            String pkg = active;
+            if (pkg == null || !resumed.contains(pkg)) {
+                closeAt(pendingStopAt);
+                hardExit = true;
+            }
+            pendingStopAt = 0;
+        }
+    }
+
     /** 事件入口（与 UsageEvents 解耦，便于自动化测试直接喂事件序列）。 */
     public void handleEvent(int type, String pkg, long ts) {
+        if (isDuplicate(type, pkg, ts)) return;
         if (ts > lastEventAt) lastEventAt = ts;
+        // 历史回填或一批跨度超过 1.5s 的事件流中，先把已到期的 STOPPED 收尾，
+        // 避免前一款游戏的 active 一直挂着把下一款游戏吞掉。
+        flushPendingStop(ts);
         switch (type) {
             case UsageEvents.Event.SCREEN_NON_INTERACTIVE:
+                if (ts < screenStateAt) break;
+                screenStateAt = ts;
                 screenOn = false;
                 closeAt(ts);
                 break;
             case UsageEvents.Event.SCREEN_INTERACTIVE:
+                if (ts < screenStateAt) break;
+                screenStateAt = ts;
                 screenOn = true;
                 if (active == null && foreground != null && !locked && games.contains(foreground)) {
                     start(foreground, ts, false);
                 }
                 break;
             case UsageEvents.Event.KEYGUARD_SHOWN:
+                if (ts < lockStateAt) break;
+                lockStateAt = ts;
                 locked = true;
                 // 锁屏时先把本段记到锁屏时刻，但保留 lastEnded* 让解锁回来能合并（MERGE_GAP=10 分钟）。
                 closeAt(ts);
                 break;
             case UsageEvents.Event.KEYGUARD_HIDDEN:
+                if (ts < lockStateAt) break;
+                lockStateAt = ts;
                 locked = false;
                 if (active == null && foreground != null && screenOn && games.contains(foreground)) {
                     start(foreground, ts, false);
                 }
                 break;
             case UsageEvents.Event.ACTIVITY_RESUMED:
+                if (active != null && pkg != null && pkg.equals(active)
+                        && pendingStopAt > 0 && ts < pendingStopAt) {
+                    break;
+                }
                 if (pkg != null) resumed.add(pkg);
                 onResume(pkg, ts);
                 break;
@@ -169,6 +247,7 @@ public final class TrackingEngine {
                 onPause(pkg, ts, true);
                 break;
             case UsageEvents.Event.DEVICE_SHUTDOWN:
+                screenStateAt = Math.max(screenStateAt, ts);
                 screenOn = false;
                 closeAt(ts);
                 break;
@@ -252,6 +331,7 @@ public final class TrackingEngine {
         active = pkg;
         activeStart = ts;
         pendingPauseAt = 0;
+        pendingStopAt = 0;
         listener.onSessionStart(pkg, ts);
         if (launch) listener.onLaunch(pkg, ts);
     }
@@ -261,6 +341,8 @@ public final class TrackingEngine {
      * 已经开始游玩的游戏从当前时刻继续计时，不重复计启动次数。
      */
     public void prime(String pkg, boolean screen, boolean lockState, long now) {
+        screenStateAt = Math.max(screenStateAt, now);
+        lockStateAt = Math.max(lockStateAt, now);
         screenOn = screen;
         locked = lockState;
         if (pkg != null) {
@@ -276,12 +358,14 @@ public final class TrackingEngine {
 
     /** 屏幕关闭（来自系统广播，比 UsageEvents 更及时）。 */
     public void screenOff(long now) {
+        screenStateAt = Math.max(screenStateAt, now);
         screenOn = false;
         closeAt(now);
     }
 
     /** 屏幕点亮 / 解锁。锁屏仍由 KEYGUARD 事件负责。 */
     public void screenOn(long now) {
+        screenStateAt = Math.max(screenStateAt, now);
         screenOn = true;
         if (active == null && foreground != null && !locked && games.contains(foreground)) {
             start(foreground, now, false);
@@ -290,6 +374,8 @@ public final class TrackingEngine {
 
     /** 解锁完成（ACTION_USER_PRESENT），部分 ROM 不发 KEYGUARD_HIDDEN，用它兜底。 */
     public void userPresent(long now) {
+        screenStateAt = Math.max(screenStateAt, now);
+        lockStateAt = Math.max(lockStateAt, now);
         screenOn = true;
         locked = false;
         if (active == null && foreground != null && games.contains(foreground)) {
@@ -317,18 +403,12 @@ public final class TrackingEngine {
             }
         }
         // 收尾只由 STOPPED / 息屏 / 锁屏驱动；PAUSED 可能是小窗盖上来，不能凭它收尾。
-        if (pendingStopAt > 0 && now - pendingStopAt > 1500L) {
-            String pkg = active;
-            if (pkg == null || !resumed.contains(pkg)) {
-                closeAt(pendingStopAt);
-                hardExit = true;
-            }
-            pendingStopAt = 0;
-        }
+        flushPendingStop(now);
     }
 
-    /** 历史回填结束时，把仍在进行的那一段截止到窗口末尾。 */
+    /** 历史回填结束时，把仍在进行的那一段截止到窗口末尾；已待收尾的按 STOPPED 时刻收。 */
     public void finish(long now) {
+        flushPendingStop(now);
         closeAt(now);
     }
 
@@ -341,6 +421,7 @@ public final class TrackingEngine {
         active = null;
         activeStart = 0;
         pendingPauseAt = 0;
+        pendingStopAt = 0;
         lastEndedPkg = pkg;
         lastEndedAt = end;
         lastEndedStart = start;

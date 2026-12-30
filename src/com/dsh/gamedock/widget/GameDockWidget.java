@@ -21,16 +21,35 @@ import java.util.List;
 /** 桌面小组件：今日游戏时长 + 最近游戏。 */
 public final class GameDockWidget extends AppWidgetProvider {
 
+    private static final java.util.concurrent.ExecutorService IO =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "gamedock-widget");
+                t.setDaemon(true);
+                return t;
+            });
+
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
-        for (int id : ids) render(context, manager, id);
+        if (ids == null || ids.length == 0) return;
+        final PendingResult pending = goAsync();
+        final Context app = context.getApplicationContext();
+        final int[] copy = ids.clone();
+        IO.execute(() -> {
+            try {
+                for (int id : copy) render(app, manager, id);
+            } catch (Throwable ignored) {
+            } finally {
+                if (pending != null) pending.finish();
+            }
+        });
     }
 
     public static void update(Context context) {
         try {
-            AppWidgetManager manager = AppWidgetManager.getInstance(context);
-            int[] ids = manager.getAppWidgetIds(new ComponentName(context, GameDockWidget.class));
-            for (int id : ids) render(context, manager, id);
+            Context app = context.getApplicationContext();
+            AppWidgetManager manager = AppWidgetManager.getInstance(app);
+            int[] ids = manager.getAppWidgetIds(new ComponentName(app, GameDockWidget.class));
+            for (int id : ids) render(app, manager, id);
         } catch (Throwable ignored) {
         }
     }
@@ -50,16 +69,26 @@ public final class GameDockWidget extends AppWidgetProvider {
         views.setTextColor(R.id.widget_game, dark ? 0xFFF6EEFF : 0xFF1C1B1F);
         views.setTextColor(R.id.widget_hint, dark ? 0xFFCAC4D0 : 0xFF5A4A50);
 
-        long today = Db.get(context).todayTotalMs();
+        Db db = Db.get(context);
+        long today = db.todayTotalMs();
         views.setTextViewText(R.id.widget_today,
                 today <= 0 ? "今日 —" : "今日 " + TimeText.compact(today));
 
-        List<Game> games = LibraryRepository.get(context).visibleGames(0);
+        // 优先取真实最近一次游玩的游戏，不让置顶顺序盖掉「最近游玩」。
         Game recent = null;
-        for (Game g : games) {
-            if (g.lastPlayed > 0) {
-                recent = g;
-                break;
+        String latestPkg = db.latestSessionPkg();
+        if (latestPkg != null) {
+            Game candidate = db.findGame(latestPkg);
+            if (candidate != null && candidate.installed && !candidate.hidden && !candidate.isPc()) {
+                recent = candidate;
+            }
+        }
+        if (recent == null) {
+            List<Game> games = LibraryRepository.get(context).visibleGames(0);
+            for (Game g : games) {
+                if (g.lastPlayed > 0 && (recent == null || g.lastPlayed > recent.lastPlayed)) {
+                    recent = g;
+                }
             }
         }
         views.setTextViewText(R.id.widget_game,

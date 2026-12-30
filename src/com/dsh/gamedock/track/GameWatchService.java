@@ -61,9 +61,10 @@ public final class GameWatchService extends Service {
     /** 暂停期间不计时，15 秒检查一次是否到期即可。 */
     private static final long POLL_PAUSED = 15_000L;
 
+    private static volatile boolean running;
+
     private HandlerThread thread;
     private Handler worker;
-    private Handler main;
     private UsageStatsManager usm;
     private Db db;
     private Recorder recorder;
@@ -76,12 +77,28 @@ public final class GameWatchService extends Service {
     private boolean accessOk;
     private long lastGamesAt;
     private long lastUpdateCheck;
-    private boolean screenOn = true;
-    /** 通知当前是否作为前台通知显示（没有游玩时隐藏）。 */
-    private boolean foregroundShown = true;
+    private volatile boolean screenOn = true;
+    /** 通知当前是否作为前台通知显示。 */
+    private volatile boolean foregroundShown = true;
     /** 最近一次"正在游玩"的时刻：失焦后先保留通知一段时间，避免小窗/更新瞬间就消失。 */
     private long lastPlayingAt;
     private final Map<String, String> names = new HashMap<>();
+
+    // 复用不变的 PendingIntent 与图标，避免游玩中每秒重建触发多余 Binder IPC。
+    private PendingIntent piContent;
+    private PendingIntent piStop;
+    private PendingIntent piPause;
+    private PendingIntent piResume;
+    private PendingIntent piDetail;
+    private String piDetailPkg;
+    private Icon iconPlay;
+    private Icon iconPause;
+    private Icon iconClose;
+    private Icon iconInfo;
+
+    public static boolean isRunning() {
+        return running;
+    }
 
     private final Runnable poller = new Runnable() {
         @Override
@@ -95,28 +112,32 @@ public final class GameWatchService extends Service {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (intent == null || intent.getAction() == null) return;
-            long now = System.currentTimeMillis();
-            switch (intent.getAction()) {
-                case Intent.ACTION_SCREEN_OFF:
-                    screenOn = false;
-                    if (engine != null) engine.screenOff(now);
-                    refreshForegroundState(now);
-                    break;
-                case Intent.ACTION_SCREEN_ON:
-                    screenOn = true;
-                    if (engine != null) engine.screenOn(now);
-                    lastPoll = now - 3000L;
-                    if (worker != null) {
-                        worker.removeCallbacks(poller);
-                        worker.post(poller);
-                    }
-                    break;
-                case Intent.ACTION_USER_PRESENT:
-                    if (engine != null) engine.userPresent(now);
-                    break;
-                default:
-                    break;
-            }
+            final String action = intent.getAction();
+            final long now = System.currentTimeMillis();
+            final Handler h = worker;
+            if (h == null) return;
+            h.post(() -> {
+                switch (action) {
+                    case Intent.ACTION_SCREEN_OFF:
+                        screenOn = false;
+                        if (engine != null) engine.screenOff(now);
+                        refreshForegroundState(now);
+                        break;
+                    case Intent.ACTION_SCREEN_ON:
+                        screenOn = true;
+                        if (engine != null) engine.screenOn(now);
+                        h.removeCallbacks(poller);
+                        h.post(poller);
+                        break;
+                    case Intent.ACTION_USER_PRESENT:
+                        if (engine != null) engine.userPresent(now);
+                        h.removeCallbacks(poller);
+                        h.post(poller);
+                        break;
+                    default:
+                        break;
+                }
+            });
         }
     };
 
@@ -147,32 +168,63 @@ public final class GameWatchService extends Service {
         }
     }
 
+    private void initPendingIntents() {
+        piContent = PendingIntent.getActivity(
+                this, 0,
+                new Intent(this, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        piStop = PendingIntent.getService(
+                this, 1,
+                new Intent(this, GameWatchService.class).setAction(ACTION_STOP),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        piPause = PendingIntent.getService(
+                this, 2,
+                new Intent(this, GameWatchService.class).setAction(ACTION_PAUSE),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        piResume = PendingIntent.getService(
+                this, 3,
+                new Intent(this, GameWatchService.class).setAction(ACTION_RESUME),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        iconPlay = Icon.createWithResource(this, R.drawable.ic_play_arrow);
+        iconPause = Icon.createWithResource(this, R.drawable.ic_pause);
+        iconClose = Icon.createWithResource(this, R.drawable.ic_close);
+        iconInfo = Icon.createWithResource(this, R.drawable.ic_info);
+    }
+
+    private PendingIntent detailPendingIntent(String pkg) {
+        if (piDetail != null && (pkg == null ? piDetailPkg == null : pkg.equals(piDetailPkg))) {
+            return piDetail;
+        }
+        piDetailPkg = pkg;
+        Intent detailIntent = pkg != null
+                ? new Intent(this, DetailActivity.class)
+                        .putExtra(DetailActivity.EXTRA_PKG, pkg)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                : new Intent(this, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        piDetail = PendingIntent.getActivity(this, 4, detailIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return piDetail;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
-        // 先满足 startForegroundService 的 5 秒契约，再初始化（Db/扫描都可能慢）。
+        running = true;
+        initPendingIntents();
+        // 先满足 startForegroundService 的 5 秒契约，再把所有 DB/UsageStats 初始化放到后台线程。
         try {
             startAsForeground(buildNotification(System.currentTimeMillis(), true));
             foregroundShown = true;
-        } catch (Throwable ignored) {
-            // 初始化后还会再尝试一次。
+        } catch (Throwable t) {
+            running = false;
+            stopSelf();
+            return;
         }
         db = Db.get(this);
         usm = getSystemService(UsageStatsManager.class);
-        main = new Handler(getMainLooper());
         recorder = new Recorder(this);
-        refreshNames(true);
-        engine = new TrackingEngine(LibraryRepository.get(this).trackablePackages(), recorder);
-        engine.setOwnerPackage(getPackageName());
-        // 进程探测：只有在「90 秒没有事件」时才会被调用，用来兜住「杀进程没发 STOPPED」。
-        engine.setProbe(pkg -> {
-            int imp = ProcBridge.importanceOf(this, pkg);
-            if (imp == ProcBridge.PROC_UNKNOWN) return -2;
-            if (imp == ProcBridge.PROC_GONE) return -1;
-            if (imp == 0) return 0;
-            return imp <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
-                    ? 1 : 0;
-        });
 
         thread = new HandlerThread("gamedock-watch");
         thread.start();
@@ -191,23 +243,29 @@ public final class GameWatchService extends Service {
         } catch (Throwable ignored) {
         }
 
-        try {
-            startAsForeground(buildNotification(System.currentTimeMillis(), true));
-            foregroundShown = true;
-        } catch (Throwable t) {
-            stopSelf();
-            return;
-        }
-        long now = System.currentTimeMillis();
-        primeState(now);
-        lastPoll = now - 5000L;
-        worker.post(poller);
+        worker.post(() -> {
+            refreshNames(true);
+            engine = new TrackingEngine(LibraryRepository.get(this).trackablePackages(), recorder);
+            engine.setOwnerPackage(getPackageName());
+            // 进程探测：只有在失焦宽限到期时才调用，用来兜住「杀进程没发 STOPPED」。
+            engine.setProbe(pkg -> {
+                int imp = ProcBridge.importanceOf(this, pkg);
+                if (imp == ProcBridge.PROC_UNKNOWN) return -2;
+                if (imp == ProcBridge.PROC_GONE) return -1;
+                if (imp == 0) return 0;
+                return imp <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+                        ? 1 : 0;
+            });
+            long now = System.currentTimeMillis();
+            primeState(now);
+            lastPoll = now - 5000L;
+            poller.run();
+        });
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         // startForegroundService() 的契约：onStartCommand 返回前必须在 5 秒内调用 startForeground()。
-        // 空闲时通知是要隐藏的，所以先挂上、立刻再按状态移除，避免 ForegroundServiceDidNotStartInTime。
         if (!foregroundShown) {
             long now0 = System.currentTimeMillis();
             try {
@@ -215,41 +273,55 @@ public final class GameWatchService extends Service {
                 foregroundShown = true;
             } catch (Throwable ignored) {
             }
-            refreshForegroundState(now0);
         }
-        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+        String action = intent != null ? intent.getAction() : null;
+        if (ACTION_STOP.equals(action)) {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (intent != null && ACTION_PAUSE.equals(intent.getAction())) {
+        final Handler h = worker;
+        if (ACTION_PAUSE.equals(action)) {
             long now = System.currentTimeMillis();
             Prefs.get().setPauseUntil(now + pauseMillis());
-            if (engine != null) engine.finish(now);
-            lastPoll = now;
-            lastNotify = 0;
-            refreshForegroundState(now);
-            return START_STICKY;
-        }
-        if (intent != null && ACTION_RESUME.equals(intent.getAction())) {
-            long now = System.currentTimeMillis();
-            Prefs.get().setPauseUntil(0L);
-            lastPoll = now;
-            lastNotify = 0;
-            primeState(now);
-            refreshForegroundState(now);
-            if (worker != null) {
-                worker.removeCallbacks(poller);
-                worker.post(poller);
+            if (h != null) {
+                h.post(() -> {
+                    if (engine != null) engine.finish(now);
+                    lastPoll = now;
+                    lastNotify = 0;
+                    lastNotificationKey = null;
+                    refreshForegroundState(now);
+                });
             }
             return START_STICKY;
         }
-        if (intent != null && ACTION_REFRESH.equals(intent.getAction())) {
-            refreshGames(true);
-            refreshNames(true);
-            refreshForegroundState(System.currentTimeMillis());
+        if (ACTION_RESUME.equals(action)) {
+            long now = System.currentTimeMillis();
+            Prefs.get().setPauseUntil(0L);
+            if (h != null) {
+                h.post(() -> {
+                    lastPoll = now;
+                    lastNotify = 0;
+                    lastNotificationKey = null;
+                    primeState(now);
+                    refreshForegroundState(now);
+                    h.removeCallbacks(poller);
+                    h.post(poller);
+                });
+            }
             return START_STICKY;
         }
-        if (!hasAccess()) {
+        if (ACTION_REFRESH.equals(action)) {
+            if (h != null) {
+                h.post(() -> {
+                    refreshGames(true);
+                    refreshNames(true);
+                    lastNotificationKey = null;
+                    refreshForegroundState(System.currentTimeMillis());
+                });
+            }
+            return START_STICKY;
+        }
+        if (!UsageAccess.has(this)) {
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -282,6 +354,7 @@ public final class GameWatchService extends Service {
             stopSelf();
             return;
         }
+        if (engine == null) return;
         long pauseUntil = Prefs.get().pauseUntil();
         if (pauseUntil > 0) {
             if (now < pauseUntil) {
@@ -298,7 +371,7 @@ public final class GameWatchService extends Service {
         }
         try {
             refreshGames(false);
-            if (now - lastUpdateCheck > 10 * 60_000L) {
+            if (com.dsh.gamedock.core.Features.UPDATES && now - lastUpdateCheck > 10 * 60_000L) {
                 lastUpdateCheck = now;
                 UpdateCenter.checkInstalled(this);
             }
@@ -336,8 +409,6 @@ public final class GameWatchService extends Service {
                     locked = true;
                 } else if (type == UsageEvents.Event.KEYGUARD_HIDDEN) {
                     locked = false;
-                    // 解锁后立刻补一次状态同步，避免错过"锁屏期间已经回到游戏"的情况。
-                    if (engine != null) engine.userPresent(now);
                 }
             }
         } catch (Throwable ignored) {
@@ -358,6 +429,7 @@ public final class GameWatchService extends Service {
             } catch (Throwable ignored) {
             }
         }
+        screenOn = screen;
         if (engine != null) engine.prime(foreground, screen, locked, now);
     }
 
@@ -409,11 +481,6 @@ public final class GameWatchService extends Service {
      * 才恢复（表现为“必须走一遍软件才会开始计时”）。既然自动记录依赖持续轮询，
      * 这里就不降级：通知文案改成“已就绪，启动游戏后自动计时”。</p>
      */
-    /** 自家应用（小窗/分屏覆盖在游戏上）不应中断正在计时的游戏。 */
-    private boolean isOwnPackage(String pkg) {
-        return pkg != null && pkg.equals(getPackageName());
-    }
-
     private void refreshForegroundState(long now) {
         boolean playing = recorder != null && recorder.activePackage() != null;
         if (playing) lastPlayingAt = now;
@@ -443,15 +510,6 @@ public final class GameWatchService extends Service {
             // 已在前台：文案在“已暂停”（刚刚还在玩）与“已就绪”之间切换。
             updateNotification(now, recentlyPlaying);
         }
-    }
-
-    /** 通知栏关键文本：本局已记录时长（超过一小时显示 h:mm）。 */
-    private String TextClock(long elapsedMs) {
-        long totalMinutes = Math.max(0L, elapsedMs) / 60_000L;
-        if (totalMinutes < 60L) return totalMinutes + " 分钟";
-        long h = totalMinutes / 60L;
-        long m = totalMinutes % 60L;
-        return m == 0L ? h + " 小时" : h + " 小时 " + m + " 分";
     }
 
     /** 通知可见内容指纹：内容没变就不重复 notify，避免空闲时每秒重建通知。 */
@@ -497,50 +555,22 @@ public final class GameWatchService extends Service {
             text = initial ? "正在准备记录" : "已就绪，启动游戏后自动计时";
         }
 
-        PendingIntent content = PendingIntent.getActivity(
-                this, 0,
-                new Intent(this, MainActivity.class)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent stop = PendingIntent.getService(
-                this, 1,
-                new Intent(this, GameWatchService.class).setAction(ACTION_STOP),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent pause = PendingIntent.getService(
-                this, 2,
-                new Intent(this, GameWatchService.class).setAction(ACTION_PAUSE),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent resume = PendingIntent.getService(
-                this, 3,
-                new Intent(this, GameWatchService.class).setAction(ACTION_RESUME),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Intent detailIntent = pkg != null
-                ? new Intent(this, DetailActivity.class)
-                        .putExtra(DetailActivity.EXTRA_PKG, pkg)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                : new Intent(this, MainActivity.class)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent detail = PendingIntent.getActivity(this, 4, detailIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-
         int minutes = Prefs.get().pauseMinutes();
         String pauseLabel = minutes == 60 ? "暂停 1 小时" : "暂停 " + minutes + " 分钟";
         Notification.Action pauseAction = paused
-                ? new Notification.Action.Builder(
-                        Icon.createWithResource(this, R.drawable.ic_play_arrow), "继续记录", resume).build()
-                : new Notification.Action.Builder(
-                        Icon.createWithResource(this, R.drawable.ic_pause), pauseLabel, pause).build();
+                ? new Notification.Action.Builder(iconPlay, "继续记录", piResume).build()
+                : new Notification.Action.Builder(iconPause, pauseLabel, piPause).build();
         Notification.Action stopAction = new Notification.Action.Builder(
-                Icon.createWithResource(this, R.drawable.ic_close), "结束记录", stop).build();
+                iconClose, "结束记录", piStop).build();
         Notification.Action detailAction = new Notification.Action.Builder(
-                Icon.createWithResource(this, R.drawable.ic_info), "打开详情", detail).build();
+                iconInfo, "打开详情", detailPendingIntent(pkg)).build();
 
         Notification.Builder b = new Notification.Builder(this, App.TRACKING_CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_gamedock)
                 .setColor(Theme.get(this).primary)
                 .setContentTitle(title)
                 .setContentText(text)
-                .setContentIntent(content)
+                .setContentIntent(piContent)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
@@ -557,18 +587,39 @@ public final class GameWatchService extends Service {
 
     @Override
     public void onDestroy() {
+        running = false;
         try {
             unregisterReceiver(screenReceiver);
         } catch (Throwable ignored) {
         }
-        if (engine != null) {
+        final Handler h = worker;
+        if (h != null) {
+            h.removeCallbacks(poller);
+            final java.util.concurrent.CountDownLatch done =
+                    new java.util.concurrent.CountDownLatch(1);
             long now = System.currentTimeMillis();
-            engine.finish(now);
-            if (recorder != null) recorder.heartbeat(now);
+            boolean posted = h.post(() -> {
+                try {
+                    if (engine != null) {
+                        engine.finish(now);
+                        if (recorder != null) recorder.heartbeat(now);
+                    }
+                } finally {
+                    done.countDown();
+                }
+            });
+            if (posted) {
+                try {
+                    //noinspection ResultOfMethodCallIgnored
+                    done.await(500L, java.util.concurrent.TimeUnit.MILLISECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            h.removeCallbacksAndMessages(null);
         }
-        if (worker != null) worker.removeCallbacksAndMessages(null);
         if (thread != null) thread.quitSafely();
-        stopForeground(true);
+        stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }
 

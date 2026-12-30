@@ -44,15 +44,17 @@ public final class SessionIndex {
         }
         String best = null;
         long bestDistance = Long.MAX_VALUE;
+        int bestIndex = -1;
         long now = System.currentTimeMillis();
         for (int i = next - 1; i >= 0; i--) {
             if (prefixMaxEnd[i] < date - graceMs) break;
             SessionRow s = sessions.get(i);
             long end = s.end > 0 ? s.end : s.effectiveEnd(now);
             if (date < s.start - graceMs || date > end + graceMs) continue;
-            long distance = Math.min(Math.abs(date - s.start), Math.abs(end - date));
-            if (distance < bestDistance) {
+            long distance = date < s.start ? s.start - date : (date > end ? date - end : 0L);
+            if (distance < bestDistance || (distance == bestDistance && i > bestIndex)) {
                 bestDistance = distance;
+                bestIndex = i;
                 best = s.pkg;
             }
         }
@@ -61,9 +63,10 @@ public final class SessionIndex {
             if (s.start > date + graceMs) break;
             long end = s.end > 0 ? s.end : s.effectiveEnd(now);
             if (date > end + graceMs) continue;
-            long distance = Math.min(Math.abs(date - s.start), Math.abs(end - date));
-            if (distance < bestDistance) {
+            long distance = date < s.start ? s.start - date : (date > end ? date - end : 0L);
+            if (distance < bestDistance || (distance == bestDistance && i > bestIndex)) {
                 bestDistance = distance;
+                bestIndex = i;
                 best = s.pkg;
             }
         }

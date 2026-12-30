@@ -53,6 +53,13 @@ public final class DiaryReminder {
     private static final DateTimeFormatter DAY_FMT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT);
 
+    private static final java.util.concurrent.ExecutorService IO =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "diary-reminder");
+                t.setDaemon(true);
+                return t;
+            });
+
     private static boolean processingDue;
 
     private DiaryReminder() {
@@ -86,7 +93,11 @@ public final class DiaryReminder {
             if (db.diaryEntry(pkg, start) != null) return;
             DiaryReminderState state = db.reserveDiaryReminder(
                     pkg, start, end, end, dayKey(end), now);
-            if (state != null) processDue(context);
+            if (state != null) {
+                // processDue 内部可能扫相册统计截图数：切到独立后台线程，绝不阻塞计时服务的 worker。
+                final Context app = context.getApplicationContext();
+                IO.execute(() -> processDue(app));
+            }
         } catch (Throwable t) {
             // 提醒是锦上添花，任何异常都不能影响计时落库，但要留痕。
             ErrorLog.record("DiaryReminder.onSessionEnded", t);

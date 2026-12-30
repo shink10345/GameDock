@@ -17,6 +17,11 @@ public final class NewsScheduler {
         try {
             JobScheduler scheduler = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
             if (scheduler == null) return;
+            if (!com.dsh.gamedock.data.Prefs.get().newsEnabled()) {
+                scheduler.cancel(JOB_ID);
+                return;
+            }
+            if (scheduler.getPendingJob(JOB_ID) != null) return;
             JobInfo job = new JobInfo.Builder(JOB_ID,
                     new ComponentName(context, com.dsh.gamedock.track.NewsJobService.class))
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)

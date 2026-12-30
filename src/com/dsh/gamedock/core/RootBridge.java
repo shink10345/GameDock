@@ -11,32 +11,62 @@ import java.io.InputStreamReader;
  */
 public final class RootBridge {
 
-    private static Boolean cached;
+    private static volatile Boolean cached;
 
     /** 只读缓存，不触发 su（主线程安全）。 */
     public static boolean cached() {
-        return cached != null && cached;
+        Boolean v = cached;
+        return v != null && v;
     }
 
     /** 是否已获取 root（带缓存，探测有开销）。 */
     public static boolean available() {
-        if (cached == null) cached = probe();
-        return cached;
+        Boolean v = cached;
+        if (v == null) return probe();
+        return v;
     }
 
     /** 强制重新探测（用户刚授权 root 时可以调）。 */
     public static boolean probe() {
+        Process p = null;
         try {
-            Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", "id"});
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                String line;
-                while ((line = r.readLine()) != null) sb.append(line);
+            p = new ProcessBuilder("su", "-c", "id")
+                    .redirectErrorStream(true)
+                    .start();
+            final Process proc = p;
+            final StringBuilder sb = new StringBuilder();
+            Thread reader = new Thread(() -> {
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        sb.append(line);
+                        if (sb.length() > 4096) break;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }, "root-probe");
+            reader.setDaemon(true);
+            reader.start();
+            boolean done = p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS);
+            if (!done) {
+                p.destroyForcibly();
+                cached = false;
+                return false;
             }
-            p.waitFor();
-            return sb.toString().contains("uid=0");
+            reader.join(300);
+            boolean ok = sb.toString().contains("uid=0");
+            cached = ok;
+            return ok;
         } catch (Throwable t) {
+            cached = false;
             return false;
+        } finally {
+            if (p != null) {
+                try {
+                    p.destroy();
+                } catch (Throwable ignored) {
+                }
+            }
         }
     }
 

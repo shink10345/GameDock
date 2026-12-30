@@ -8,8 +8,9 @@ import android.os.Looper;
 
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
@@ -50,10 +51,13 @@ public final class GithubUpdates {
         }
     }
 
+    private static final int MAX_RESPONSE_BYTES = 512 * 1024;
+
     /** 后台线程请求，回调在主线程。 */
     public static void check(final Context context, final Callback callback) {
+        final Context app = context.getApplicationContext();
         final Handler main = new Handler(Looper.getMainLooper());
-        new Thread(() -> {
+        Thread worker = new Thread(() -> {
             Release release = null;
             String error = null;
             HttpURLConnection conn = null;
@@ -67,19 +71,18 @@ public final class GithubUpdates {
                 if (code != 200) {
                     error = "HTTP " + code;
                 } else {
-                    StringBuilder sb = new StringBuilder();
-                    try (BufferedReader r = new BufferedReader(
-                            new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
-                        String line;
-                        while ((line = r.readLine()) != null) sb.append(line);
-                    }
-                    JSONObject o = new JSONObject(sb.toString());
-                    String tag = o.optString("tag_name", "").trim();
-                    String body = o.optString("body", "");
-                    String url = o.optString("html_url", "");
-                    String version = tag.startsWith("v") ? tag.substring(1) : tag;
-                    if (!version.isEmpty() && compare(version, currentVersion(context)) > 0) {
-                        release = new Release(version, body, url);
+                    String payload = readBounded(conn.getInputStream(), MAX_RESPONSE_BYTES);
+                    if (payload == null) {
+                        error = "ResponseTooLarge";
+                    } else {
+                        JSONObject o = new JSONObject(payload);
+                        String tag = o.optString("tag_name", "").trim();
+                        String body = o.optString("body", "");
+                        String url = o.optString("html_url", "");
+                        String version = tag.startsWith("v") ? tag.substring(1) : tag;
+                        if (!version.isEmpty() && compare(version, currentVersion(app)) > 0) {
+                            release = new Release(version, body, url);
+                        }
                     }
                 }
             } catch (Throwable t) {
@@ -90,15 +93,38 @@ public final class GithubUpdates {
             final Release result = release;
             final String err = error;
             main.post(() -> callback.onResult(result, err));
-        }).start();
+        }, "gamedock-github-check");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private static String readBounded(java.io.InputStream in, int maxBytes) throws java.io.IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int total = 0;
+        int n;
+        try (java.io.InputStream stream = in) {
+            while ((n = stream.read(buf)) > 0) {
+                total += n;
+                if (total > maxBytes) return null;
+                out.write(buf, 0, n);
+            }
+        }
+        return out.toString("UTF-8");
     }
 
     /** 用浏览器打开 Release 页面。 */
     public static void openRelease(Context context, String url) {
         try {
-            Intent intent = new Intent(Intent.ACTION_VIEW,
-                    Uri.parse(url == null || url.isEmpty()
-                            ? "https://github.com/" + REPO + "/releases" : url));
+            String target = "https://github.com/" + REPO + "/releases";
+            if (url != null && !url.trim().isEmpty()) {
+                Uri parsed = Uri.parse(url.trim());
+                String scheme = parsed.getScheme();
+                if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+                    target = url.trim();
+                }
+            }
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(target));
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(intent);
         } catch (Throwable ignored) {

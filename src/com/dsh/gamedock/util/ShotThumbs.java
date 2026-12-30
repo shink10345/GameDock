@@ -105,9 +105,9 @@ public final class ShotThumbs {
         return bitmap;
     }
 
-    /** 异步加载缩略图；仅当 ImageView 仍挂着同一任务时才显示，避免列表复用串图。 */
+    /** 异步加载缩略图；仅当 ImageView 仍挂着同一任务时才解码并显示，避免快速滚动浪费解码与视图泄漏。 */
     public static void load(ImageView view, Screenshots.Shot shot, int px) {
-        String key = shot.id + "@" + px;
+        final String key = shot.id + "@" + px;
         view.setTag(key);
         Bitmap cached = cache().get(key);
         if (cached != null) {
@@ -116,11 +116,17 @@ public final class ShotThumbs {
         }
         view.setImageDrawable(null);
         final Context app = view.getContext().getApplicationContext();
+        final java.lang.ref.WeakReference<ImageView> ref = new java.lang.ref.WeakReference<>(view);
         IO.execute(() -> {
+            ImageView target = ref.get();
+            if (target == null || !key.equals(target.getTag())) return;
             final Bitmap bitmap = get(app, shot, px);
             if (bitmap == null) return;
-            view.post(() -> {
-                if (key.equals(view.getTag())) view.setImageBitmap(bitmap);
+            target = ref.get();
+            if (target == null || !key.equals(target.getTag())) return;
+            final ImageView viewRef = target;
+            viewRef.post(() -> {
+                if (key.equals(viewRef.getTag())) viewRef.setImageBitmap(bitmap);
             });
         });
     }

@@ -10,6 +10,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -41,6 +42,13 @@ public final class NewsWebActivity extends Activity {
         context.startActivity(intent);
     }
 
+    private static boolean isHttpUrl(String raw) {
+        if (raw == null) return false;
+        Uri parsed = Uri.parse(raw.trim());
+        String scheme = parsed.getScheme();
+        return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -49,7 +57,7 @@ public final class NewsWebActivity extends Activity {
         String game = getIntent().getStringExtra(EXTRA_GAME);
         String title = getIntent().getStringExtra(EXTRA_TITLE);
         build(game, title);
-        if (url != null && !url.trim().isEmpty()) web.loadUrl(url.trim());
+        if (isHttpUrl(url)) web.loadUrl(url.trim());
     }
 
     private void build(String game, String title) {
@@ -86,8 +94,8 @@ public final class NewsWebActivity extends Activity {
 
         View open = Ui.iconButton(this, theme, Icons.of("open"), 20, theme.onSurfaceVariant,
                 v -> {
-                    if (url != null && !url.isEmpty()) {
-                        NewsLinker.openExternal(NewsWebActivity.this, url);
+                    if (isHttpUrl(url)) {
+                        NewsLinker.openExternal(NewsWebActivity.this, url.trim());
                     }
                 });
         FrameLayout.LayoutParams openLp = new FrameLayout.LayoutParams(
@@ -98,7 +106,7 @@ public final class NewsWebActivity extends Activity {
 
         View refresh = Ui.iconButton(this, theme, Icons.of("refresh"), 20, theme.onSurfaceVariant,
                 v -> {
-                    if (url != null && !url.trim().isEmpty()) web.loadUrl(url.trim());
+                    if (isHttpUrl(url)) web.loadUrl(url.trim());
                 });
         FrameLayout.LayoutParams refreshLp = new FrameLayout.LayoutParams(
                 Ui.dp(this, 44), Ui.dp(this, 44), Gravity.END | Gravity.CENTER_VERTICAL);
@@ -116,12 +124,15 @@ public final class NewsWebActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(true);
         web.setWebViewClient(new WebViewClient() {
             @Override
-            public boolean shouldOverrideUrlLoading(WebView view, String target) {
-                if (target != null && (target.contains("bilibili.com/video/")
-                        || target.contains("b23.tv/"))) {
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request == null ? null : request.getUrl();
+                if (uri == null) return true;
+                String target = uri.toString();
+                if (target.contains("bilibili.com/video/") || target.contains("b23.tv/")) {
                     return NewsLinker.openExternal(NewsWebActivity.this, target);
                 }
-                return false;
+                String scheme = uri.getScheme();
+                return !"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme);
             }
         });
         root.addView(web, new LinearLayout.LayoutParams(
@@ -146,7 +157,10 @@ public final class NewsWebActivity extends Activity {
     protected void onDestroy() {
         try {
             if (web != null) {
+                web.stopLoading();
                 web.loadUrl("about:blank");
+                ViewGroup parent = (ViewGroup) web.getParent();
+                if (parent != null) parent.removeView(web);
                 web.destroy();
                 web = null;
             }

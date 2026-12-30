@@ -7,15 +7,48 @@ import android.content.SharedPreferences;
 public final class Prefs {
 
     private static final String FILE = "gamedock";
+    private static final String SECRETS_FILE = "gamedock_secrets";
     private static Prefs instance;
 
     private final SharedPreferences sp;
+    private final SharedPreferences secrets;
     private static Context appContext;
     /** {@link #noTrack()} 的解析缓存；写入时置空。 */
     private volatile java.util.Set<String> noTrackCache;
 
     private Prefs(Context context) {
-        sp = context.getApplicationContext().getSharedPreferences(FILE, Context.MODE_PRIVATE);
+        Context app = context.getApplicationContext();
+        sp = app.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+        secrets = app.getSharedPreferences(SECRETS_FILE, Context.MODE_PRIVATE);
+        migrateSecrets();
+    }
+
+    /** 把旧版存在普通 SP 里的登录凭据一次性迁移到不参与云备份的 secrets SP。 */
+    private void migrateSecrets() {
+        String[] keys = {"bili_cookie", "steam_id", "steam_key"};
+        boolean hasLegacy = false;
+        for (String key : keys) {
+            if (sp.contains(key)) {
+                hasLegacy = true;
+                break;
+            }
+        }
+        if (!hasLegacy) return;
+        SharedPreferences.Editor sec = secrets.edit();
+        SharedPreferences.Editor legacy = sp.edit();
+        boolean wroteSecret = false;
+        for (String key : keys) {
+            if (!sp.contains(key)) continue;
+            String val = sp.getString(key, "");
+            if (val != null && !val.isEmpty() && secrets.getString(key, "").isEmpty()) {
+                sec.putString(key, val);
+                wroteSecret = true;
+            }
+            legacy.remove(key);
+        }
+        if (!wroteSecret || sec.commit()) {
+            legacy.apply();
+        }
     }
 
     public static synchronized void init(Context context) {
@@ -123,21 +156,21 @@ public final class Prefs {
         sp.edit().putInt("lib_board", value == 0 ? 0 : 1).apply();
     }
 
-    /** Steam 导入用的账号凭据：只存本地，不写日志、不导出。 */
+    /** Steam 导入用的账号凭据：只存本地，不写日志、不导出、不随云备份同步。 */
     public String steamId() {
-        return sp.getString("steam_id", "");
+        return secrets.getString("steam_id", "");
     }
 
     public void setSteamId(String value) {
-        sp.edit().putString("steam_id", value == null ? "" : value).apply();
+        secrets.edit().putString("steam_id", value == null ? "" : value).apply();
     }
 
     public String steamKey() {
-        return sp.getString("steam_key", "");
+        return secrets.getString("steam_key", "");
     }
 
     public void setSteamKey(String value) {
-        sp.edit().putString("steam_key", value == null ? "" : value).apply();
+        secrets.edit().putString("steam_key", value == null ? "" : value).apply();
     }
 
     /** 游戏资讯：总开关、上次检查时间、通知开关。 */
@@ -355,16 +388,6 @@ public final class Prefs {
         sp.edit().putBoolean("floating_nav", value).apply();
     }
 
-
-    public void setPredictiveScale(boolean value) {
-        sp.edit().putBoolean("predictive_scale", value).apply();
-    }
-
-
-    public void setPredictiveBack(boolean value) {
-        sp.edit().putBoolean("predictive_back", value).apply();
-    }
-
     /** 磨砂玻璃：面板/详情页打开时把背后的内容模糊（Android 12+）。 */
     public boolean frostedGlass() {
         return sp.getBoolean("frosted_glass", true);
@@ -529,13 +552,13 @@ public final class Prefs {
         sp.edit().putBoolean("news_auto_mobile", value).apply();
     }
 
-    /** B 站登录态 cookie（含 SESSDATA），空表示未登录。 */
+    /** B 站登录态 cookie（含 SESSDATA），空表示未登录；只存本地不参与云备份。 */
     public String biliCookie() {
-        return sp.getString("bili_cookie", "");
+        return secrets.getString("bili_cookie", "");
     }
 
     public void setBiliCookie(String cookie) {
-        sp.edit().putString("bili_cookie", cookie == null ? "" : cookie).apply();
+        secrets.edit().putString("bili_cookie", cookie == null ? "" : cookie).apply();
     }
 
     /** 资讯页是否已经弹过「登录 B 站」提醒（只提醒一次，不强制）。 */

@@ -138,6 +138,8 @@ public final class ProcBridge {
             }
         }
         if (!moduleOnline) return PROC_UNKNOWN;
+        int best = Integer.MAX_VALUE;
+        boolean found = false;
         for (RunningAppProcessInfo p : raws) {
             if (p == null || p.pid <= 0) continue;
             boolean match = pkg.equals(p.processName);
@@ -152,9 +154,15 @@ public final class ProcBridge {
                     }
                 }
             }
-            if (match) return p.importance > 0 ? p.importance : 0;
+            if (match) {
+                found = true;
+                if (p.importance > 0 && p.importance < best) {
+                    best = p.importance;
+                }
+            }
         }
-        return PROC_GONE;
+        if (!found) return PROC_GONE;
+        return best == Integer.MAX_VALUE ? 0 : best;
     }
 
     /**
@@ -319,21 +327,40 @@ public final class ProcBridge {
     }
 
     private static String execPs() {
+        Process p = null;
         try {
-            Process p = Runtime.getRuntime().exec(new String[]{
-                    "su", "-c", "ps -A -o PID,PPID,UID,STAT,RSS,ARGS -w"});
-            StringBuilder sb = new StringBuilder(64 * 1024);
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                String line;
-                while ((line = r.readLine()) != null) {
-                    sb.append(line).append('\n');
-                    if (sb.length() > 1024 * 1024) break;
+            p = new ProcessBuilder("su", "-c", "ps -A -o PID,PPID,UID,STAT,RSS,ARGS -w")
+                    .redirectErrorStream(true)
+                    .start();
+            final Process proc = p;
+            final StringBuilder sb = new StringBuilder(64 * 1024);
+            Thread reader = new Thread(() -> {
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        sb.append(line).append('\n');
+                        if (sb.length() > 1024 * 1024) break;
+                    }
+                } catch (Throwable ignored) {
                 }
+            }, "proc-ps");
+            reader.setDaemon(true);
+            reader.start();
+            if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                return null;
             }
-            p.waitFor();
+            reader.join(300);
             return sb.toString();
         } catch (Throwable t) {
             return null;
+        } finally {
+            if (p != null) {
+                try {
+                    p.destroy();
+                } catch (Throwable ignored) {
+                }
+            }
         }
     }
 

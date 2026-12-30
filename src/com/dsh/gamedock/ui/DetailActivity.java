@@ -58,16 +58,13 @@ public final class DetailActivity extends Activity {
     private int bottomInset;
     private GameDetail detail;
     private java.util.List<Game> siblings = new java.util.ArrayList<>();
+    private java.util.List<com.dsh.gamedock.track.NewsDigest.Group> newsGroups = new java.util.ArrayList<>();
+    private String activePkg;
+    private UpdateEvent latestUpdate;
     private boolean switching;
     /** 从截图查看/列表页返回时跳过 onResume 的整页重载，避免页面跳动。 */
     private boolean skipNextResume;
     private boolean refreshOnResume;
-    /** 打开详情前由游戏库抓的磨砂底快照（一次性，用完即清）。 */
-    private static android.graphics.Bitmap pendingBackdrop;
-
-    public static void setBackdrop(android.graphics.Bitmap bitmap) {
-        pendingBackdrop = bitmap;
-    }
 
     /** 以指定包名打开详情（同游戏切换服务器时复用）。 */
     public static void open(android.content.Context context, String pkg) {
@@ -100,44 +97,6 @@ public final class DetailActivity extends Activity {
 
         android.widget.FrameLayout windowRoot = new android.widget.FrameLayout(this);
         android.widget.FrameLayout shell = new android.widget.FrameLayout(this);
-        android.graphics.Bitmap backdrop = pendingBackdrop;
-        pendingBackdrop = null;
-        android.view.View backdropView = null;
-        if (backdrop != null) {
-            android.widget.ImageView glass = new android.widget.ImageView(this);
-            glass.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-            glass.setImageBitmap(backdrop);
-            if (Build.VERSION.SDK_INT >= 31) {
-                try {
-                    // 模糊半径加大一点，磨砂更绵密；快照本身的缩小会再柔和一层。
-                    glass.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
-                            Ui.dpF(this, 18), Ui.dpF(this, 18),
-                            android.graphics.Shader.TileMode.CLAMP));
-                } catch (Throwable ignored) {
-                }
-            }
-            backdropView = glass;
-            // 磨砂底挂在外层容器上：手势缩放时它保持不动，缩小的页面四周始终是磨砂。
-            // 关键：窗口底色也换成这张快照，否则第一帧会先露出背后清晰的游戏库再糊上去，
-            // 看起来就是"闪一下"。磨砂层本身不再做 0.55→1 的淡入（那会透出清晰背景形成重影）。
-            glass.setAlpha(1f);
-            try {
-                getWindow().setBackgroundDrawable(
-                        new android.graphics.drawable.BitmapDrawable(getResources(), backdrop));
-            } catch (Throwable ignored) {
-            }
-            glass.setScaleX(1.04f);
-            glass.setScaleY(1.04f);
-            windowRoot.addView(glass, new android.widget.FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            // 磨砂上再压一层很淡的表面色：统一观感，不会因为底图太亮而晃眼。
-            android.view.View scrim = new android.view.View(this);
-            scrim.setBackgroundColor(com.dsh.gamedock.ui.theme.Theme.alpha(theme.surface, 0.16f));
-            windowRoot.addView(scrim, new android.widget.FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        }
-        // 不透明表面层：稳态时盖住磨砂底；进出场时和内容一起淡入淡出，
-        // 于是过渡期间露出的是"磨砂的游戏库"，而不是重影。
         final android.view.View surface = new android.view.View(this);
         surface.setBackgroundColor(theme.surface);
         shell.addView(surface, new android.widget.FrameLayout.LayoutParams(
@@ -215,6 +174,14 @@ public final class DetailActivity extends Activity {
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::finish);
         }
         load();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (UsageAccess.has(this) && Prefs.get().autoTrack() && !GameWatchService.isRunning()) {
+            GameWatchService.start(this);
+        }
     }
 
     @Override
@@ -301,7 +268,7 @@ public final class DetailActivity extends Activity {
             DetailActivity.super.finish();
             overridePendingTransition(0, 0);
         }, outMs + 60);
-        // 整窗淡出：磨砂底、表面层、内容一起走，露出清晰的游戏库。
+        // 整窗淡出，露出游戏库。
         if (windowRoot != null) {
             windowRoot.animate().cancel();
             windowRoot.animate().alpha(0f)
@@ -319,9 +286,8 @@ public final class DetailActivity extends Activity {
     /**
      * 入场：只让内容淡入上浮。
      *
-     * <p>这里刻意**不做**页面缩放、磨砂底缩放、表面层淡入——那些动画会让透明窗口在转场中
-     * 透出背后的游戏库（页面缩小露出边缘、表面层从透明到不透明），看上去就是"闪一下"。
-     * 现在表面层从第一帧就是不透明的，整个入场过程不会看到上一页。</p>
+     * <p>这里刻意**不做**页面缩放、表面层淡入——表面层从第一帧就是不透明的，
+     * 整个入场过程不会看到上一页。</p>
      */
     private void playEnter() {
         if (content == null) return;
@@ -342,13 +308,45 @@ public final class DetailActivity extends Activity {
     }
 
     private void load() {
+        final String targetPkg = pkg;
         io.execute(() -> {
-            GameDetail d = LibraryRepository.get(this).detail(pkg);
-            // 详情页顶部 84dp 图标先在这里解码好，render() 里就不用在主线程读 PackageManager。
-            com.dsh.gamedock.util.AppIcons.prefetch(this,
-                    java.util.Collections.singletonList(pkg), Ui.dp(this, 84));
+            LibraryRepository repo = LibraryRepository.get(this);
+            GameDetail d = repo.detail(targetPkg);
+            java.util.List<Game> loadedSiblings = new java.util.ArrayList<>();
+            java.util.List<com.dsh.gamedock.track.NewsDigest.Group> loadedNews = new java.util.ArrayList<>();
+            String loadedActive = null;
+            UpdateEvent loadedUpdate = null;
+            if (d != null && d.game != null) {
+                loadedSiblings = com.dsh.gamedock.core.GameSiblings.of(
+                        com.dsh.gamedock.data.Db.get(this).allGames(), d.game);
+                loadedActive = repo.activePackage();
+                loadedUpdate = repo.latestUpdate(targetPkg);
+                if (loadedUpdate != null && !loadedUpdate.seen) {
+                    repo.markUpdateSeen(targetPkg);
+                    d.game.updateSeen = true;
+                }
+                if (Prefs.get().detailNews()) {
+                    java.util.List<com.dsh.gamedock.core.NewsItem> raw =
+                            com.dsh.gamedock.data.Db.get(this).latestNewsForPkg(targetPkg, 60);
+                    if (!raw.isEmpty()) {
+                        loadedNews = com.dsh.gamedock.track.NewsDigest.group(raw);
+                    }
+                }
+                // 详情页顶部 84dp 图标先在这里解码好，render() 里就不用在主线程读 PackageManager。
+                com.dsh.gamedock.util.AppIcons.prefetch(this,
+                        java.util.Collections.singletonList(targetPkg), Ui.dp(this, 84));
+            }
+            final java.util.List<Game> finalSiblings = loadedSiblings;
+            final java.util.List<com.dsh.gamedock.track.NewsDigest.Group> finalNews = loadedNews;
+            final String finalActive = loadedActive;
+            final UpdateEvent finalUpdate = loadedUpdate;
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || !targetPkg.equals(pkg)) return;
                 detail = d;
+                siblings = finalSiblings;
+                newsGroups = finalNews;
+                activePkg = finalActive;
+                latestUpdate = finalUpdate;
                 if (d == null || d.game == null) {
                     content.removeAllViews();
                     content.addView(Ui.text(this, "找不到这个游戏", 16f, theme.onSurfaceVariant,
@@ -358,8 +356,6 @@ public final class DetailActivity extends Activity {
                     content.setTranslationY(0f);
                     return;
                 }
-                siblings = com.dsh.gamedock.core.GameSiblings.of(
-                        com.dsh.gamedock.data.Db.get(this).allGames(), d.game);
                 render();
             });
         });
@@ -641,11 +637,8 @@ public final class DetailActivity extends Activity {
     private void addNewsCard(LinearLayout parent) {
         if (!com.dsh.gamedock.data.Prefs.get().detailNews()) return;
         Game game = detail.game;
-        java.util.List<com.dsh.gamedock.core.NewsItem> raw =
-                com.dsh.gamedock.data.Db.get(this).latestNewsForPkg(game.pkg, 60);
-        if (raw.isEmpty()) return;
-        java.util.List<com.dsh.gamedock.track.NewsDigest.Group> groups =
-                com.dsh.gamedock.track.NewsDigest.group(raw);
+        java.util.List<com.dsh.gamedock.track.NewsDigest.Group> groups = newsGroups;
+        if (groups == null || groups.isEmpty()) return;
 
         int unreadCount = 0;
         for (com.dsh.gamedock.track.NewsDigest.Group g : groups) {
@@ -721,9 +714,13 @@ public final class DetailActivity extends Activity {
             body.addView(title, tlp);
 
             row.setOnClickListener(v -> {
-                for (com.dsh.gamedock.core.NewsItem item : group.items) {
-                    com.dsh.gamedock.data.Db.get(this).markNewsRead(item.id);
-                }
+                final java.util.List<com.dsh.gamedock.core.NewsItem> toMark =
+                        new java.util.ArrayList<>(group.items);
+                io.execute(() -> {
+                    for (com.dsh.gamedock.core.NewsItem item : toMark) {
+                        com.dsh.gamedock.data.Db.get(this).markNewsRead(item.id);
+                    }
+                });
                 com.dsh.gamedock.core.NewsItem primary =
                         group.primary(com.dsh.gamedock.data.Prefs.get().newsOpenBili());
                 if (primary != null) {
@@ -862,7 +859,8 @@ public final class DetailActivity extends Activity {
                 game.favorite ? "已收藏" : "收藏", Icons.of("star"), M3Button.TEXT);
         favorite.setTag("group");
         favorite.setOnClickListener(v -> {
-            LibraryRepository.get(this).setFavorite(game.pkg, !game.favorite);
+            final boolean nextFav = !game.favorite;
+            io.execute(() -> LibraryRepository.get(this).setFavorite(game.pkg, nextFav));
             // 先给一次"按下去弹一下"的反馈，再刷新（刷新会重建按钮）。
             Motion.spring(1f, 1.14f, 0.6f, 620f, value -> {
                 v.setScaleX(value);
@@ -880,13 +878,18 @@ public final class DetailActivity extends Activity {
         M3Button pinned = new M3Button(this, theme,
                 game.pinned ? "已置顶" : "置顶", Icons.of("pin"), M3Button.TEXT);
         pinned.setOnClickListener(v -> {
-            LibraryRepository.get(this).setPinned(game.pkg, !game.pinned);
-            load();
+            final boolean nextPin = !game.pinned;
+            io.execute(() -> {
+                LibraryRepository.get(this).setPinned(game.pkg, nextPin);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed() && !closing) load();
+                });
+            });
         });
         M3Button edit = new M3Button(this, theme, "编辑", Icons.of("edit"), M3Button.TEXT);
         edit.setOnClickListener(v -> GameEditSheet.show(this, theme, game, this::load));
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
-                0, Ui.dp(this, 40), 1f);
+                0, Ui.dp(this, 44), 1f);
         mlp.leftMargin = Ui.dp(this, 2);
         mlp.rightMargin = Ui.dp(this, 2);
         manage.addView(favorite, mlp);
@@ -899,7 +902,9 @@ public final class DetailActivity extends Activity {
 
         // 启动按钮（M3E 分裂按钮：主操作 + 右侧更多操作）
         // 游戏已经在计时时，主操作变成「回到游戏」：切回去而不是重新 startActivity（会重启游戏）。
-        final boolean playing = game.pkg.equals(LibraryRepository.get(this).activePackage());
+        String active = com.dsh.gamedock.track.Recorder.currentActivePackage();
+        if (active == null) active = activePkg;
+        final boolean playing = game.pkg.equals(active);
         String launchLabel = !game.launchable ? "无法启动" : (playing ? "回到游戏" : "启动游戏");
         com.dsh.gamedock.ui.widget.SplitButton launch = new com.dsh.gamedock.ui.widget.SplitButton(
                 this, theme, launchLabel, game.launchable);
@@ -918,13 +923,9 @@ public final class DetailActivity extends Activity {
         launchLp.topMargin = Ui.dp(this, 20);
         content.addView(launch, launchLp);
 
-        TextView live = Ui.text(this, "", 12f, theme.success, Typeface.BOLD);
-        live.setGravity(Gravity.CENTER);
-        String active = LibraryRepository.get(this).activePackage();
-        if (game.pkg.equals(active)) {
-            live.setText("正在游玩中，记录服务正在计时");
-        }
-        if (live.getText().length() > 0) {
+        if (playing) {
+            TextView live = Ui.text(this, "正在游玩中，记录服务正在计时", 12f, theme.success, Typeface.BOLD);
+            live.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             llp.topMargin = Ui.dp(this, 8);
@@ -934,7 +935,7 @@ public final class DetailActivity extends Activity {
         // 商店可更新：商店版本高于已安装版本。
         if (com.dsh.gamedock.core.Features.UPDATES && game.hasStoreUpdate()) {
             LinearLayout storeCard = Ui.row(this);
-            storeCard.setBackground(Ui.rounded(this, theme.primaryContainer,16));
+            storeCard.setBackground(Ui.rounded(this, theme.primaryContainer, 16));
             storeCard.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
             storeCard.setClickable(true);
             storeCard.setFocusable(true);
@@ -969,11 +970,10 @@ public final class DetailActivity extends Activity {
             content.addView(storeCard, sclp);
         }
 
-        // 版本更新提示：打开详情即视为已读，但保留“最近更新”记录。
-        UpdateEvent latestUpdate = LibraryRepository.get(this).latestUpdate(game.pkg);
+        // 版本更新提示：已在 load() 后台标记已读，这里直接渲染。
         if (latestUpdate != null) {
             LinearLayout updateCard = Ui.row(this);
-            updateCard.setBackground(Ui.rounded(this, theme.secondaryContainer,16));
+            updateCard.setBackground(Ui.rounded(this, theme.secondaryContainer, 16));
             updateCard.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
             updateCard.setClickable(true);
             updateCard.setFocusable(true);
@@ -1002,8 +1002,6 @@ public final class DetailActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             uclp.topMargin = Ui.dp(this, 16);
             content.addView(updateCard, uclp);
-            LibraryRepository.get(this).markUpdateSeen(game.pkg);
-            game.updateSeen = true;
         }
 
         // 总览：总时长独占一行（避免长文本换行），启动次数/平均单次并排
@@ -1089,7 +1087,9 @@ public final class DetailActivity extends Activity {
                 item.addView(duration);
                 sessions.addView(item, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                sessions.addView(Ui.divider(this, theme));
+                if (i < shown - 1 || detail.sessions > shown) {
+                    sessions.addView(Ui.divider(this, theme));
+                }
             }
             if (detail.sessions > shown) {
                 ListRow more = new ListRow(this, theme)
@@ -1172,43 +1172,46 @@ public final class DetailActivity extends Activity {
 
         switching = false;
         content.post(this::playEnter);
-        if (UsageAccess.has(this) && com.dsh.gamedock.data.Prefs.get().autoTrack()) {
-            GameWatchService.start(this);
-        }
     }
 
-    /** 全部游玩记录：按天倒序展示，最多 300 条。 */
+    /** 全部游玩记录：先在后台取齐数据，再建 Sheet 展示（避免主线程查库与空面板闪烁）。 */
     private void showAllSessions() {
         if (detail == null || detail.game == null) return;
-        Sheet sheet = new Sheet(this, theme, "游玩记录");
-        LinearLayout content = sheet.content();
-        java.util.List<SessionRow> all = LibraryRepository.get(this)
-                .sessions(detail.game.pkg, 300);
-        long now = System.currentTimeMillis();
-        TextView count = Ui.text(this, "共 " + detail.sessions + " 条 · 显示最近 " + all.size() + " 条",
-                11f, theme.onSurfaceVariant, Typeface.NORMAL);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.bottomMargin = Ui.dp(this, 6);
-        content.addView(count, clp);
-        for (SessionRow row : all) {
-            long end = row.effectiveEnd(now);
-            String time = TimeText.todayOrDate(row.start, now) + " "
-                    + TimeText.dateTime(row.start).replaceAll("^.*?\\s", "");
-            String dur = TimeText.compact(Math.max(0, end - row.start));
-            if (row.open()) dur += " · 进行中";
-            content.addView(new ListRow(this, theme)
-                            .icon(Icons.of("clock"))
-                            .title(time)
-                            .status(dur),
-                    new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        }
-        if (all.isEmpty()) {
-            content.addView(Ui.text(this, "还没有游玩记录", 12f, theme.onSurfaceVariant,
-                    Typeface.NORMAL));
-        }
-        sheet.show();
+        final String targetPkg = detail.game.pkg;
+        final int totalSessions = detail.sessions;
+        io.execute(() -> {
+            java.util.List<SessionRow> all = LibraryRepository.get(this).sessions(targetPkg, 300);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || closing) return;
+                Sheet sheet = new Sheet(this, theme, "游玩记录");
+                LinearLayout sheetContent = sheet.content();
+                long now = System.currentTimeMillis();
+                TextView count = Ui.text(this, "共 " + totalSessions + " 条 · 显示最近 " + all.size() + " 条",
+                        11f, theme.onSurfaceVariant, Typeface.NORMAL);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                clp.bottomMargin = Ui.dp(this, 6);
+                sheetContent.addView(count, clp);
+                for (SessionRow row : all) {
+                    long end = row.effectiveEnd(now);
+                    String time = TimeText.todayOrDate(row.start, now) + " "
+                            + TimeText.dateTime(row.start).replaceAll("^.*?\\s", "");
+                    String dur = TimeText.compact(Math.max(0, end - row.start));
+                    if (row.open()) dur += " · 进行中";
+                    sheetContent.addView(new ListRow(this, theme)
+                                    .icon(Icons.of("clock"))
+                                    .title(time)
+                                    .status(dur),
+                            new LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                }
+                if (all.isEmpty()) {
+                    sheetContent.addView(Ui.text(this, "还没有游玩记录", 12f, theme.onSurfaceVariant,
+                            Typeface.NORMAL));
+                }
+                sheet.show();
+            });
+        });
     }
 
     private long sum(long[] values) {
@@ -1344,61 +1347,76 @@ public final class DetailActivity extends Activity {
 
     private void showMore() {
         if (detail == null) return;
-        Sheet sheet = new Sheet(this, theme, detail.game.title);
-        sheet.addAction(Icons.of("play"), "启动游戏", null, () -> launchGame(detail.game));
-        sheet.addAction(Icons.of("star"), detail.game.favorite ? "取消收藏" : "收藏",
+        final Game game = detail.game;
+        Sheet sheet = new Sheet(this, theme, game.title);
+        sheet.addAction(Icons.of("play"), "启动游戏", null, () -> launchGame(game));
+        sheet.addAction(Icons.of("star"), game.favorite ? "取消收藏" : "收藏",
                 "收藏游戏便于筛选", () -> {
-                    LibraryRepository.get(this).setFavorite(detail.game.pkg, !detail.game.favorite);
-                    load();
+                    final boolean next = !game.favorite;
+                    io.execute(() -> {
+                        LibraryRepository.get(this).setFavorite(game.pkg, next);
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && !isDestroyed() && !closing) load();
+                        });
+                    });
                 });
-        sheet.addAction(Icons.of("pin"), detail.game.pinned ? "取消置顶" : "置顶",
+        sheet.addAction(Icons.of("pin"), game.pinned ? "取消置顶" : "置顶",
                 "置顶后排在游戏库最前", () -> {
-                    LibraryRepository.get(this).setPinned(detail.game.pkg, !detail.game.pinned);
-                    load();
+                    final boolean next = !game.pinned;
+                    io.execute(() -> {
+                        LibraryRepository.get(this).setPinned(game.pkg, next);
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && !isDestroyed() && !closing) load();
+                        });
+                    });
                 });
-        boolean noTrack = com.dsh.gamedock.data.Prefs.get().isNoTrack(detail.game.pkg);
+        boolean noTrack = com.dsh.gamedock.data.Prefs.get().isNoTrack(game.pkg);
         sheet.addAction(Icons.of("timer"), noTrack ? "恢复计时" : "不记录时间",
                 noTrack ? "重新统计这款游戏的时长与启动" : "保留在库中，但不统计时长与启动",
                 () -> {
-                    com.dsh.gamedock.data.Prefs.get().setNoTrack(detail.game.pkg, !noTrack);
+                    com.dsh.gamedock.data.Prefs.get().setNoTrack(game.pkg, !noTrack);
                     GameWatchService.refresh(this);
                     load();
                 });
         sheet.addAction(Icons.of("edit"), "编辑信息", "标题、标签、备注与渠道",
-                () -> GameEditSheet.show(this, theme, detail.game, this::load));
-        if (detail.game.titleOverride || detail.game.channelOverride) {
+                () -> GameEditSheet.show(this, theme, game, this::load));
+        if (game.titleOverride || game.channelOverride) {
             sheet.addAction(Icons.of("sync"), "恢复自动标题/渠道", "重新扫描并用识别结果覆盖",
                     this::confirmResetAuto);
         }
-        if (com.dsh.gamedock.core.Features.UPDATES && detail.game.hasStoreUpdate()) {
+        if (com.dsh.gamedock.core.Features.UPDATES && game.hasStoreUpdate()) {
             sheet.addAction(Icons.of("hide"), "忽略此商店版本",
-                    "忽略 " + detail.game.availableVersion + "，有新版本时再提示", () -> {
+                    "忽略 " + game.availableVersion + "，有新版本时再提示", () -> io.execute(() -> {
                         LibraryRepository.get(this).ignoreAvailableVersion(
-                                detail.game.pkg, detail.game.availableVersion);
-                        load();
-                    });
-        } else if (!detail.game.ignoredVersion.isEmpty()) {
+                                game.pkg, game.availableVersion);
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && !isDestroyed() && !closing) load();
+                        });
+                    }));
+        } else if (!game.ignoredVersion.isEmpty()) {
             sheet.addAction(Icons.of("sync"), "取消忽略商店版本",
-                    "重新提示 " + detail.game.ignoredVersion, () -> {
-                        LibraryRepository.get(this).clearIgnoredVersion(detail.game.pkg);
-                        load();
-                    });
+                    "重新提示 " + game.ignoredVersion, () -> io.execute(() -> {
+                        LibraryRepository.get(this).clearIgnoredVersion(game.pkg);
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && !isDestroyed() && !closing) load();
+                        });
+                    }));
         }
         if (com.dsh.gamedock.core.Features.UPDATES) {
             sheet.addAction(Icons.of("open"), "在商店检查更新", "打开应用商店详情页",
-                    () -> openStore(detail.game));
+                    () -> openStore(game));
         }
         sheet.addAction(Icons.of("apps"), "应用信息", "查看系统应用详情", () -> {
             try {
                 startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + detail.game.pkg))
+                        Uri.parse("package:" + game.pkg))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (Throwable ignored) {
             }
         });
-        sheet.addAction(Icons.of("hide"), "从游戏库隐藏", "只隐藏，不卸载", () -> confirmHide(detail.game));
+        sheet.addAction(Icons.of("hide"), "从游戏库隐藏", "只隐藏，不卸载", () -> confirmHide(game));
         sheet.addAction(Icons.of("error"), "标记为不是游戏", "从游戏库移除并阻止自动识别再次加入",
-                () -> confirmNotGame(detail.game));
+                () -> confirmNotGame(game));
         sheet.show();
     }
 
@@ -1421,17 +1439,21 @@ public final class DetailActivity extends Activity {
     private void confirmNotGame(Game game) {
         new M3Dialog(this, theme, "标记为不是游戏？",
                 "会从游戏库移除，并在后续扫描中忽略这个应用；历史统计保留，可在“已隐藏的游戏”中恢复。",
-                "取消", "标记", theme.error, () -> {
+                "取消", "标记", theme.error, () -> io.execute(() -> {
             LibraryRepository.get(this).markNotGame(game.pkg);
-            finish();
-        }).show();
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) finish();
+            });
+        })).show();
     }
 
     private void confirmHide(Game game) {
         new M3Dialog(this, theme, "从游戏库隐藏？",
-                "游戏本身不会被卸载，历史记录会保留，可在设置中恢复。", "取消", "隐藏", () -> {
+                "游戏本身不会被卸载，历史记录会保留，可在设置中恢复。", "取消", "隐藏", () -> io.execute(() -> {
             LibraryRepository.get(this).setHidden(game.pkg, true);
-            finish();
-        }).show();
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) finish();
+            });
+        })).show();
     }
 }

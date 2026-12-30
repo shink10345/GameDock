@@ -10,7 +10,7 @@ public final class NewsJobService extends JobService {
     public boolean onStartJob(JobParameters params) {
         new Thread(() -> {
             try {
-                NewsFetcher.fetchAll(getApplicationContext(), true);
+                NewsFetcher.fetchInstalled(getApplicationContext(), true);
             } finally {
                 jobFinished(params, false);
             }

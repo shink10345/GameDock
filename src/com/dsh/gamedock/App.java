@@ -30,23 +30,52 @@ public final class App extends Application {
             com.dsh.gamedock.core.ErrorLog.installCrashHandler();
         } catch (Throwable ignored) {
         }
-        try {
-            // root 探测放到后台线程，避免主线程执行 su 造成卡顿/ANR。
-            new Thread(() -> com.dsh.gamedock.core.RootBridge.available()).start();
-            com.dsh.gamedock.widget.WatchdogJobService.ensureScheduled(this);
-        } catch (Throwable ignored) {
-        }
         Prefs.init(this);
         Db.init(this);
         createNotificationChannel();
         UpdateCenter.createChannel(this);
         com.dsh.gamedock.track.NewsNotifier.createChannel(this);
         com.dsh.gamedock.track.DiaryReminder.createChannel(this);
-        com.dsh.gamedock.track.DiaryReminder.reschedulePending(this);
         com.dsh.gamedock.track.NewsScheduler.ensure(this);
         AutoBackup.schedule(this);
+        try {
+            com.dsh.gamedock.widget.WatchdogJobService.ensureScheduled(this);
+        } catch (Throwable ignored) {
+        }
+        // 启动期耗时初始化放到后台，避免阻塞主线程；仅在开启 Root 增强时探测 su，不打扰普通用户。
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            try {
+                com.dsh.gamedock.track.DiaryReminder.reschedulePending(app);
+            } catch (Throwable ignored) {
+            }
+            if (Prefs.get().rootEnhance()) {
+                try {
+                    com.dsh.gamedock.core.RootBridge.available();
+                } catch (Throwable ignored) {
+                }
+            }
+        }, "app-init").start();
         // 记录服务如果已开启，会在 MainActivity 获得前台时再次确认启动，
         // 避免在 Application 中触发后台启动前台服务的限制。
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            com.dsh.gamedock.util.ShotThumbs.clear();
+        }
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            com.dsh.gamedock.util.AppIcons.clear();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        com.dsh.gamedock.util.ShotThumbs.clear();
+        com.dsh.gamedock.util.AppIcons.clear();
     }
 
     private void createNotificationChannel() {

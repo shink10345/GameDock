@@ -595,21 +595,12 @@ public final class StatsPage extends FrameLayout {
         final float rowH = Ui.dpF(getContext(), 62);
         listContainer.post(() -> {
             int childCount = listContainer.getChildCount();
-            for (int i = 0; i < childCount; i++) {
-                View child = listContainer.getChildAt(i);
-                if (child instanceof StatRow) continue;
-            }
-            for (int i = 1; i < childCount; i += 1) {
-                View child = listContainer.getChildAt(i);
-                if (!(child instanceof StatRow)) continue;
-            }
             for (java.util.Map.Entry<String, Integer> e : after.entrySet()) {
                 Integer oldIdx = before.get(e.getKey());
                 if (oldIdx == null || oldIdx == e.getValue()) continue;
                 int delta = Math.round((oldIdx - e.getValue()) * rowH);
                 if (delta == 0) continue;
-                // 行与分隔线成对出现，索引 *1.5 近似整行高度。
-                int childIndex = (e.getValue() * 2);
+                int childIndex = e.getValue() * 2;
                 if (childIndex >= childCount) continue;
                 View row = listContainer.getChildAt(childIndex);
                 if (!(row instanceof StatRow)) continue;
@@ -746,7 +737,6 @@ public final class StatsPage extends FrameLayout {
                 Ui.dp(getContext(), 16), bottom + Ui.dp(getContext(), 28));
     }
 
-    /** 数据发生写入后调用，下一次 onShown 重新查询。 */
     /** 时间分布：柱状图与年度热力图之间带淡入/上浮切换。 */
     private void toggleMonthly() {
         monthlyMode = !monthlyMode;
@@ -754,7 +744,7 @@ public final class StatsPage extends FrameLayout {
         chartCaption.setText(monthlyMode ? "最近一年 · 每日时长" : lastCaption);
         if (monthlyMode) {
             fadeOut(chart);
-            fadeOut(bucketText);
+            fadeBucket(0f);
             ensureMonthly();
             heatLegend.post(() -> fadeIn(heatLegend));
             heatmapScroll.post(() -> {
@@ -765,7 +755,7 @@ public final class StatsPage extends FrameLayout {
             fadeOut(heatmapScroll);
             fadeOut(heatLegend);
             fadeIn(chart);
-            fadeIn(bucketText);
+            fadeBucket(1f);
         }
     }
 
@@ -807,7 +797,7 @@ public final class StatsPage extends FrameLayout {
         });
     }
 
-    public void invalidate() {
+    public void invalidateData() {
         cached = null;
         listSignature = "";
         monthlyLoaded = false;
@@ -951,7 +941,8 @@ public final class StatsPage extends FrameLayout {
                     .append(':').append(stat.launches).append(';');
         }
         signature.append('|').append(stats.totalMs);
-        if (!signature.toString().equals(listSignature)) {
+        boolean changed = !signature.toString().equals(listSignature);
+        if (changed) {
             listSignature = signature.toString();
             // FLIP：记录旧顺序，重建后让每行从旧位置滑到新位置。
             flipBefore.clear();
@@ -986,17 +977,16 @@ public final class StatsPage extends FrameLayout {
                     listContainer.addView(divider, dlp);
                 }
             }
+            if (!flipBefore.isEmpty()) {
+                // 行内容原地更新 + FLIP 位移；不整块淡入，避免切换时板块闪现。
+                animateReorder(flipBefore, flipAfter);
+                listContainer.animate().cancel();
+                listContainer.setAlpha(1f);
+                listContainer.setTranslationY(0f);
+            }
+            lastOrder.clear();
+            lastOrder.putAll(flipAfter);
         }
-
-        if (!flipBefore.isEmpty()) {
-            // 行内容原地更新 + FLIP 位移；不整块淡入，避免切换时板块闪现。
-            animateReorder(flipBefore, flipAfter);
-            listContainer.animate().cancel();
-            listContainer.setAlpha(1f);
-            listContainer.setTranslationY(0f);
-        }
-        lastOrder.clear();
-        lastOrder.putAll(flipAfter);
 
         boolean empty = count == 0 && stats.launches == 0;
         insightCard.setVisibility(empty ? View.GONE : View.VISIBLE);

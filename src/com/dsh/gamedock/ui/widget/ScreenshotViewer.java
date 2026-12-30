@@ -54,6 +54,8 @@ public final class ScreenshotViewer extends FrameLayout {
     private int index;
     private int total;
     private boolean closing;
+    private volatile int bindToken;
+    private final java.util.HashSet<Long> activeLoadIds = new java.util.HashSet<>();
 
     public ScreenshotViewer(Activity activity, int pageWidth) {
         super(activity);
@@ -201,6 +203,7 @@ public final class ScreenshotViewer extends FrameLayout {
                 index = page;
                 updateCounter(page, total);
                 updateInfo(page);
+                updateWindow(page);
             }
         });
     }
@@ -236,7 +239,8 @@ public final class ScreenshotViewer extends FrameLayout {
      */
     public boolean removeCurrent() {
         if (items == null || index < 0 || index >= items.size()) return false;
-        items.remove(index);
+        Screenshots.Shot removed = items.remove(index);
+        if (removed != null) activeLoadIds.remove(removed.id);
         try {
             row.removeViewAt(index);
         } catch (Throwable ignored) {
@@ -251,6 +255,7 @@ public final class ScreenshotViewer extends FrameLayout {
         index = next;
         updateCounter(next, total);
         updateInfo(next);
+        updateWindow(next);
         pager.post(() -> {
             pager.scrollTo(next * pageWidth, 0);
             updateCounter(next, total);
@@ -265,6 +270,8 @@ public final class ScreenshotViewer extends FrameLayout {
     }
 
     public void bind(List<Screenshots.Shot> shots, int start) {
+        bindToken++;
+        activeLoadIds.clear();
         items = shots;
         row.removeAllViews();
         if (shots.isEmpty()) return;
@@ -280,17 +287,95 @@ public final class ScreenshotViewer extends FrameLayout {
             });
             row.addView(page, new LinearLayout.LayoutParams(
                     pageWidth, ViewGroup.LayoutParams.MATCH_PARENT));
-            final Screenshots.Shot shot = shots.get(i);
-            io.execute(() -> {
-                Bitmap low = ShotThumbs.getFull(getContext(), shot, lowPx);
-                page.post(() -> page.setImageBitmap(low));
-                Bitmap hd = ShotThumbs.getFull(getContext(), shot, maxPx);
-                page.post(() -> page.setImageBitmap(hd));
-            });
         }
         updateCounter(index, shots.size());
         updateInfo(index);
+        updateWindow(index);
         pager.post(() -> scrollToPage(index, false));
+    }
+
+    /** 只解码并持有当前页前后相邻页（滑动窗口），避免上百张截图一次全解码引发 OOM。 */
+    private void updateWindow(int center) {
+        if (items == null || items.isEmpty()) return;
+        int keepMin = Math.max(0, center - 2);
+        int keepMax = Math.min(items.size() - 1, center + 2);
+        for (int i = 0; i < row.getChildCount() && i < items.size(); i++) {
+            if (i < keepMin || i > keepMax) {
+                View child = row.getChildAt(i);
+                if (child instanceof ImageView) {
+                    ImageView iv = (ImageView) child;
+                    if (iv.getDrawable() != null) {
+                        iv.setImageDrawable(null);
+                        iv.setTag(null);
+                    }
+                }
+                activeLoadIds.remove(items.get(i).id);
+            }
+        }
+        // 优先加载当前页，再预加载左右相邻页。
+        int[] order = {center, center + 1, center - 1};
+        for (int p : order) {
+            if (p >= 0 && p < items.size() && p < row.getChildCount()) {
+                loadPage(p);
+            }
+        }
+    }
+
+    private void loadPage(int pageIndex) {
+        View child = row.getChildAt(pageIndex);
+        if (!(child instanceof ImageView)) return;
+        final ImageView page = (ImageView) child;
+        final Screenshots.Shot shot = items.get(pageIndex);
+        final Long tag = shot.id;
+        if (tag.equals(page.getTag()) && page.getDrawable() != null) return;
+
+        Bitmap cachedHd = ShotThumbs.peek(shot.id, maxPx);
+        if (cachedHd != null && !cachedHd.isRecycled()) {
+            page.setTag(tag);
+            page.setImageBitmap(cachedHd);
+            return;
+        }
+        if (!activeLoadIds.add(shot.id)) return;
+        page.setTag(tag);
+        final int token = bindToken;
+        final Context app = getContext().getApplicationContext();
+        io.execute(() -> {
+            try {
+                if (token != bindToken) return;
+                Bitmap low = ShotThumbs.getFull(app, shot, lowPx);
+                if (token != bindToken) return;
+                if (low != null) {
+                    page.post(() -> {
+                        if (token == bindToken && tag.equals(page.getTag()) && !closing) {
+                            page.setImageBitmap(low);
+                        }
+                    });
+                }
+                Bitmap hd = ShotThumbs.getFull(app, shot, maxPx);
+                if (token != bindToken) return;
+                if (hd != null) {
+                    page.post(() -> {
+                        if (token == bindToken && tag.equals(page.getTag()) && !closing) {
+                            page.setImageBitmap(hd);
+                        }
+                    });
+                }
+            } finally {
+                page.post(() -> activeLoadIds.remove(shot.id));
+            }
+        });
+    }
+
+    private void clearPageBitmaps() {
+        bindToken++;
+        activeLoadIds.clear();
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View child = row.getChildAt(i);
+            if (child instanceof ImageView) {
+                ((ImageView) child).setImageDrawable(null);
+                child.setTag(null);
+            }
+        }
     }
 
     private void scrollToPage(int page, boolean animate) {
@@ -403,6 +488,7 @@ public final class ScreenshotViewer extends FrameLayout {
 
     /** 释放解码线程池；Activity 销毁时调用。 */
     public void dispose() {
+        clearPageBitmaps();
         io.shutdownNow();
     }
 
@@ -412,6 +498,7 @@ public final class ScreenshotViewer extends FrameLayout {
         animate().alpha(0f).setDuration(Motion.duration(160))
                 .withEndAction(() -> {
                     setVisibility(View.GONE);
+                    clearPageBitmaps();
                     if (listener != null) listener.onClosed();
                 }).start();
     }

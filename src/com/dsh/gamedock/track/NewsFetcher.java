@@ -108,7 +108,7 @@ public final class NewsFetcher {
         java.util.LinkedHashSet<String> installed = new java.util.LinkedHashSet<>();
         java.util.ArrayList<String> added = new java.util.ArrayList<>();
         for (com.dsh.gamedock.core.Game game : db.allGames()) {
-            if (!game.installed || game.isPc()) continue;
+            if (!game.installed || game.hidden || game.isPc()) continue;
             installed.add(game.pkg);
             if (!known.contains(game.pkg)) added.add(game.pkg);
         }
@@ -116,12 +116,28 @@ public final class NewsFetcher {
         Prefs.get().setNewsKnownPkgs(installed);
         if (added.isEmpty()) return;
 
+        java.util.ArrayList<Source> wanted = matchSources(added);
+        if (wanted.isEmpty()) return;
+        Context app = context.getApplicationContext();
+        // 新游戏自动补抓是静默行为，不弹通知；与定时刷新共用互斥锁。
+        new Thread(() -> {
+            if (!FETCHING.compareAndSet(false, true)) return;
+            try {
+                fetchSources(app, wanted, false);
+            } finally {
+                FETCHING.set(false);
+            }
+        }, "news-new-game").start();
+    }
+
+    /** 筛选包含给定包名集合中任意包名的资讯源（去重）。 */
+    private static java.util.ArrayList<Source> matchSources(java.util.Collection<String> pkgs) {
         java.util.ArrayList<Source> wanted = new java.util.ArrayList<>();
         java.util.HashSet<String> seen = new java.util.HashSet<>();
         for (Source source : sources()) {
             boolean match = false;
             for (String pkg : source.pkgs) {
-                if (added.contains(pkg)) {
+                if (pkgs.contains(pkg)) {
                     match = true;
                     break;
                 }
@@ -130,38 +146,65 @@ public final class NewsFetcher {
             String key = source.kind + "|" + source.uid + "|" + source.url;
             if (seen.add(key)) wanted.add(source);
         }
-        if (wanted.isEmpty()) return;
-        Context app = context.getApplicationContext();
-        // 新游戏自动补抓是静默行为，不弹通知。
-        new Thread(() -> fetchSources(app, wanted, false), "news-new-game").start();
+        return wanted;
     }
 
-    /** 忽略节流立刻抓一次：启动时发现头版还有游戏缺封面图时用。 */
+    private static java.util.ArrayList<Source> installedSources(Context context) {
+        java.util.HashSet<String> installed = new java.util.HashSet<>();
+        for (com.dsh.gamedock.core.Game game : Db.get(context).allGames()) {
+            if (game.installed && !game.hidden && !game.isPc()) installed.add(game.pkg);
+        }
+        return installed.isEmpty() ? new java.util.ArrayList<>() : matchSources(installed);
+    }
+
+    /** 忽略节流立刻抓一次。 */
     public static void refreshNow(Context context) {
         if (!Prefs.get().newsEnabled()) return;
         new Thread(() -> fetchAll(context.getApplicationContext(), false), "news-fetch").start();
     }
 
-    /** 打开软件时用：距上次检查超过 1 小时才联网；用户已经在看资讯，不推通知。 */
+    /** 打开软件时用：距上次检查超过 1 小时才联网，仅抓取已安装游戏；用户已经在看资讯，不推通知。 */
     public static void maybeRefresh(Context context) {
         if (!Prefs.get().newsEnabled()) return;
         long now = System.currentTimeMillis();
         if (now - Prefs.get().newsLastCheck() < THROTTLE) return;
-        new Thread(() -> fetchAll(context.getApplicationContext(), false), "news-fetch").start();
+        new Thread(() -> fetchInstalled(context.getApplicationContext(), false), "news-fetch").start();
     }
 
     /** 同一时间只允许一次抓取：连点刷新/定时任务撞在一起时，后来的直接放弃。 */
     private static final java.util.concurrent.atomic.AtomicBoolean FETCHING =
             new java.util.concurrent.atomic.AtomicBoolean();
 
-    /** 抓取全部来源；返回新增条数。firstRun 时不发通知，避免第一次装完狂弹。 */
+    /** 仅抓取已安装且未隐藏游戏的资讯（定时任务与自动刷新使用，避免为未装游戏空耗网络与触发风控）。 */
+    public static int fetchInstalled(Context context, boolean notify) {
+        if (!Prefs.get().newsEnabled()) return 0;
+        if (!FETCHING.compareAndSet(false, true)) return 0;
+        try {
+            java.util.ArrayList<Source> wanted = installedSources(context);
+            if (wanted.isEmpty()) return 0;
+            boolean firstRun = Prefs.get().newsLastCheck() == 0;
+            int[] fetchedCount = {0};
+            int added = fetchSources(context, wanted, notify && !firstRun, fetchedCount);
+            if (fetchedCount[0] > 0) {
+                Prefs.get().setNewsLastCheck(System.currentTimeMillis());
+            }
+            return added;
+        } finally {
+            FETCHING.set(false);
+        }
+    }
+
+    /** 抓取全部已配置来源（资讯页手动刷新用）；返回新增条数。firstRun 时不发通知，避免第一次装完狂弹。 */
     public static int fetchAll(Context context, boolean notify) {
         if (!Prefs.get().newsEnabled()) return 0;
         if (!FETCHING.compareAndSet(false, true)) return 0;
         try {
             boolean firstRun = Prefs.get().newsLastCheck() == 0;
-            int added = fetchSources(context, sources(), notify && !firstRun);
-            Prefs.get().setNewsLastCheck(System.currentTimeMillis());
+            int[] fetchedCount = {0};
+            int added = fetchSources(context, sources(), notify && !firstRun, fetchedCount);
+            if (fetchedCount[0] > 0) {
+                Prefs.get().setNewsLastCheck(System.currentTimeMillis());
+            }
             return added;
         } finally {
             FETCHING.set(false);
@@ -169,6 +212,11 @@ public final class NewsFetcher {
     }
 
     private static int fetchSources(Context context, List<Source> sources, boolean notify) {
+        return fetchSources(context, sources, notify, null);
+    }
+
+    private static int fetchSources(Context context, List<Source> sources, boolean notify,
+                                    int[] fetchedOut) {
         ArrayList<NewsItem> items = new ArrayList<>();
         for (Source source : sources) {
             try {
@@ -199,13 +247,13 @@ public final class NewsFetcher {
                 ErrorLog.record("NewsFetcher." + source.kind + "(" + source.game + ")", t);
             }
         }
+        if (fetchedOut != null) fetchedOut[0] = items.size();
+        if (items.isEmpty()) return 0;
         long now = System.currentTimeMillis();
         for (NewsItem item : items) item.fetchedAt = now;
-        fillMissingCovers(items);
         java.util.Set<String> existing = Db.get(context).newsIds();
         int added = Db.get(context).insertNews(items);
         if (added > 0) {
-            // 新资讯可能带新封面：通知界面刷新头版，不必杀进程重启。
             try {
                 context.sendBroadcast(new android.content.Intent(
                         "com.dsh.gamedock.action.NEWS_UPDATED")
@@ -443,109 +491,6 @@ public final class NewsFetcher {
     // 工具
     // ------------------------------------------------------------------
 
-    private static final java.util.regex.Pattern OG_IMAGE_A =
-            java.util.regex.Pattern.compile(
-                    "<meta[^>]+property=[\"']og:image[\"'][^>]*content=[\"']([^\"']+)[\"']",
-                    java.util.regex.Pattern.CASE_INSENSITIVE);
-    private static final java.util.regex.Pattern OG_IMAGE_B =
-            java.util.regex.Pattern.compile(
-                    "<meta[^>]+content=[\"']([^\"']+)[\"'][^>]*property=[\"']og:image[\"']",
-                    java.util.regex.Pattern.CASE_INSENSITIVE);
-
-    /**
-     * 封面兜底：列表接口对视频有风控、专栏列表的 banner 常为空，
-     * 对每个游戏最新一条没图的资讯，再用「视频详情 / 专栏详情」接口取封面。
-     */
-    private static void fillMissingCovers(List<NewsItem> items) {
-        // 同一个游戏可能同时有官网公告（页面没有 og:image）与 B 站内容，
-        // 每个包最多试最新的 3 条，避免被排在前面但没图的那条挡住。
-        java.util.LinkedHashMap<String, java.util.List<NewsItem>> perPkg =
-                new java.util.LinkedHashMap<>();
-        for (NewsItem item : items) {
-            if (item.imageUrl != null && !item.imageUrl.isEmpty()) continue;
-            // 只有 B 站视频 / 专栏能用详情接口取封面；官网公告页没有可用的封面字段。
-            if (!hasCoverSource(item.url)) continue;
-            java.util.List<NewsItem> list = perPkg.get(item.pkg);
-            if (list == null) {
-                list = new java.util.ArrayList<>();
-                perPkg.put(item.pkg, list);
-            }
-            list.add(item);
-        }
-        for (java.util.List<NewsItem> list : perPkg.values()) {
-            list.sort((a, b) -> Long.compare(b.publishedAt, a.publishedAt));
-            int size = Math.min(3, list.size());
-            for (int i = 0; i < size; i++) {
-                NewsItem item = list.get(i);
-                String image = coverFromUrl(item.url);
-                if (!image.isEmpty()) {
-                    item.imageUrl = image;
-                    break;
-                }
-                try {
-                    Thread.sleep(1200);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-            }
-        }
-    }
-
-    private static boolean hasCoverSource(String url) {
-        return url != null && (url.contains("/read/cv") || url.contains("/video/BV"));
-    }
-
-    /** 从资讯链接判断是视频还是专栏，调对应详情接口取封面。 */
-    private static String coverFromUrl(String url) {
-        if (url == null) return "";
-        int cv = url.indexOf("/read/cv");
-        if (cv >= 0) {
-            return articleCover(url.substring(cv + "/read/cv".length()));
-        }
-        int bv = url.indexOf("/video/BV");
-        if (bv >= 0) {
-            return videoCover(url.substring(bv + "/video/".length()));
-        }
-        return "";
-    }
-
-    private static String articleCover(String cvId) {
-        if (cvId == null || cvId.isEmpty()) return "";
-        String json = biliJson("https://api.bilibili.com/x/article/viewinfo?id=" + cvId
-                + "&mobi_app=pc");
-        if (json == null) return "";
-        try {
-            org.json.JSONObject root = new org.json.JSONObject(json);
-            if (root.optInt("code", -1) != 0) return "";
-            org.json.JSONObject data = root.optJSONObject("data");
-            if (data == null) return "";
-            String banner = data.optString("banner_url", "");
-            if (banner != null && !banner.isEmpty()) return biliImage(banner);
-            org.json.JSONArray images = data.optJSONArray("image_urls");
-            if (images != null && images.length() > 0) {
-                return biliImage(images.optString(0, ""));
-            }
-        } catch (Throwable ignored) {
-        }
-        return "";
-    }
-
-    private static String videoCover(String bvid) {
-        if (bvid == null || bvid.isEmpty()) return "";
-        String json = biliJson("https://api.bilibili.com/x/web-interface/view?bvid=" + bvid);
-        if (json == null) return "";
-        try {
-            org.json.JSONObject root = new org.json.JSONObject(json);
-            if (root.optInt("code", -1) != 0) return "";
-            org.json.JSONObject data = root.optJSONObject("data");
-            if (data == null) return "";
-            return biliImage(data.optString("pic", ""));
-        } catch (Throwable ignored) {
-        }
-        return "";
-    }
-
     /** B 站图片地址以 // 开头，补全协议；没有时返回空串。 */
     private static String biliImage(String url) {
         if (url == null) return "";
@@ -593,7 +538,9 @@ public final class NewsFetcher {
                     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 "
                             + "(KHTML, like Gecko) Chrome/122.0 Mobile Safari/537.36");
             conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
-            conn.setRequestProperty("Referer", "https://space.bilibili.com/");
+            if (url != null && url.contains("bilibili.com")) {
+                conn.setRequestProperty("Referer", "https://space.bilibili.com/");
+            }
             if (cookie != null) conn.setRequestProperty("Cookie", cookie);
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) return null;

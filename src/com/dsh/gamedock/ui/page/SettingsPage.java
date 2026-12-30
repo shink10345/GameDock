@@ -80,9 +80,18 @@ public final class SettingsPage extends FrameLayout {
     /** 正在执行"返回"，此时不再把上一页压栈（否则会来回跳）。 */
     private boolean navigatingBack;
 
+    private static final java.util.concurrent.ExecutorService IO =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "settings-io");
+                t.setDaemon(true);
+                return t;
+            });
+
     /** 「系统进程」入口默认隐藏：点「数据」标题才出现。 */
     private ListRow sysProcRow;
     private View sysProcDivider;
+    private TextView newsUnreadStatus;
+    private RowRef biliAccountRow;
     private TextView usageStatus;
     private TextView notificationStatus;
     private TextView batteryStatus;
@@ -96,6 +105,7 @@ public final class SettingsPage extends FrameLayout {
     private TextView backupTimeStatus;
     private TextView backupTimeSubtitle;
     private SegmentedControl themeSegmented;
+    private int refreshToken;
 
     public SettingsPage(Context context, Host host) {
         this(context, host, -1);
@@ -230,10 +240,9 @@ public final class SettingsPage extends FrameLayout {
                     () -> showPage(index));
         }
         addDivider(card);
-        int unreadNews = com.dsh.gamedock.data.Db.get(getContext()).unreadNews();
-        statusRow(card, Icons.of("bell"), "资讯推送",
-                "官网公告与官方账号动态",
-                unreadNews > 0 ? unreadNews + " 条未读" : "", true, host::openNews);
+        RowRef newsRow = statusRow(card, Icons.of("bell"), "资讯推送",
+                "官网公告与官方账号动态", "", true, host::openNews);
+        newsUnreadStatus = newsRow.status;
 
         LinearLayout more = Ui.column(getContext());
         more.setBackground(Ui.card(getContext(), theme));
@@ -247,36 +256,6 @@ public final class SettingsPage extends FrameLayout {
         statusRow(more, icons[3], PAGE_TITLES[3], PAGE_SUBS[3], "", true, () -> showPage(3));
         addDivider(more);
         statusRow(more, icons[4], PAGE_TITLES[4], PAGE_SUBS[4], "", true, () -> showPage(4));
-
-        // Root 增强：暂时隐藏（功能未完成，避免误导）
-        if (false) {
-            LinearLayout rootCard = Ui.column(getContext());
-            rootCard.setBackground(Ui.card(getContext(), theme));
-            rootCard.setPadding(Ui.dp(getContext(), 6), Ui.dp(getContext(), 4),
-                    Ui.dp(getContext(), 6), Ui.dp(getContext(), 4));
-            LinearLayout.LayoutParams rootLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rootLp.topMargin = Ui.dp(getContext(), 12);
-            parent.addView(rootCard, rootLp);
-            boolean rooted = com.dsh.gamedock.core.RootBridge.cached();
-            M3Switch sw = new M3Switch(getContext(), theme, rooted && Prefs.get().rootEnhance());
-            sw.setEnabled(rooted);
-            sw.setOnCheckedChange(checked -> {
-                if (!com.dsh.gamedock.core.RootBridge.cached()) {
-                    host.snack("未检测到 root：请先在 root 管理器中授权游迹");
-                    sw.setChecked(false, true);
-                    return;
-                }
-                Prefs.get().setRootEnhance(checked);
-                host.snack(checked ? "已开启 Root 增强" : "已关闭 Root 增强");
-            });
-            rootCard.addView(toggleRow(getContext(), Icons.of("bolt"), "Root 增强",
-                            rooted ? "已检测到 root · 返回手势整页位移 + 圆角"
-                                    : "未检测到 root · 需在 root 管理器中授权本应用",
-                            sw),
-                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT));
-        }
     }
 
     /** 一级菜单/二级页切换；返回 true 表示当前在二级页。 */
@@ -512,11 +491,14 @@ public final class SettingsPage extends FrameLayout {
         M3Switch diarySwitch = new M3Switch(context, theme, Prefs.get().diaryReminder());
         diarySwitch.setOnCheckedChange(checked -> {
             Prefs.get().setDiaryReminder(checked);
-            if (!checked) {
-                com.dsh.gamedock.track.DiaryReminder.cancelAll(context);
-            } else {
-                com.dsh.gamedock.track.DiaryReminder.reschedulePending(context);
-            }
+            final Context app = context.getApplicationContext();
+            IO.execute(() -> {
+                if (!checked) {
+                    com.dsh.gamedock.track.DiaryReminder.cancelAll(app);
+                } else {
+                    com.dsh.gamedock.track.DiaryReminder.reschedulePending(app);
+                }
+            });
         });
         LinearLayout diaryRow = toggleRow(context, Icons.of("diary"), "游戏日记提醒",
                 "游玩满 45 分钟，退出游戏时轻轻提醒写一句", diarySwitch);
@@ -567,7 +549,8 @@ public final class SettingsPage extends FrameLayout {
                     Prefs.get().setIgnorePreset(index);
                     host.reloadLibrary();
                 });
-        LinearLayout.LayoutParams ignoreLp = new LinearLayout.LayoutParams(-1, Ui.dp(context, 44.0f));
+        LinearLayout.LayoutParams ignoreLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 44.0f));
         ignoreLp.topMargin = Ui.dp(context, 10.0f);
         ignoreBlock.addView(ignoreControl, ignoreLp);
 
@@ -611,9 +594,9 @@ public final class SettingsPage extends FrameLayout {
                 customRow.setVisibility(View.GONE);
             }
         });
-        card.addView(ignoreBlock, new LinearLayout.LayoutParams(-1, -2));
-
-}
+        card.addView(ignoreBlock, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
 
     /** 「忽略过短记录」标题右侧显示的当前阈值。 */
     private static String ignoreLabel(int preset) {
@@ -644,152 +627,111 @@ public final class SettingsPage extends FrameLayout {
 
     private void buildAppearance(Context context) {
         LinearLayout section = section(null);
-        section.setPadding(Ui.dp(context, 14.0f), Ui.dp(context, 4.0f), Ui.dp(context, 14.0f), Ui.dp(context, 4.0f));
-        LinearLayout column = Ui.column(context);
-        column.setPadding(0, Ui.dp(context, 14.0f), 0, Ui.dp(context, 14.0f));
-        column.addView(Ui.text(context, "配色", 14.0f, this.theme.onSurface, 0));
-        column.addView(buildColorGrid(context), new LinearLayout.LayoutParams(-1, -2));
-        section.addView(column, new LinearLayout.LayoutParams(-1, -2));
+        section.setPadding(Ui.dp(context, 14), Ui.dp(context, 4),
+                Ui.dp(context, 14), Ui.dp(context, 4));
+        LinearLayout colorBlock = Ui.column(context);
+        colorBlock.setPadding(0, Ui.dp(context, 14), 0, Ui.dp(context, 14));
+        colorBlock.addView(Ui.text(context, "配色", 14f, theme.onSurface, Typeface.NORMAL));
+        colorBlock.addView(buildColorGrid(context), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        section.addView(colorBlock, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addDivider(section);
 
-
-        statusRow(section, Icons.of("cardstyle"), "卡片", "继续游玩卡片与全部游戏卡片的背景取色", "", true,
-                () -> showPage(CARD_PAGE));
+        statusRow(section, Icons.of("cardstyle"), "卡片",
+                "继续游玩卡片与全部游戏卡片的背景取色", "", true, () -> showPage(CARD_PAGE));
         addDivider(section);
-        statusRow(section, Icons.of("grid"), "底栏", null, "", true, new Runnable() { // from class: com.dsh.gamedock.ui.page.SettingsPage$$ExternalSyntheticLambda30
-            @Override // java.lang.Runnable
-            public final void run() {
-                SettingsPage.this.m132lambda$buildAppearance$13$comdshgamedockuipageSettingsPage();
-            }
-        });
+        statusRow(section, Icons.of("grid"), "底栏", null, "", true, () -> showPage(NAV_PAGE));
         addDivider(section);
-        statusRow(section, Icons.of("bolt"), "动画", "页面切换与动画速率（全局生效）", "", true,
-                () -> showPage(ANIM_PAGE));
+        statusRow(section, Icons.of("bolt"), "动画",
+                "页面切换与动画速率（全局生效）", "", true, () -> showPage(ANIM_PAGE));
         addDivider(section);
-        int of = Icons.of("play");
-        boolean heroEnabled = Prefs.get().heroEnabled();
-        final Host host = this.host;
-        
-        switchRow(section, of, "显示继续游玩卡片", null, heroEnabled, new M3Switch.OnCheckedChange() { // from class: com.dsh.gamedock.ui.page.SettingsPage$$ExternalSyntheticLambda31
-            @Override // com.dsh.gamedock.ui.widget.M3Switch.OnCheckedChange
-            public final void onChecked(boolean z2) {
-                host.setHeroEnabled(z2);
-            }
-        });
+        switchRow(section, Icons.of("play"), "显示继续游玩卡片", null,
+                Prefs.get().heroEnabled(), host::setHeroEnabled);
         addDivider(section);
-        M3Switch m3Switch2 = new M3Switch(context, this.theme, Prefs.get().frostedGlass());
-        m3Switch2.setOnCheckedChange(new M3Switch.OnCheckedChange() { // from class: com.dsh.gamedock.ui.page.SettingsPage$$ExternalSyntheticLambda34
-            @Override // com.dsh.gamedock.ui.widget.M3Switch.OnCheckedChange
-            public final void onChecked(boolean z2) {
-                Prefs.get().setFrostedGlass(z2);
-            }
-        });
-        section.addView(toggleRow(context, Icons.of("tune"), "磨砂面板", null, m3Switch2), new LinearLayout.LayoutParams(-1, -2));
-        addDivider(section);
+        switchRow(section, Icons.of("tune"), "磨砂面板", null,
+                Prefs.get().frostedGlass(), checked -> Prefs.get().setFrostedGlass(checked));
     }
-
-    static /* synthetic */ void lambda$buildAppearance$10(ValueBar valueBar, TextView textView, int i) {
-        Prefs.get().setAnimPreset(i);
-        boolean z = i == 3;
-        valueBar.setVisibility(z ? 0 : 8);
-        textView.setVisibility(z ? 0 : 8);
-        if (z) {
-            valueBar.setValue(Prefs.get().animCustomSpeed());
-            textView.setText(String.format(Locale.ROOT, "%.2f×", Float.valueOf(Prefs.get().animCustomSpeed())));
-        }
-    }
-
-    static /* synthetic */ void lambda$buildAppearance$12(TextView textView, float f) {
-        Prefs.get().setAnimCustomSpeed(f);
-        Prefs.get().setAnimPreset(3);
-        textView.setText(String.format(Locale.ROOT, "%.2f×", Float.valueOf(f)));
-    }
-
-    /* renamed from: lambda$buildAppearance$13$com-dsh-gamedock-ui-page-SettingsPage, reason: not valid java name */
-    /* synthetic */ void m132lambda$buildAppearance$13$comdshgamedockuipageSettingsPage() {
-        showPage(5);
-    }
-
-    static /* synthetic */ void lambda$buildAppearance$10(com.dsh.gamedock.ui.widget.ValueBar bar,
-            TextView textView, float value) {
-        bar.setValue(value);
-        textView.setText(String.format(Locale.ROOT, "%.2f×", value));
-    }
-
-
-    /** 外观 → 底栏：悬浮开关 + 上/下间距、宽度、圆角。 */
-    /** 卡片页：继续游玩卡片 / 全部游戏卡片 各自的背景取色，互不影响。 */
 
     /** 动画页：页面切换与动画速率（全局生效），入口在外观页底栏下方。 */
     private void buildAnimationPage(Context context) {
         LinearLayout page = section(null);
-        page.setPadding(Ui.dp(context, 14.0f), Ui.dp(context, 4.0f),
-                Ui.dp(context, 14.0f), Ui.dp(context, 4.0f));
-        LinearLayout stat = page;
-        LinearLayout column2 = Ui.column(context);
-        column2.setPadding(Ui.dp(context, 10.0f), Ui.dp(context, 10.0f), Ui.dp(context, 10.0f), Ui.dp(context, 10.0f));
-        column2.addView(Ui.text(context, "页面切换", 14.0f, this.theme.onSurface, 0));
-        SegmentedControl segmentedControl = new SegmentedControl(context, this.theme, new String[]{"滑动", "淡入", "缩放", "扩散"}, Prefs.get().pageMotion(), new SegmentedControl.OnSelect() { // from class: com.dsh.gamedock.ui.page.SettingsPage$$ExternalSyntheticLambda26
-            @Override // com.dsh.gamedock.ui.widget.SegmentedControl.OnSelect
-            public final void onSelect(int i) {
-                Prefs.get().setPageMotion(i);
-            }
+        page.setPadding(Ui.dp(context, 14), Ui.dp(context, 4),
+                Ui.dp(context, 14), Ui.dp(context, 4));
+
+        LinearLayout motionBlock = Ui.column(context);
+        motionBlock.setPadding(Ui.dp(context, 10), Ui.dp(context, 10),
+                Ui.dp(context, 10), Ui.dp(context, 10));
+        motionBlock.addView(Ui.text(context, "页面切换", 14f, theme.onSurface, Typeface.NORMAL));
+        SegmentedControl motionControl = new SegmentedControl(context, theme,
+                new String[]{"滑动", "淡入", "缩放", "扩散"},
+                Prefs.get().pageMotion(), index -> Prefs.get().setPageMotion(index));
+        LinearLayout.LayoutParams motionLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 44));
+        motionLp.topMargin = Ui.dp(context, 8);
+        motionBlock.addView(motionControl, motionLp);
+        page.addView(motionBlock, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        addDivider(page);
+
+        LinearLayout speedBlock = Ui.column(context);
+        speedBlock.setPadding(0, Ui.dp(context, 14), 0, Ui.dp(context, 14));
+        speedBlock.addView(Ui.text(context, "动画速率", 14f, theme.onSurface, Typeface.NORMAL));
+        final ValueBar speedBar = new ValueBar(context, theme, 0.5f, 2.0f, 0.05f,
+                Prefs.get().animCustomSpeed());
+        final TextView speedText = Ui.text(context,
+                String.format(Locale.ROOT, "%.2f×", Prefs.get().animCustomSpeed()),
+                12f, theme.primary, Typeface.BOLD);
+        SegmentedControl speedPreset = new SegmentedControl(context, theme,
+                new String[]{"快速", "标准", "舒缓", "自定义"},
+                Prefs.get().animPreset(), index -> {
+                    Prefs.get().setAnimPreset(index);
+                    boolean custom = index == 3;
+                    speedBar.setVisibility(custom ? View.VISIBLE : View.GONE);
+                    speedText.setVisibility(custom ? View.VISIBLE : View.GONE);
+                    if (custom) {
+                        float speed = Prefs.get().animCustomSpeed();
+                        speedBar.setValue(speed);
+                        speedText.setText(String.format(Locale.ROOT, "%.2f×", speed));
+                    }
+                });
+        LinearLayout.LayoutParams presetLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 44));
+        presetLp.topMargin = Ui.dp(context, 8);
+        speedBlock.addView(speedPreset, presetLp);
+
+        LinearLayout sliderRow = Ui.row(context);
+        LinearLayout.LayoutParams sliderLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sliderLp.topMargin = Ui.dp(context, 4);
+        sliderRow.addView(speedBar, new LinearLayout.LayoutParams(0, Ui.dp(context, 34), 1f));
+        speedText.setGravity(Gravity.END);
+        sliderRow.addView(speedText, new LinearLayout.LayoutParams(
+                Ui.dp(context, 54), ViewGroup.LayoutParams.WRAP_CONTENT));
+        speedBlock.addView(sliderRow, sliderLp);
+
+        boolean customSpeed = Prefs.get().animPreset() == 3;
+        speedBar.setVisibility(customSpeed ? View.VISIBLE : View.GONE);
+        speedText.setVisibility(customSpeed ? View.VISIBLE : View.GONE);
+        speedBar.setLabel("动画速率");
+        speedBar.setFormat(v -> String.format(Locale.ROOT, "%.2f×", v));
+        speedBar.setOnValue(v -> {
+            Prefs.get().setAnimCustomSpeed(v);
+            Prefs.get().setAnimPreset(3);
+            speedText.setText(String.format(Locale.ROOT, "%.2f×", v));
         });
-        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, Ui.dp(context, 44.0f));
-        layoutParams.topMargin = Ui.dp(context, 8.0f);
-        column2.addView(segmentedControl, layoutParams);
-        stat.addView(column2, new LinearLayout.LayoutParams(-1, -2));
-        addDivider(stat);
-        LinearLayout column3 = Ui.column(context);
-        column3.setPadding(0, Ui.dp(context, 14.0f), 0, Ui.dp(context, 14.0f));
-        column3.addView(Ui.text(context, "动画速率", 14.0f, this.theme.onSurface, 0));
-        final ValueBar valueBar = new ValueBar(context, this.theme, 0.5f, 2.0f, 0.05f, Prefs.get().animCustomSpeed());
-        final TextView text = Ui.text(context, String.format(Locale.ROOT, "%.2f×", Float.valueOf(Prefs.get().animCustomSpeed())), 12.0f, this.theme.primary, 1);
-        SegmentedControl segmentedControl2 = new SegmentedControl(context, this.theme, new String[]{"快速", "标准", "舒缓", "自定义"}, Prefs.get().animPreset(), new SegmentedControl.OnSelect() { // from class: com.dsh.gamedock.ui.page.SettingsPage$$ExternalSyntheticLambda27
-            @Override // com.dsh.gamedock.ui.widget.SegmentedControl.OnSelect
-            public final void onSelect(int i) {
-                SettingsPage.lambda$buildAppearance$10(valueBar, text, i);
-            }
-        });
-        LinearLayout.LayoutParams layoutParams2 = new LinearLayout.LayoutParams(-1, Ui.dp(context, 44.0f));
-        layoutParams2.topMargin = Ui.dp(context, 8.0f);
-        column3.addView(segmentedControl2, layoutParams2);
-        LinearLayout row = Ui.row(context);
-        LinearLayout.LayoutParams layoutParams3 = new LinearLayout.LayoutParams(-1, -2);
-        layoutParams3.topMargin = Ui.dp(context, 4.0f);
-        row.addView(valueBar, new LinearLayout.LayoutParams(0, Ui.dp(context, 34.0f), 1.0f));
-        LinearLayout.LayoutParams layoutParams4 = new LinearLayout.LayoutParams(Ui.dp(context, 54.0f), -2);
-        text.setGravity(8388613);
-        row.addView(text, layoutParams4);
-        column3.addView(row, layoutParams3);
-        boolean z = Prefs.get().animPreset() == 3;
-        valueBar.setVisibility(z ? 0 : 8);
-        text.setVisibility(z ? 0 : 8);
-        valueBar.setLabel("动画速率");
-        valueBar.setFormat(new ValueBar.Format() { // from class: com.dsh.gamedock.ui.page.SettingsPage$$ExternalSyntheticLambda28
-            @Override // com.dsh.gamedock.ui.widget.ValueBar.Format
-            public final String text(float f) {
-                String format;
-                format = String.format(Locale.ROOT, "%.2f×", Float.valueOf(f));
-                return format;
-            }
-        });
-        valueBar.setOnValue(new ValueBar.OnValue() { // from class: com.dsh.gamedock.ui.page.SettingsPage$$ExternalSyntheticLambda29
-            @Override // com.dsh.gamedock.ui.widget.ValueBar.OnValue
-            public final void onValue(float f) {
-                SettingsPage.lambda$buildAppearance$12(text, f);
-            }
-        });
-        stat.addView(column3, new LinearLayout.LayoutParams(-1, -2));
+        page.addView(speedBlock, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // 自适应：动画跟随系统缩放；系统关掉动画（缩放 0）时本应用也直接跳过。
-        addDivider(stat);
-        LinearLayout column4 = Ui.column(context);
-        column4.setPadding(0, Ui.dp(context, 2.0f), 0, Ui.dp(context, 2.0f));
-        M3Switch followSwitch = new M3Switch(context, this.theme, Prefs.get().animFollowSystem());
+        addDivider(page);
+        LinearLayout followBlock = Ui.column(context);
+        followBlock.setPadding(0, Ui.dp(context, 2), 0, Ui.dp(context, 2));
+        M3Switch followSwitch = new M3Switch(context, theme, Prefs.get().animFollowSystem());
         followSwitch.setOnCheckedChange(checked -> Prefs.get().setAnimFollowSystem(checked));
-        column4.addView(toggleRow(context, Icons.of("bolt"), "跟随系统（自适应）", "", followSwitch));
-        stat.addView(column4, new LinearLayout.LayoutParams(-1, -2));
+        followBlock.addView(toggleRow(context, Icons.of("bolt"), "跟随系统（自适应）", "", followSwitch));
+        page.addView(followBlock, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private void buildCardPage(Context context) {
@@ -994,8 +936,8 @@ public final class SettingsPage extends FrameLayout {
         int ringSize = Ui.dp(context, 36);
         int dotSize = Ui.dp(context, 26);
         ring.setBackground(selected
-                ? Ui.roundedStroke(context, Color.TRANSPARENT, 18, theme.primary, 2)
-                : Ui.rounded(context, Color.TRANSPARENT,16));
+                ? Ui.roundedStroke(context, Color.TRANSPARENT, com.dsh.gamedock.ui.M3E.SHAPE_FULL, theme.primary, 2)
+                : Ui.rounded(context, Color.TRANSPARENT, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
         View dot = new View(context);
         if (monet) {
             GradientDrawable gradient = new GradientDrawable(
@@ -1004,7 +946,8 @@ public final class SettingsPage extends FrameLayout {
             gradient.setShape(GradientDrawable.OVAL);
             dot.setBackground(gradient);
         } else {
-            dot.setBackground(Ui.rounded(context, Theme.swatch(preset, theme.dark), 13));
+            dot.setBackground(Ui.rounded(context, Theme.swatch(preset, theme.dark),
+                    com.dsh.gamedock.ui.M3E.SHAPE_FULL));
         }
         FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dotSize, dotSize, Gravity.CENTER);
         ring.addView(dot, dlp);
@@ -1065,12 +1008,10 @@ public final class SettingsPage extends FrameLayout {
     private void buildData(Context context) {
         LinearLayout card = section(null);
         // 登录 B 站：抓资讯不再被匿名风控限制（扫码或手机号都行）。
-        boolean loggedIn = !Prefs.get().biliCookie().isEmpty();
-        statusRow(card, Icons.of("verified"), "B 站账号",
-                loggedIn ? "已登录 · 点按退出" : "扫码或手机号登录",
-                loggedIn ? "已登录" : "", true,
+        biliAccountRow = statusRow(card, Icons.of("verified"), "B 站账号",
+                "扫码或手机号登录", "", true,
                 () -> {
-                    if (!loggedIn) {
+                    if (Prefs.get().biliCookie().isEmpty()) {
                         com.dsh.gamedock.ui.BiliLoginActivity.open(getContext());
                         return;
                     }
@@ -1078,9 +1019,18 @@ public final class SettingsPage extends FrameLayout {
                             "退出后将回到匿名抓取，部分资讯可能被风控限制。",
                             "取消", "退出", theme.error, () -> {
                                 Prefs.get().setBiliCookie("");
-                                showPage(3);
+                                try {
+                                    android.webkit.CookieManager cm =
+                                            android.webkit.CookieManager.getInstance();
+                                    cm.removeAllCookies(null);
+                                    cm.flush();
+                                } catch (Throwable ignored) {
+                                }
+                                refreshBiliRow();
+                                host.snack("已退出 B 站登录");
                             }).show();
                 });
+        refreshBiliRow();
         addDivider(card);
         switchRow(card, Icons.of("sync"), "新游戏自动获取资讯",
                 "连接 Wi-Fi 时抓取资讯与封面", Prefs.get().newsAutoNewGames(), value -> {
@@ -1252,6 +1202,17 @@ public final class SettingsPage extends FrameLayout {
         content.addView(footer, flp);
     }
 
+    private void refreshBiliRow() {
+        if (biliAccountRow == null) return;
+        boolean loggedIn = !Prefs.get().biliCookie().isEmpty();
+        if (biliAccountRow.subtitle != null) {
+            biliAccountRow.subtitle.setText(loggedIn ? "已登录 · 点按退出" : "扫码或手机号登录");
+        }
+        if (biliAccountRow.status != null) {
+            biliAccountRow.status.setText(loggedIn ? "已登录" : "");
+        }
+    }
+
     // ------------------------------------------------------------------
     // Root 增强（隐藏）：关于页「全平台架构」连点 5 次开启
     // ------------------------------------------------------------------
@@ -1269,21 +1230,27 @@ public final class SettingsPage extends FrameLayout {
         if (archTaps < 5) return;
         archTaps = 0;
 
-        boolean rooted = com.dsh.gamedock.core.RootBridge.probe();
-        if (!rooted) {
-            host.snack("未检测到 root，无法开启增强");
-            return;
-        }
-        Prefs.get().setRootEnhance(true);
-        if (rootSection != null) {
-            rootSection.setVisibility(View.VISIBLE);
-            rootSection.setAlpha(0f);
-            rootSection.setTranslationY(Ui.dp(getContext(), 8));
-            rootSection.animate().alpha(1f).translationY(0f)
-                    .setDuration(Motion.duration(220)).start();
-        }
-        refreshRootState();
-        host.snack("已开启 root 增强");
+        host.snack("正在检测 root 权限…");
+        IO.execute(() -> {
+            boolean rooted = com.dsh.gamedock.core.RootBridge.probe();
+            post(() -> {
+                if (!isAttachedToWindow()) return;
+                if (!rooted) {
+                    host.snack("未检测到 root，无法开启增强");
+                    return;
+                }
+                Prefs.get().setRootEnhance(true);
+                if (rootSection != null) {
+                    rootSection.setVisibility(View.VISIBLE);
+                    rootSection.setAlpha(0f);
+                    rootSection.setTranslationY(Ui.dp(getContext(), 8));
+                    rootSection.animate().alpha(1f).translationY(0f)
+                            .setDuration(Motion.duration(220)).start();
+                }
+                refreshRootState();
+                host.snack("已开启 root 增强");
+            });
+        });
     }
 
     private void showRootEnabled() {
@@ -1312,8 +1279,13 @@ public final class SettingsPage extends FrameLayout {
 
         RowRef root = statusRow(card, Icons.of("verified"), "Root 权限",
                 "读取系统级数据需要 root", "", false, () -> {
-                    com.dsh.gamedock.core.RootBridge.probe();
-                    refreshRootState();
+                    if (rootStatusText != null) rootStatusText.setText("检测中…");
+                    IO.execute(() -> {
+                        com.dsh.gamedock.core.RootBridge.probe();
+                        post(() -> {
+                            if (isAttachedToWindow()) refreshRootState();
+                        });
+                    });
                 });
         rootStatusText = root.status;
         addDivider(card);
@@ -1368,8 +1340,9 @@ public final class SettingsPage extends FrameLayout {
             return;
         }
         usagePlusStatusText.setText("读取中…");
-        new Thread(() -> {
-            java.util.Map<String, Long> map = com.dsh.gamedock.core.RealUsage.today(context);
+        final Context app = context.getApplicationContext();
+        IO.execute(() -> {
+            java.util.Map<String, Long> map = com.dsh.gamedock.core.RealUsage.today(app);
             long total = 0L;
             for (Long v : map.values()) total += v == null ? 0L : v;
             final String text = map.isEmpty()
@@ -1377,14 +1350,16 @@ public final class SettingsPage extends FrameLayout {
                     ? "暂无数据" : com.dsh.gamedock.core.RealUsage.lastError())
                     : "今日 " + TimeText.compact(total);
             final boolean ok = !map.isEmpty();
-            if (context instanceof Activity) {
-                ((Activity) context).runOnUiThread(() -> {
-                    if (usagePlusStatusText == null) return;
-                    usagePlusStatusText.setText(text);
-                    usagePlusStatusText.setTextColor(ok ? theme.success : theme.onSurfaceVariant);
-                });
-            }
-        }, "root-usage").start();
+            post(() -> {
+                if (context instanceof Activity) {
+                    Activity a = (Activity) context;
+                    if (a.isFinishing() || a.isDestroyed()) return;
+                }
+                if (usagePlusStatusText == null) return;
+                usagePlusStatusText.setText(text);
+                usagePlusStatusText.setTextColor(ok ? theme.success : theme.onSurfaceVariant);
+            });
+        });
     }
 
     public int scrollY() {
@@ -1414,9 +1389,10 @@ public final class SettingsPage extends FrameLayout {
     }
 
     public void refreshState() {
-        boolean usage = UsageAccess.has(getContext());
+        final Context context = getContext();
+        boolean usage = UsageAccess.has(context);
+        refreshBiliRow();
         if (autoSegmented != null) autoSegmented.setSelected(Prefs.get().autoBackupMode());
-        if (backupDirStatus != null) backupDirStatus.setText(AutoBackup.folderName(getContext()));
         if (backupTimeStatus != null) {
             long last = Prefs.get().lastAutoBackup();
             String error = Prefs.get().backupError();
@@ -1435,44 +1411,73 @@ public final class SettingsPage extends FrameLayout {
             usageStatus.setTextColor(usage ? theme.success : theme.error);
         }
         if (notificationStatus != null) {
-            boolean enabled = UsageAccess.notificationsEnabled(getContext());
+            boolean enabled = UsageAccess.notificationsEnabled(context);
             notificationStatus.setText(enabled ? "已开启" : "未开启");
             notificationStatus.setTextColor(enabled ? theme.success : theme.onSurfaceVariant);
         }
         if (batteryStatus != null) {
-            boolean ignored = UsageAccess.ignoringBatteryOptimization(getContext());
+            boolean ignored = UsageAccess.ignoringBatteryOptimization(context);
             batteryStatus.setText(ignored ? "已忽略" : "受限制");
             batteryStatus.setTextColor(ignored ? theme.success : theme.onSurfaceVariant);
-        }
-        final int available = host.repo().storeUpdateCount();
-        if (updateStatus != null) {
-            long last = Prefs.get().lastStoreCheck();
-            int pending = host.repo().pendingUpdates();
-            if (available > 0) {
-                updateStatus.setText(available + " 可更新");
-                updateStatus.setTextColor(theme.primary);
-            } else if (pending > 0) {
-                updateStatus.setText(pending + " 条未读");
-                updateStatus.setTextColor(theme.success);
-            } else {
-                updateStatus.setText(last <= 0 ? "未检查" : TimeText.relative(last, System.currentTimeMillis()));
-                updateStatus.setTextColor(theme.onSurfaceVariant);
-            }
-        }
-        if (availableStatus != null) {
-            availableStatus.setText(available > 0 ? available + " 款" : "无");
-            availableStatus.setTextColor(available > 0 ? theme.primary : theme.onSurfaceVariant);
-        }
-        if (healthStatus != null) {
-            int anomalies = host.repo().anomalyCount();
-            healthStatus.setText(anomalies > 0 ? anomalies + " 异常" : "正常");
-            healthStatus.setTextColor(anomalies > 0 ? theme.error : theme.success);
         }
         if (autoSwitch != null) autoSwitch.setChecked(Prefs.get().autoTrack(), false);
         if (liveSwitch != null) liveSwitch.setChecked(Prefs.get().liveNotification(), false);
         if (themeSegmented != null && !themeSlidePending) {
             themeSegmented.setSelected(Prefs.get().themeMode());
         }
+
+        final boolean needNews = newsUnreadStatus != null;
+        final boolean needDir = backupDirStatus != null;
+        final boolean needUpdates = updateStatus != null || availableStatus != null;
+        final boolean needHealth = healthStatus != null;
+        if (!needNews && !needDir && !needUpdates && !needHealth) return;
+
+        final int token = ++refreshToken;
+        final Context app = context.getApplicationContext();
+        IO.execute(() -> {
+            final int unreadNews = needNews ? com.dsh.gamedock.data.Db.get(app).unreadNewsCount() : 0;
+            final String folder = needDir ? AutoBackup.folderName(app) : null;
+            final int available = needUpdates && com.dsh.gamedock.core.Features.UPDATES
+                    ? host.repo().storeUpdateCount() : 0;
+            final int pending = needUpdates && com.dsh.gamedock.core.Features.UPDATES
+                    ? host.repo().pendingUpdates() : 0;
+            final int anomalies = needHealth ? host.repo().anomalyCount() : 0;
+            post(() -> {
+                if (token != refreshToken) return;
+                if (context instanceof Activity) {
+                    Activity a = (Activity) context;
+                    if (a.isFinishing() || a.isDestroyed()) return;
+                }
+                if (newsUnreadStatus != null) {
+                    newsUnreadStatus.setText(unreadNews > 0 ? unreadNews + " 条未读" : "");
+                }
+                if (backupDirStatus != null && folder != null) {
+                    backupDirStatus.setText(folder);
+                }
+                if (updateStatus != null) {
+                    long last = Prefs.get().lastStoreCheck();
+                    if (available > 0) {
+                        updateStatus.setText(available + " 可更新");
+                        updateStatus.setTextColor(theme.primary);
+                    } else if (pending > 0) {
+                        updateStatus.setText(pending + " 条未读");
+                        updateStatus.setTextColor(theme.success);
+                    } else {
+                        updateStatus.setText(last <= 0 ? "未检查"
+                                : TimeText.relative(last, System.currentTimeMillis()));
+                        updateStatus.setTextColor(theme.onSurfaceVariant);
+                    }
+                }
+                if (availableStatus != null) {
+                    availableStatus.setText(available > 0 ? available + " 款" : "无");
+                    availableStatus.setTextColor(available > 0 ? theme.primary : theme.onSurfaceVariant);
+                }
+                if (healthStatus != null) {
+                    healthStatus.setText(anomalies > 0 ? anomalies + " 异常" : "正常");
+                    healthStatus.setTextColor(anomalies > 0 ? theme.error : theme.success);
+                }
+            });
+        });
     }
 
     public void onShown() {

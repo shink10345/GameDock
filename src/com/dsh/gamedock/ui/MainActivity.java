@@ -89,6 +89,9 @@ public final class MainActivity extends Activity implements Host {
     private final java.util.concurrent.atomic.AtomicBoolean reloadPending = new java.util.concurrent.atomic.AtomicBoolean();
     private volatile boolean destroyed;
     private boolean bootstrapped;
+    private boolean skipFirstResumeReload;
+    private boolean reloadDelayed;
+    private volatile String cachedActivePkg;
     private TextView snackView;
     private String pendingRestoreJson;
     private boolean internalNavigation;
@@ -117,9 +120,10 @@ public final class MainActivity extends Activity implements Host {
             tab = getIntent().getIntExtra("icon_tab", 0);
         }
         buildScene(tab, -1, -1, -1, null, 0f, 0f);
+        skipFirstResumeReload = true;
         registerActiveReceiver();
         com.dsh.gamedock.track.NewsFetcher.maybeRefresh(this);
-        com.dsh.gamedock.track.NewsFetcher.refreshForNewGames(this);
+        io.execute(() -> com.dsh.gamedock.track.NewsFetcher.refreshForNewGames(MainActivity.this));
     }
 
     private void registerActiveReceiver() {
@@ -131,6 +135,7 @@ public final class MainActivity extends Activity implements Host {
                 // 查「当前是否还有在记的游戏」要走数据库，放到后台线程。
                 io.execute(() -> {
                     String pkg = repo().activePackage();
+                    cachedActivePkg = pkg;
                     runOnUiThread(() -> {
                         if (alive() && libraryPage != null) libraryPage.setActive(pkg);
                     });
@@ -339,15 +344,19 @@ public final class MainActivity extends Activity implements Host {
             });
         }
         checkStartupUpdate();
-        // 通知权限可能刚在系统设置里打开，恢复待发日记提醒排程。
-        com.dsh.gamedock.track.DiaryReminder.reschedulePending(this);
+        // 通知权限可能刚在系统设置里打开，恢复待发日记提醒排程（放后台避免阻塞主线程）。
+        io.execute(() -> com.dsh.gamedock.track.DiaryReminder.reschedulePending(MainActivity.this));
         internalNavigation = false;
         if (libraryPage != null) {
             libraryPage.setUsageGranted(UsageAccess.has(this));
         }
         if (current == 2 && settingsPage != null) settingsPage.refreshState();
-        if (UsageAccess.has(this) && Prefs.get().autoTrack()) {
+        if (UsageAccess.has(this) && Prefs.get().autoTrack() && !GameWatchService.isRunning()) {
             GameWatchService.start(this);
+        }
+        if (skipFirstResumeReload) {
+            skipFirstResumeReload = false;
+            return;
         }
         reloadLibrary();
         checkStoreUpdatesInBackground(false);
@@ -356,10 +365,17 @@ public final class MainActivity extends Activity implements Host {
     }
 
     @Override
+    protected void onPause() {
+        isResumed = false;
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
         unregisterActiveReceiver();
         destroyed = true;
         cancelReveal();
+        if (statsPage != null) statsPage.dispose();
         super.onDestroy();
         io.shutdownNow();
         netIo.shutdownNow();
@@ -540,26 +556,6 @@ public final class MainActivity extends Activity implements Host {
     }
 
     /** 底栏样式：整宽贴底 / 悬浮圆角卡片（外观里的开关），高度与圆角可调。 */
-    /** 打开详情前抓一张缩小快照，给详情页当磨砂底（只抓一次，不持续渲染）。 */
-    private android.graphics.Bitmap captureBackdrop() {
-        if (root == null || root.getWidth() <= 0 || root.getHeight() <= 0) return null;
-        try {
-            int w = root.getWidth();
-            int h = root.getHeight();
-            // 半分辨率：模糊后仍保留足够色彩层次，避免 1/3 时过于糊成色块。
-            int sw = Math.max(1, w / 2);
-            int sh = Math.max(1, h / 2);
-            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
-                    sw, sh, android.graphics.Bitmap.Config.ARGB_8888);
-            android.graphics.Canvas canvas = new android.graphics.Canvas(bmp);
-            canvas.scale(sw / (float) w, sh / (float) h);
-            root.draw(canvas);
-            return bmp;
-        } catch (Throwable t) {
-            return null;
-        }
-    }
-
     private void applyNavStyle() {
         if (navBar == null) return;
         boolean floating = Prefs.get().floatingNav();
@@ -626,7 +622,7 @@ public final class MainActivity extends Activity implements Host {
     /** 数据写入后：清掉统计页缓存，若正停留在统计页则立即重查。 */
     private void refreshStats() {
         if (statsPage == null) return;
-        statsPage.invalidate();
+        statsPage.invalidateData();
         if (current == 1) statsPage.onShown();
     }
 
@@ -637,7 +633,13 @@ public final class MainActivity extends Activity implements Host {
             settingsPage.onShown();
         } else {
             libraryPage.setUsageGranted(UsageAccess.has(this));
-            libraryPage.setActive(repo().activePackage());
+            io.execute(() -> {
+                String active = repo().activePackage();
+                cachedActivePkg = active;
+                runOnUiThread(() -> {
+                    if (alive() && libraryPage != null) libraryPage.setActive(active);
+                });
+            });
         }
     }
 
@@ -652,11 +654,16 @@ public final class MainActivity extends Activity implements Host {
             return;
         }
         bootstrapped = true;
+        lastReloadAt = SystemClock.uptimeMillis();
         libraryPage.setScanning(true);
         libraryPage.setUsageGranted(UsageAccess.has(this));
         io.execute(() -> {
             LibraryRepository repository = repo();
-            List<Game> games = repository.visibleGames(Prefs.get().sortMode());
+            if (com.dsh.gamedock.core.Features.UPDATES) {
+                UpdateCenter.checkInstalled(MainActivity.this);
+            }
+            java.util.Map<String, Long> totals = repository.playTotals();
+            List<Game> games = repository.visibleGames(Prefs.get().sortMode(), totals);
             boolean needScan = forceScan || games.isEmpty()
                     || System.currentTimeMillis() - Prefs.get().lastScan() > 12 * 3600_000L;
             if (needScan) {
@@ -666,7 +673,8 @@ public final class MainActivity extends Activity implements Host {
                     repository.applyScan(report);
                 } catch (Throwable ignored) {
                 }
-                games = repository.visibleGames(Prefs.get().sortMode());
+                totals = repository.playTotals();
+                games = repository.visibleGames(Prefs.get().sortMode(), totals);
             }
             boolean needHistory = UsageAccess.has(MainActivity.this) && Prefs.get().lastSync() == 0;
             if (needHistory) {
@@ -674,21 +682,31 @@ public final class MainActivity extends Activity implements Host {
                     HistorySyncer.sync(MainActivity.this, 30);
                 } catch (Throwable ignored) {
                 }
+                totals = repository.playTotals();
+                games = repository.visibleGames(Prefs.get().sortMode(), totals);
             }
             final List<Game> result = games;
             // 场景重建（切主题）也走这里；不带上累计时长，卡片上的「累计 …」就会消失到下次 reload。
-            final java.util.Map<String, Long> totals = repository.playTotals();
-            final List<GameStat> top = repository.topPlayed(3, totals);
+            final java.util.Map<String, Long> finalTotals = totals;
+            final List<GameStat> top = repository.topPlayed(3, finalTotals);
+            final String active = repository.activePackage();
+            cachedActivePkg = active;
+            final int installedUpdates = com.dsh.gamedock.core.Features.UPDATES
+                    ? repository.pendingUpdates() : 0;
+            final int storeUpdates = com.dsh.gamedock.core.Features.UPDATES
+                    ? repository.storeUpdateCount() : 0;
+            Shortcuts.update(MainActivity.this);
+            com.dsh.gamedock.widget.GameDockWidget.update(MainActivity.this);
             prefetchIcons(games);
             runOnUiThread(() -> {
                 if (!alive()) return;
-                libraryPage.setPlayTotals(totals);
+                libraryPage.setPlayTotals(finalTotals);
                 libraryPage.setGames(result);
                 libraryPage.setTopGames(top);
                 libraryPage.setScanning(false);
                 libraryPage.setUsageGranted(UsageAccess.has(MainActivity.this));
-                libraryPage.setActive(repo().activePackage());
-                libraryPage.setUpdateInfo(repo().pendingUpdates(), repo().storeUpdateCount());
+                libraryPage.setActive(active);
+                libraryPage.setUpdateInfo(installedUpdates, storeUpdates);
                 statsPage.onShown();
                 checkStoreUpdatesInBackground(false);
                 if (needHistory) snack("已从系统记录导入历史游戏时长");
@@ -740,6 +758,7 @@ public final class MainActivity extends Activity implements Host {
                     } catch (Throwable ignored) {
                     }
                 }
+                com.dsh.gamedock.track.NewsFetcher.refreshForNewGames(MainActivity.this);
             } catch (Throwable ignored) {
             }
             final ScanReport result = report;
@@ -748,7 +767,6 @@ public final class MainActivity extends Activity implements Host {
                 scanning = false;
                 libraryPage.setScanning(false);
                 reloadLibrary();
-                com.dsh.gamedock.track.NewsFetcher.refreshForNewGames(this);
                 checkStoreUpdatesInBackground(false);
                 refreshStats();
                 if (result != null) {
@@ -774,7 +792,8 @@ public final class MainActivity extends Activity implements Host {
         if (pkgs.isEmpty()) return;
         int style = Prefs.get().cardStyle();
         int cardSize = Ui.dp(this, style == com.dsh.gamedock.ui.widget.GameCard.STYLE_COMPACT ? 42 : 50);
-        if (Prefs.get().cardTint() == 0) {
+        int tint = Prefs.get().cardTint();
+        if (tint == 0 || tint == 3) {
             com.dsh.gamedock.util.AppIcons.prefetch(this, pkgs, cardSize, Ui.dp(this, 96));
         } else {
             com.dsh.gamedock.util.AppIcons.prefetch(this, pkgs, cardSize);
@@ -786,14 +805,15 @@ public final class MainActivity extends Activity implements Host {
     @Override
     public void reloadLibrary() {
         if (!alive()) return;
-        // 冷启动 bootstrap + onResume 会连着触发两次；同一小段时间内只跑一次，
-        // 避免重复的数据库查询、图标读取和商店检查（启动时最明显的开销）。
+        // 短时间内连续触发合并成一次，避免重复数据库查询与图标读取。
         long nowMs = android.os.SystemClock.uptimeMillis();
         long since = nowMs - lastReloadAt;
         if (since < 700L) {
-            // 不要直接丢弃：稍后补一次，否则扫描/编辑刚完成时的刷新会丢。
-            if (root != null) {
+            // 不要直接丢弃：稍后补一次，同时避免多次叠加 postDelayed。
+            if (!reloadDelayed && root != null) {
+                reloadDelayed = true;
                 root.postDelayed(() -> {
+                    reloadDelayed = false;
                     if (alive()) reloadLibrary();
                 }, 700L - since + 16L);
             }
@@ -807,7 +827,9 @@ public final class MainActivity extends Activity implements Host {
         }
         io.execute(() -> {
             try {
-                UpdateCenter.checkInstalled(this);
+                if (com.dsh.gamedock.core.Features.UPDATES) {
+                    UpdateCenter.checkInstalled(this);
+                }
                 if (!alive()) return;
                 // 先查累计时长，排序和头版都复用它，避免同一张表被聚合三次。
                 java.util.Map<String, Long> totals = repo().playTotals();
@@ -815,8 +837,11 @@ public final class MainActivity extends Activity implements Host {
                 Shortcuts.update(this);
                 com.dsh.gamedock.widget.GameDockWidget.update(this);
                 String active = repo().activePackage();
-                int installedUpdates = repo().pendingUpdates();
-                int storeUpdates = repo().storeUpdateCount();
+                cachedActivePkg = active;
+                int installedUpdates = com.dsh.gamedock.core.Features.UPDATES
+                        ? repo().pendingUpdates() : 0;
+                int storeUpdates = com.dsh.gamedock.core.Features.UPDATES
+                        ? repo().storeUpdateCount() : 0;
                 final java.util.List<com.dsh.gamedock.core.GameStat> top = repo().topPlayed(3, totals);
                 // 图标解码放在后台：第一帧不再逐款读 PackageManager。
                 prefetchIcons(games);
@@ -839,7 +864,8 @@ public final class MainActivity extends Activity implements Host {
     @Override
     public void launchGame(Game game) {
         // 游戏已经在运行（记录服务正在计时）：直接切回，不重新拉起（否则会杀掉重开）。
-        String running = repo().activePackage();
+        String running = com.dsh.gamedock.track.Recorder.currentActivePackage();
+        if (running == null) running = cachedActivePkg;
         if (running != null && running.equals(game.pkg)) {
             snack("游戏正在运行，已为你切回");
             moveTaskToBack(true);
@@ -871,7 +897,9 @@ public final class MainActivity extends Activity implements Host {
     /** @return true 表示已经安排重启，调用方应立即 return。 */
     private boolean restartAfterUpdate(Bundle savedInstanceState) {
         try {
-            long current = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            long current = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? pi.getLongVersionCode() : pi.versionCode;
             long last = com.dsh.gamedock.data.Prefs.get().lastVersionCode();
             com.dsh.gamedock.data.Prefs.get().setLastVersionCode(current);
             if (savedInstanceState == null) return false;
@@ -915,9 +943,6 @@ public final class MainActivity extends Activity implements Host {
     @Override
     public void openDetail(Game game) {
         internalNavigation = true;
-        // 不再在点击时同步抓全屏快照：详情页入场已改成全程不透明，快照用不上了，
-        // 抓图本身还会占住一帧（点击瞬间的卡顿来源之一）。
-        DetailActivity.setBackdrop(null);
         startActivity(new Intent(this, DetailActivity.class)
                 .putExtra(DetailActivity.EXTRA_PKG, game.pkg));
         // 详情页自己用 Motion.duration 做进入/退出动画，这里只关掉系统默认转场。
@@ -1260,6 +1285,7 @@ public final class MainActivity extends Activity implements Host {
     }
 
     private void checkStoreUpdatesInBackground(boolean force) {
+        if (!com.dsh.gamedock.core.Features.UPDATES) return;
         if (!alive() || !Prefs.get().storeCheck() || storeChecking) return;
         storeChecking = true;
         netIo.execute(() -> {

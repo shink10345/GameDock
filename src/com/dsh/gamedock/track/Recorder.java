@@ -16,6 +16,8 @@ public final class Recorder implements TrackingEngine.Listener {
     private final Db db;
     private final Context context;
 
+    private static volatile String latestActivePkg;
+
     private volatile String activePkg;
     private volatile long activeStart;
     private long lastHeartbeat;
@@ -23,6 +25,11 @@ public final class Recorder implements TrackingEngine.Listener {
     public Recorder(Context context) {
         this.context = context.getApplicationContext();
         this.db = Db.get(context);
+    }
+
+    /** 当前进程内正在计时的包名（无锁、不查库，供 UI 主线程快速判断）。 */
+    public static String currentActivePackage() {
+        return latestActivePkg;
     }
 
     private void notifyActive() {
@@ -36,6 +43,7 @@ public final class Recorder implements TrackingEngine.Listener {
     public void onSessionStart(String pkg, long start) {
         long now = System.currentTimeMillis();
         activePkg = pkg;
+        latestActivePkg = pkg;
         activeStart = start;
         lastHeartbeat = now;
         db.openSession(pkg, start, now);
@@ -52,7 +60,9 @@ public final class Recorder implements TrackingEngine.Listener {
             activePkg = null;
             activeStart = 0;
         }
+        if (pkg.equals(latestActivePkg)) latestActivePkg = null;
         notifyActive();
+        com.dsh.gamedock.widget.GameDockWidget.update(context);
     }
 
     @Override
@@ -63,6 +73,7 @@ public final class Recorder implements TrackingEngine.Listener {
             activePkg = null;
             activeStart = 0;
         }
+        if (pkg.equals(latestActivePkg)) latestActivePkg = null;
         notifyActive();
     }
 
