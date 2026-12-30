@@ -262,7 +262,7 @@ public final class NavBar extends FrameLayout {
         updateColors();
         positionIndicator(changed);
         if (notify) playPress(index);
-        if (notify && changed && listener != null) listener.onSelect(index);
+        if (notify && listener != null) listener.onSelect(index);
     }
 
     private void updateColors() {

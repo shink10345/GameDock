@@ -1366,6 +1366,11 @@ public final class SettingsPage extends FrameLayout {
         return activeScroll().getScrollY();
     }
 
+    public void scrollToTop() {
+        ScrollView target = activeScroll();
+        if (target != null) target.smoothScrollTo(0, 0);
+    }
+
     public void restoreScroll(int y) {
         if (y <= 0) return;
         ScrollView target = activeScroll();

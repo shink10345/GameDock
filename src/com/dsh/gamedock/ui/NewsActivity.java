@@ -191,32 +191,38 @@ public final class NewsActivity extends Activity {
         window.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        FrameLayout bar = new FrameLayout(this);
+        LinearLayout bar = Ui.row(this);
         bar.setBackgroundColor(theme.surface);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
         root.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56)));
 
         View back = Ui.iconButton(this, theme, Icons.of("back"), 22, theme.onSurface, v -> finish());
-        FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(
-                Ui.dp(this, 44), Ui.dp(this, 44), Gravity.START | Gravity.CENTER_VERTICAL);
-        backLp.leftMargin = Ui.dp(this, 8);
-        bar.addView(back, backLp);
+        back.setContentDescription("返回");
+        bar.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
 
-        // 标题 + 副标题（未读/总数），右侧给两个 44dp 按钮留位。
+        // 标题 + 副标题自适应剩余宽度，右侧三个按钮顺序排列，不再用硬编码 margin 防挤撞。
         LinearLayout titleBlock = Ui.column(this);
         titleBlock.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = Ui.text(this, "资讯", 21f, theme.onSurface, Typeface.BOLD);
+        title.setSingleLine(true);
         titleBlock.addView(title);
         subtitle = Ui.text(this, "", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
+        subtitle.setSingleLine(true);
         titleBlock.addView(subtitle);
-        FrameLayout.LayoutParams titleLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.START | Gravity.CENTER_VERTICAL);
-        titleLp.leftMargin = Ui.dp(this, 60);
-        titleLp.rightMargin = Ui.dp(this, 168);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleLp.leftMargin = Ui.dp(this, 8);
+        titleLp.rightMargin = Ui.dp(this, 4);
         bar.addView(titleBlock, titleLp);
 
-        // 全部已读做成图标按钮，压在刷新左边。
+        refreshBox = Ui.iconButton(this, theme, Icons.of("refresh"), 20,
+                theme.onSurfaceVariant, v -> refreshOnline());
+        refreshBox.setContentDescription("刷新资讯");
+        refreshIcon = (ImageView) ((ViewGroup) refreshBox).getChildAt(0);
+        bar.addView(refreshBox, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+
         View readAll = Ui.iconButton(this, theme, Icons.of("check"), 20,
                 theme.onSurfaceVariant, v -> io.execute(() -> {
                     Db.get(this).markAllNewsRead();
@@ -227,27 +233,12 @@ public final class NewsActivity extends Activity {
                     });
                 }));
         readAll.setContentDescription("全部标记为已读");
-        FrameLayout.LayoutParams readAllLp = new FrameLayout.LayoutParams(
-                Ui.dp(this, 44), Ui.dp(this, 44), Gravity.END | Gravity.CENTER_VERTICAL);
-        readAllLp.rightMargin = Ui.dp(this, 52);
-        bar.addView(readAll, readAllLp);
-
-        refreshBox = Ui.iconButton(this, theme, Icons.of("refresh"), 20,
-                theme.onSurfaceVariant, v -> refreshOnline());
-        FrameLayout.LayoutParams refreshLp = new FrameLayout.LayoutParams(
-                Ui.dp(this, 44), Ui.dp(this, 44), Gravity.END | Gravity.CENTER_VERTICAL);
-        refreshLp.rightMargin = Ui.dp(this, 112);
-        bar.addView(refreshBox, refreshLp);
-        refreshBox.setContentDescription("刷新资讯");
-        refreshIcon = (ImageView) ((ViewGroup) refreshBox).getChildAt(0);
+        bar.addView(readAll, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
 
         FrameLayout moreBox = Ui.iconButton(this, theme, Icons.of("more"), 20,
                 theme.onSurfaceVariant, v -> openSettings());
-        FrameLayout.LayoutParams moreLp = new FrameLayout.LayoutParams(
-                Ui.dp(this, 44), Ui.dp(this, 44), Gravity.END | Gravity.CENTER_VERTICAL);
-        moreLp.rightMargin = Ui.dp(this, 8);
-        bar.addView(moreBox, moreLp);
         moreBox.setContentDescription("资讯设置");
+        bar.addView(moreBox, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
 
         // 筛选行固定在顶栏下，不随列表滚走。
         // 游戏筛选铺开成多行（自动换行），游戏再多也不用横向滑动。
@@ -268,7 +259,7 @@ public final class NewsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         Ui.listenInsets(root, (top, bottom) -> {
-            bar.setPadding(0, top, 0, 0);
+            bar.setPadding(Ui.dp(this, 8), top, Ui.dp(this, 8), 0);
             bar.getLayoutParams().height = Ui.dp(this, 56) + top;
             list.setPadding(Ui.dp(this, 20), Ui.dp(this, 2), Ui.dp(this, 20),
                     bottom + Ui.dp(this, 32));

@@ -425,6 +425,7 @@ public final class MainActivity extends Activity implements Host {
         if (index < 0 || index >= pages.length) return;
         if (index != 2 && settingsPage != null) settingsPage.setFromStats(false);
         if (index == current) {
+            scrollCurrentToTop(index);
             onPageShown(index);
             return;
         }
@@ -467,6 +468,13 @@ public final class MainActivity extends Activity implements Host {
             contentHost.setCurrent(index, true);
         }
         onPageShown(index);
+    }
+
+    /** 二次点击当前底栏 Tab 时平滑回顶。 */
+    private void scrollCurrentToTop(int index) {
+        if (index == 0 && libraryPage != null) libraryPage.scrollToTop();
+        else if (index == 1 && statsPage != null) statsPage.scrollToTop();
+        else if (index == 2 && settingsPage != null) settingsPage.scrollToTop();
     }
 
     /** 底栏点击时的圆形扩散：目标页快照从点击处铺开，结束后切换到目标页。 */

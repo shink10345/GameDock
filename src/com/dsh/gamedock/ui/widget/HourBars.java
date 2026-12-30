@@ -7,13 +7,19 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityNodeProvider;
 
 import com.dsh.gamedock.core.TimeText;
 import com.dsh.gamedock.ui.theme.Theme;
 
-/** 24 小时时段分布：细柱状图，最高时段高亮。 */
+/** 24 小时时段分布：细柱状图，最高时段高亮，支持点按查看任意小时详情。 */
 public final class HourBars extends View {
+
+    public interface OnSelect {
+        /** hour == -1 表示取消选中、恢复默认最常玩时段。 */
+        void onSelect(int hour, long ms);
+    }
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
@@ -21,9 +27,14 @@ public final class HourBars extends View {
     private final float dp2;
     private final float dp3;
     private final float dp4;
+    private final float touchSlop;
     private long[] data = new long[24];
+    private int selected = -1;
+    private float downX;
+    private float downY;
+    private OnSelect listener;
 
-    /** 每小时一个虚拟节点：读屏能念出“几点、多少时长”。 */
+    /** 每小时一个虚拟节点：读屏能念出“几点、多少时长”，点按即可选中。 */
     private final A11y.VirtualNodes nodes = new A11y.VirtualNodes(this) {
         @Override
         public int count() {
@@ -40,6 +51,26 @@ public final class HourBars extends View {
             float step = getWidth() / 24f;
             out.set(Math.round(step * index), 0, Math.round(step * (index + 1)), getHeight());
         }
+
+        @Override
+        protected boolean clickable(int index) {
+            return true;
+        }
+
+        @Override
+        protected boolean selected(int index) {
+            return index == selected;
+        }
+
+        @Override
+        protected boolean onClick(int index) {
+            return selectHour(index);
+        }
+
+        @Override
+        protected String className(int index) {
+            return "android.widget.Button";
+        }
     };
 
     public HourBars(Context context, Theme theme) {
@@ -50,12 +81,31 @@ public final class HourBars extends View {
         dp2 = 2f * density;
         dp3 = 3f * density;
         dp4 = 4f * density;
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        setClickable(true);
+        setFocusable(true);
+    }
+
+    public void setOnSelect(OnSelect listener) {
+        this.listener = listener;
     }
 
     public void setData(long[] values) {
         data = values == null || values.length != 24 ? new long[24] : values;
+        selected = -1;
         setContentDescription(describe());
         invalidate();
+    }
+
+    private boolean selectHour(int index) {
+        if (index < 0 || index >= 24) return false;
+        selected = (selected == index) ? -1 : index;
+        invalidate();
+        if (selected >= 0) nodes.announceSelection(selected);
+        if (listener != null) {
+            listener.onSelect(selected, selected >= 0 ? data[selected] : 0L);
+        }
+        return true;
     }
 
     /** 整体描述：合计时长 + 最集中的时段，再逐小时念。 */
@@ -68,6 +118,27 @@ public final class HourBars extends View {
         }
         if (total <= 0) return "24 小时时段分布，暂无记录";
         return "24 小时时段分布，合计 " + TimeText.duration(total) + "，最集中在 " + peak + " 时";
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = event.getX();
+                downY = event.getY();
+                return true;
+            case MotionEvent.ACTION_UP: {
+                float dx = event.getX() - downX;
+                float dy = event.getY() - downY;
+                if (dx * dx + dy * dy <= touchSlop * touchSlop && getWidth() > 0) {
+                    int index = Math.max(0, Math.min(23, (int) (event.getX() / (getWidth() / 24f))));
+                    if (selectHour(index)) performClick();
+                }
+                return true;
+            }
+            default:
+                return super.onTouchEvent(event);
+        }
     }
 
     @Override
@@ -105,17 +176,28 @@ public final class HourBars extends View {
         float plotTop = dp4;
         float plotH = Math.max(1f, bottom - plotTop);
         for (int i = 0; i < 24; i++) {
+            float left = i * (bar + gap);
+            if (i == selected) {
+                rect.set(left - gap * 0.5f, plotTop, left + bar + gap * 0.5f, bottom);
+                paint.setColor(Theme.alpha(theme.primary, 0.16f));
+                canvas.drawRoundRect(rect, radius, radius, paint);
+            }
             float bh = (float) data[i] / max * plotH;
             bh = Math.max(bh, dp2);
             float top = Math.max(plotTop, bottom - bh);
-            float left = i * (bar + gap);
             rect.set(left, top, left + bar, bottom);
-            // 颜色对比：低频用容器色、高频渐到主色，最高柱用主色实心；
-            // 全部取自当前主题 token，浅色/深色与莫奈取色都会自适应。
+            // 颜色对比：选中柱实心高亮，其余轻压淡；未选中时最高柱实心高亮。
             float t = (float) data[i] / max;
-            int color = data[i] == max
-                    ? theme.primary
-                    : Theme.blend(theme.primaryContainer, theme.primary, 0.15f + 0.65f * t);
+            int color;
+            if (selected >= 0) {
+                color = i == selected
+                        ? theme.primary
+                        : Theme.alpha(Theme.blend(theme.primaryContainer, theme.primary, 0.15f + 0.55f * t), 0.55f);
+            } else {
+                color = data[i] == max
+                        ? theme.primary
+                        : Theme.blend(theme.primaryContainer, theme.primary, 0.15f + 0.65f * t);
+            }
             paint.setColor(color);
             canvas.drawRoundRect(rect, radius, radius, paint);
         }

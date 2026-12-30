@@ -83,7 +83,8 @@ public final class M3Dialog extends Dialog {
         tv.setPadding(Ui.dp(context, 16), 0, Ui.dp(context, 16), 0);
         tv.setClickable(true);
         tv.setFocusable(true);
-        tv.setForeground(Ui.circleRipple(theme, color));
+        Ui.setRipple(tv, color, com.dsh.gamedock.ui.M3E.SHAPE_FULL);
+        Ui.pressScale(tv);
         tv.setOnClickListener(v -> action.run());
         return tv;
     }

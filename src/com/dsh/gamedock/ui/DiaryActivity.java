@@ -90,6 +90,7 @@ public final class DiaryActivity extends Activity {
     private View loadMoreView;
     private final Map<Long, View> sessionCardRows = new HashMap<>();
     private EditText editorInput;
+    private android.animation.ValueAnimator skeletonAnim;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
 
     public static void open(Context context, String pkg) {
@@ -142,8 +143,16 @@ public final class DiaryActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        stopSkeleton();
         io.shutdownNow();
         super.onDestroy();
+    }
+
+    private void stopSkeleton() {
+        if (skeletonAnim != null) {
+            skeletonAnim.cancel();
+            skeletonAnim = null;
+        }
     }
 
     private void buildShell() {
@@ -194,8 +203,7 @@ public final class DiaryActivity extends Activity {
                 Ui.dp(this, 20), Ui.dp(this, 28));
         scroll.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        content.addView(Ui.text(this, "正在翻开日记…", 14f,
-                theme.onSurfaceVariant, Typeface.NORMAL));
+        showSkeleton();
 
         Ui.listenInsets(root, (top, bottom) -> {
             bar.setPadding(0, top, 0, 0);
@@ -203,6 +211,31 @@ public final class DiaryActivity extends Activity {
             content.setPadding(Ui.dp(this, 20), Ui.dp(this, 8),
                     Ui.dp(this, 20), bottom + Ui.dp(this, 28));
         });
+    }
+
+    private void showSkeleton() {
+        stopSkeleton();
+        content.removeAllViews();
+        LinearLayout wrap = Ui.column(this);
+        wrap.addView(com.dsh.gamedock.ui.widget.Skeleton.block(this, theme, M3E.SHAPE_XS),
+                new LinearLayout.LayoutParams(Ui.dp(this, 160), Ui.dp(this, 28)));
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 220), Ui.dp(this, 14));
+        subLp.topMargin = Ui.dp(this, 10);
+        wrap.addView(com.dsh.gamedock.ui.widget.Skeleton.block(this, theme, M3E.SHAPE_XS), subLp);
+        LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 76));
+        statsLp.topMargin = Ui.dp(this, 16);
+        wrap.addView(com.dsh.gamedock.ui.widget.Skeleton.block(this, theme, Ui.RADIUS_SECTION), statsLp);
+        for (int i = 0; i < 3; i++) {
+            LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, i == 0 ? 116 : 92));
+            cardLp.topMargin = Ui.dp(this, 12);
+            wrap.addView(com.dsh.gamedock.ui.widget.Skeleton.block(this, theme, Ui.RADIUS_SECTION), cardLp);
+        }
+        content.addView(wrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        skeletonAnim = com.dsh.gamedock.ui.widget.Skeleton.pulse(wrap);
     }
 
     private void load() {
@@ -321,6 +354,7 @@ public final class DiaryActivity extends Activity {
     }
 
     private void render() {
+        stopSkeleton();
         content.removeAllViews();
         sessionCardRows.clear();
         editorInput = null;

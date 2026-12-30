@@ -27,7 +27,7 @@ import com.dsh.gamedock.ui.theme.Theme;
  */
 public final class ListRow extends LinearLayout {
 
-    public static final float RADIUS = 18f;
+    public static final float RADIUS = com.dsh.gamedock.ui.M3E.SHAPE_M;
     private static final int ICON_DP = 21;
     private static final int MIN_HEIGHT_DP = 58;
 

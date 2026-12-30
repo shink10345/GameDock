@@ -48,12 +48,14 @@ public final class SegmentedControl extends FrameLayout {
         this.selected = Math.max(0, Math.min(labels.length - 1, initial));
         this.listener = listener;
 
-        setBackground(Ui.rounded(context, theme.surfaceContainerHigh, 22));
+        setBackground(Ui.rounded(context, theme.surfaceContainerHigh,
+                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
         int pad = Ui.dp(context, 4);
         setPadding(pad, pad, pad, pad);
 
         indicator = new View(context);
-        indicator.setBackground(Ui.rounded(context, fillColor(theme), 18));
+        indicator.setBackground(Ui.rounded(context, fillColor(theme),
+                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
         A11y.decorative(indicator);
         addView(indicator, new LayoutParams(0, Ui.dp(context, 36)));
 
@@ -67,7 +69,7 @@ public final class SegmentedControl extends FrameLayout {
             tv.setSingleLine(true);
             tv.setClickable(true);
             tv.setFocusable(true);
-            tv.setForeground(Ui.circleRipple(theme, theme.onSurface));
+            Ui.setRipple(tv, theme.onSurface, com.dsh.gamedock.ui.M3E.SHAPE_FULL);
             tv.setOnClickListener(v -> select(index, true));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(context, 36), 1f);
             row.addView(tv, lp);

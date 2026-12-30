@@ -66,7 +66,11 @@ public final class StatsPage extends FrameLayout {
     private final TextView thisValue;
     private final TextView lastValue;
     private final TextView hourText;
+    private final TextView hourLabelView;
     private TextView trendHourPct;
+    private long[] lastHourBuckets = new long[24];
+    private long lastHourTotal;
+    private int lastBestHour;
     private LinearLayout lengthBar;
     private final TextView[] lengthLegend = new TextView[3];
     private final HourBars hourBars;
@@ -114,6 +118,10 @@ public final class StatsPage extends FrameLayout {
         titleBlock.addView(subtitle, slp);
         titleRow.addView(titleBlock, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        View reportBtn = Ui.iconButton(context, theme, Icons.of("calendar"), 22,
+                theme.onSurfaceVariant, v -> host.openReport());
+        reportBtn.setContentDescription("月度/年度报告");
+        titleRow.addView(reportBtn);
         View record = Ui.iconButton(context, theme, Icons.of("timer"), 22,
                 theme.onSurfaceVariant, v -> host.openRecordSettings());
         record.setContentDescription("记录设置");
@@ -144,33 +152,7 @@ public final class StatsPage extends FrameLayout {
         scroll.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 报告入口
-        LinearLayout reportCard = Ui.row(context);
-        reportCard.setGravity(Gravity.CENTER_VERTICAL);
-        reportCard.setBackground(Ui.card(context, theme));
-        reportCard.setPadding(Ui.dp(context, 16), Ui.dp(context, 14),
-                Ui.dp(context, 16), Ui.dp(context, 14));
-        reportCard.setClickable(true);
-        reportCard.setFocusable(true);
-        reportCard.setContentDescription("打开报告");
-        Ui.setRipple(reportCard, theme, 24);
-        Ui.pressScale(reportCard);
-        reportCard.addView(Ui.icon(context, Icons.of("calendar"), 22, theme.primary));
-        LinearLayout reportTexts = Ui.column(context);
-        reportTexts.setPadding(Ui.dp(context, 12), 0, 0, 0);
-        reportTexts.addView(Ui.text(context, "报告", com.dsh.gamedock.ui.M3E.TITLE_MEDIUM, theme.onSurface, Typeface.BOLD));
-        reportTexts.addView(Ui.text(context, "月度/年度总结，可分享长图",
-                11f, theme.onSurfaceVariant, Typeface.NORMAL));
-        reportCard.addView(reportTexts, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        reportCard.addView(Ui.icon(context, Icons.of("chevron"), 18, theme.onSurfaceVariant));
-        reportCard.setOnClickListener(v -> host.openReport());
-        LinearLayout.LayoutParams reportLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        reportLp.bottomMargin = Ui.dp(context, 12);
-        content.addView(reportCard, reportLp);
-
-        // 总计卡片
+        // 总计卡片置顶：首屏第一眼直接看到核心游玩时长，报告入口紧随其后。
         LinearLayout summary = Ui.column(context);
         summary.setBackground(Ui.card(context, theme));
         summary.setPadding(Ui.dp(context, 20), Ui.dp(context, 20), Ui.dp(context, 20), Ui.dp(context, 18));
@@ -231,6 +213,32 @@ public final class StatsPage extends FrameLayout {
         content.addView(summary, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // 报告入口
+        LinearLayout reportCard = Ui.row(context);
+        reportCard.setGravity(Gravity.CENTER_VERTICAL);
+        reportCard.setBackground(Ui.card(context, theme));
+        reportCard.setPadding(Ui.dp(context, 16), Ui.dp(context, 14),
+                Ui.dp(context, 16), Ui.dp(context, 14));
+        reportCard.setClickable(true);
+        reportCard.setFocusable(true);
+        reportCard.setContentDescription("打开报告");
+        Ui.setRipple(reportCard, theme, Ui.RADIUS_SECTION);
+        Ui.pressScale(reportCard);
+        reportCard.addView(Ui.icon(context, Icons.of("calendar"), 22, theme.primary));
+        LinearLayout reportTexts = Ui.column(context);
+        reportTexts.setPadding(Ui.dp(context, 12), 0, 0, 0);
+        reportTexts.addView(Ui.text(context, "报告", com.dsh.gamedock.ui.M3E.TITLE_MEDIUM, theme.onSurface, Typeface.BOLD));
+        reportTexts.addView(Ui.text(context, "月度/年度总结，可分享长图",
+                11f, theme.onSurfaceVariant, Typeface.NORMAL));
+        reportCard.addView(reportTexts, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        reportCard.addView(Ui.icon(context, Icons.of("chevron"), 18, theme.onSurfaceVariant));
+        reportCard.setOnClickListener(v -> host.openReport());
+        LinearLayout.LayoutParams reportLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        reportLp.topMargin = Ui.dp(context, 12);
+        content.addView(reportCard, reportLp);
+
         // 洞察卡片
         insightCard = Ui.column(context);
         insightCard.setBackground(Ui.card(context, theme));
@@ -285,17 +293,19 @@ public final class StatsPage extends FrameLayout {
 
         insightCard.addView(sectionTitle(context, "活跃时段", 16));
         hourBars = new HourBars(context, theme);
+        hourBars.setOnSelect(this::updateHourSummary);
         LinearLayout.LayoutParams hblp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 84));
         hblp.topMargin = Ui.dp(context, 8);
         insightCard.addView(hourBars, hblp);
-        // 「最常玩时段」：左标签 11sp，右侧值 12.5sp 粗体，百分比用主题色。
+        // 「最常玩时段」：点按柱子时切为已选时段详情，再点取消。
         LinearLayout hourRow = Ui.row(context);
         hourRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView hourLabel = Ui.text(context, "最常玩时段", com.dsh.gamedock.ui.M3E.LABEL_SMALL,
+        hourLabelView = Ui.text(context, "最常玩时段", com.dsh.gamedock.ui.M3E.LABEL_SMALL,
                 theme.onSurfaceVariant, Typeface.NORMAL);
-        hourRow.addView(hourLabel);
+        hourRow.addView(hourLabelView);
         hourText = Ui.text(context, "", 12.5f, theme.onSurface, Typeface.BOLD);
+        hourText.setSingleLine(true);
         LinearLayout.LayoutParams htlp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         htlp.leftMargin = Ui.dp(context, 10);
@@ -367,12 +377,19 @@ public final class StatsPage extends FrameLayout {
         chartHead.addView(chartTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         chartCaption = Ui.text(context, "过去 7 天", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
         chartHead.addView(chartCaption);
-        monthToggle = Ui.text(context, "按月", 12f, theme.primary, Typeface.BOLD);
-        monthToggle.setPadding(Ui.dp(context, 10), Ui.dp(context, 4), 0, Ui.dp(context, 4));
+        monthToggle = Ui.text(context, "年度热力", 11.5f, theme.onSecondaryContainer, Typeface.BOLD);
+        monthToggle.setPadding(Ui.dp(context, 10), Ui.dp(context, 5), Ui.dp(context, 10), Ui.dp(context, 5));
+        monthToggle.setBackground(Ui.rounded(context, theme.secondaryContainer,
+                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
         monthToggle.setClickable(true);
         monthToggle.setFocusable(true);
+        Ui.setRipple(monthToggle, theme.onSecondaryContainer, com.dsh.gamedock.ui.M3E.SHAPE_FULL);
+        Ui.pressScale(monthToggle);
         monthToggle.setOnClickListener(v -> toggleMonthly());
-        chartHead.addView(monthToggle);
+        LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        toggleLp.leftMargin = Ui.dp(context, 8);
+        chartHead.addView(monthToggle, toggleLp);
         chartCard.addView(chartHead, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -430,12 +447,11 @@ public final class StatsPage extends FrameLayout {
         heatLegend.setPadding(0, Ui.dp(context, 6), 0, 0);
         heatLegend.setVisibility(View.GONE);
         heatLegend.addView(Ui.text(context, "更少", 10f, theme.onSurfaceVariant, Typeface.NORMAL));
-        float[] legendAlphas = {0.10f, 0.24f, 0.40f, 0.60f, 0.82f};
-        for (float alpha : legendAlphas) {
+        for (int level = 0; level <= 4; level++) {
             View box = new View(context);
             android.graphics.drawable.GradientDrawable shape =
                     new android.graphics.drawable.GradientDrawable();
-            shape.setColor(com.dsh.gamedock.ui.theme.Theme.alpha(theme.primary, alpha));
+            shape.setColor(HeatmapChart.levelColor(theme, level));
             shape.setCornerRadius(Ui.dp(context, 2));
             box.setBackground(shape);
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
@@ -466,6 +482,11 @@ public final class StatsPage extends FrameLayout {
                 bucketText.setText(labelsCache[index] + " · " + TimeText.duration(chartValues[index]));
                 bucketText.setTextColor(theme.onSurface);
             }
+        });
+        heatmapChart.setOnSelect((date, ms) -> {
+            String day = date.getMonthValue() + " 月 " + date.getDayOfMonth() + " 日";
+            bucketText.setText(day + " · " + (ms <= 0 ? "无游玩记录" : TimeText.precise(ms)));
+            bucketText.setTextColor(ms > 0 ? theme.onSurface : theme.onSurfaceVariant);
         });
 
         // 列表卡片
@@ -720,6 +741,10 @@ public final class StatsPage extends FrameLayout {
         return scroll.getScrollY();
     }
 
+    public void scrollToTop() {
+        if (scroll != null) scroll.smoothScrollTo(0, 0);
+    }
+
     public void restoreScroll(int y) {
         if (y <= 0) return;
         scroll.post(() -> scroll.scrollTo(0, y));
@@ -740,11 +765,12 @@ public final class StatsPage extends FrameLayout {
     /** 时间分布：柱状图与年度热力图之间带淡入/上浮切换。 */
     private void toggleMonthly() {
         monthlyMode = !monthlyMode;
-        monthToggle.setText(monthlyMode ? "按范围" : "按月");
+        monthToggle.setText(monthlyMode ? "柱状分布" : "年度热力");
         chartCaption.setText(monthlyMode ? "最近一年 · 每日时长" : lastCaption);
+        bucketText.setText(monthlyMode ? "点按方块查看当日游玩时长" : "点按柱形查看该时段时长");
+        bucketText.setTextColor(theme.onSurfaceVariant);
         if (monthlyMode) {
             fadeOut(chart);
-            fadeBucket(0f);
             ensureMonthly();
             heatLegend.post(() -> fadeIn(heatLegend));
             heatmapScroll.post(() -> {
@@ -755,13 +781,31 @@ public final class StatsPage extends FrameLayout {
             fadeOut(heatmapScroll);
             fadeOut(heatLegend);
             fadeIn(chart);
-            fadeBucket(1f);
         }
     }
 
-    private void fadeBucket(float alpha) {
-        bucketText.animate().cancel();
-        bucketText.animate().alpha(alpha).setDuration(Motion.duration(180)).start();
+    private void updateHourSummary(int hour, long ms) {
+        if (lastHourTotal <= 0) {
+            hourLabelView.setText("最常玩时段");
+            hourText.setText("暂无时段数据");
+            hourText.setTextColor(theme.onSurfaceVariant);
+            trendHourPct.setText("");
+            return;
+        }
+        if (hour < 0 || hour >= 24) {
+            int pct = (int) Math.round(lastHourBuckets[lastBestHour] * 100.0 / lastHourTotal);
+            hourLabelView.setText("最常玩时段");
+            hourText.setText(lastBestHour + ":00 – " + (lastBestHour + 1) + ":00");
+            hourText.setTextColor(theme.onSurface);
+            trendHourPct.setText(pct + "%");
+            return;
+        }
+        int pct = (int) Math.round(ms * 100.0 / lastHourTotal);
+        hourLabelView.setText("已选时段");
+        hourText.setText(hour + ":00 – " + (hour + 1) + ":00 · "
+                + (ms <= 0 ? "无记录" : TimeText.compact(ms)));
+        hourText.setTextColor(ms > 0 ? theme.onSurface : theme.onSurfaceVariant);
+        trendHourPct.setText(ms > 0 ? (pct + "%") : "");
     }
 
     private void fadeOut(View view) {
@@ -905,17 +949,11 @@ public final class StatsPage extends FrameLayout {
             hourTotal += stats.hourBuckets[i];
             if (stats.hourBuckets[i] > stats.hourBuckets[bestHour]) bestHour = i;
         }
+        lastHourBuckets = stats.hourBuckets;
+        lastHourTotal = hourTotal;
+        lastBestHour = bestHour;
         hourBars.setData(stats.hourBuckets);
-        if (hourTotal > 0) {
-            int pct = (int) Math.round(stats.hourBuckets[bestHour] * 100.0 / hourTotal);
-            hourText.setText(bestHour + ":00 – " + (bestHour + 1) + ":00");
-            hourText.setTextColor(theme.onSurface);
-            trendHourPct.setText(pct + "%");
-        } else {
-            hourText.setText("暂无时段数据");
-            hourText.setTextColor(theme.onSurfaceVariant);
-            trendHourPct.setText("");
-        }
+        updateHourSummary(-1, 0L);
         updateLengthBar(stats.lengthBuckets);
 
         lastCaption = stats.frame.caption;
@@ -923,7 +961,7 @@ public final class StatsPage extends FrameLayout {
         chartValues = stats.buckets;
         labelsCache = stats.frame.labels;
         chart.setData(stats.buckets, stats.frame.labels);
-        bucketText.setText("点按柱形查看该时段时长");
+        bucketText.setText(monthlyMode ? "点按方块查看当日游玩时长" : "点按柱形查看该时段时长");
         bucketText.setTextColor(theme.onSurfaceVariant);
 
         // 排序：0 时长（默认）、1 次数、2 名称

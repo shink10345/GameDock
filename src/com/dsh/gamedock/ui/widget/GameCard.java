@@ -60,9 +60,10 @@ public final class GameCard extends FrameLayout {
     private int boundBgColor;
     private int boundTint = -1;
     private boolean bgApplied;
-    /** 按卡片背景亮度选的文字色：亮底用深字、暗底用白字。 */
+    /** 按卡片背景亮度选的文字色：主题底走主题令牌，图标取色按对比度自适应。 */
     private int onCardTitle;
     private int onCardMuted;
+    private int onCardAccent;
     private Bitmap boundIcon;
     private String boundChannel = "";
 
@@ -369,17 +370,46 @@ public final class GameCard extends FrameLayout {
         updateTextColors();
     }
 
-    /** 背景亮度决定文字反色，避免浅底白字/深底黑字看不清。 */
+    /** 主题底/描边沿用主题令牌；图标取色/渐变按背景亮度与对比度自适应文字与强调色。 */
     private void updateTextColors() {
         int bg = boundBgColor == 0 ? theme.surfaceContainerHigh : boundBgColor;
-        double lum = (0.299 * ((bg >> 16) & 0xff) + 0.587 * ((bg >> 8) & 0xff)
-                + 0.114 * (bg & 0xff)) / 255.0;
-        boolean darkText = lum > 0.62;
-        onCardTitle = darkText ? 0xFF1B1B1F : 0xFFFFFFFF;
-        onCardMuted = darkText ? 0xB31B1B1F : 0xB3FFFFFF;
+        if (boundTint == 1 || boundTint == 2) {
+            onCardTitle = theme.onSurface;
+            onCardMuted = theme.onSurfaceVariant;
+            onCardAccent = theme.primary;
+        } else {
+            double lum = relativeLuminance(bg);
+            boolean darkText = lum > 0.36;
+            onCardTitle = darkText ? 0xFF1B1B1F : 0xFFFFFFFF;
+            onCardMuted = darkText ? 0xB81B1B1F : 0xC4FFFFFF;
+            onCardAccent = contrastRatio(theme.primary, bg) >= 4.2
+                    ? theme.primary
+                    : (darkText ? Theme.blend(0xFF1B1B1F, theme.primary, 0.35f)
+                    : Theme.blend(0xFFFFFFFF, theme.primary, 0.25f));
+        }
         if (titleView != null) titleView.setTextColor(onCardTitle);
         if (infoView != null) infoView.setTextColor(onCardMuted);
-        if (metaView != null) updateMeta();
+        if (starView != null) starView.setColorFilter(onCardAccent);
+        if (pinView != null) pinView.setColorFilter(onCardAccent);
+        if (durationView != null) updateDuration();
+        if (metaView != null && game != null) updateMeta();
+    }
+
+    private static double relativeLuminance(int color) {
+        double r = linearChannel(((color >> 16) & 0xff) / 255.0);
+        double g = linearChannel(((color >> 8) & 0xff) / 255.0);
+        double b = linearChannel((color & 0xff) / 255.0);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    private static double linearChannel(double c) {
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+
+    private static double contrastRatio(int fg, int bg) {
+        double l1 = relativeLuminance(fg);
+        double l2 = relativeLuminance(bg);
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
     }
 
     public Game game() {
@@ -455,8 +485,10 @@ public final class GameCard extends FrameLayout {
     /** 主数据：累计游玩时长；没有记录时用次要色显示「—」。 */
     private void updateDuration() {
         if (durationView == null) return;
+        int accent = onCardAccent == 0 ? theme.primary : onCardAccent;
+        int muted = onCardMuted == 0 ? theme.onSurfaceVariant : onCardMuted;
         durationView.setText(totalMs > 0 ? TimeText.steam(totalMs) : "—");
-        durationView.setTextColor(totalMs > 0 ? theme.primary : theme.onSurfaceVariant);
+        durationView.setTextColor(totalMs > 0 ? accent : muted);
     }
 
     /** 只切换“正在游玩”状态，用于前台游戏变化时避免整页重建。 */

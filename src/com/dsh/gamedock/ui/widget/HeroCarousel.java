@@ -46,13 +46,14 @@ public final class HeroCarousel extends FrameLayout {
     private final Theme theme;
     private final Scroller scroller;
     private final LinearLayout track;
-    private final LinearLayout dots;
+    private final DotIndicator dots;
     private final OnGame onClick;
     private final OnGame onLaunch;
     private final OnGame onLongClick;
     private final int cardHeight;
     private int style;
     private final int gap;
+    private String activePkg;
     private final List<GameStat> items = new ArrayList<>();
     /** 每张卡的关键部件，用于“切换到大卡后”的灵动动效。 */
     private final List<Holder> holders = new ArrayList<>();
@@ -70,7 +71,10 @@ public final class HeroCarousel extends FrameLayout {
         View iconBox;
         View stats;
         View cta;
+        TextView meta;
+        TextView ctaLabel;
         String pkg;
+        String defaultMeta;
     }
 
     public HeroCarousel(Context context, Theme theme, int style,
@@ -81,7 +85,9 @@ public final class HeroCarousel extends FrameLayout {
         this.onClick = onClick;
         this.onLaunch = onLaunch;
         this.onLongClick = onLongClick;
-        cardHeight = Ui.dp(context, CARD_HEIGHT_DP);
+        float fontScale = context.getResources().getConfiguration().fontScale;
+        float extraScale = Math.max(1f, 1f + (fontScale - 1f) * 0.55f);
+        cardHeight = Ui.dp(context, Math.round(CARD_HEIGHT_DP * extraScale));
         gap = Ui.dp(context, GAP_DP);
 
         track = new LinearLayout(context);
@@ -97,10 +103,9 @@ public final class HeroCarousel extends FrameLayout {
                 ViewGroup.LayoutParams.WRAP_CONTENT, cardHeight));
         addView(scroller, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cardHeight));
 
-        dots = Ui.row(context);
-        dots.setGravity(Gravity.CENTER);
+        dots = new DotIndicator(context, theme);
         addView(dots, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM));
+                Ui.dp(context, DOTS_HEIGHT_DP), Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM));
     }
 
     /** 0 图标取色，1 跟随主题。切换后重建卡片。 */
@@ -111,10 +116,24 @@ public final class HeroCarousel extends FrameLayout {
         setItems(new ArrayList<>(items));
     }
 
+    /** 更新正在游玩的游戏：原地切换顶栏实时状态与 CTA 文案，不重建卡片。 */
+    public void setActive(String pkg) {
+        if (pkg == null ? activePkg == null : pkg.equals(activePkg)) return;
+        activePkg = pkg;
+        for (Holder h : holders) {
+            boolean playing = h.pkg != null && h.pkg.equals(activePkg);
+            if (h.meta != null) {
+                h.meta.setText(playing ? "● 正在游玩" : h.defaultMeta);
+                h.meta.setTextColor(playing ? theme.success : theme.onSurfaceVariant);
+            }
+            if (h.ctaLabel != null) {
+                h.ctaLabel.setText(playing ? "回到游戏" : "继续游玩");
+            }
+        }
+    }
+
     public void setItems(List<GameStat> list) {
         List<GameStat> next = list == null ? new ArrayList<>() : list;
-        // 签名里必须带上「封面图与模糊」开关：否则关掉开关后签名没变、卡片不重建，
-        // 只能重启 App 才生效（用户反馈的「关闭仍需重启」就是这个）。
         StringBuilder sig = new StringBuilder().append("style").append(style)
                 .append('|');
         for (GameStat stat : next) {
@@ -126,30 +145,17 @@ public final class HeroCarousel extends FrameLayout {
         items.clear();
         items.addAll(next);
         track.removeAllViews();
-        dots.removeAllViews();
         holders.clear();
         arrivedIndex = -1;
         for (GameStat stat : items) {
             track.addView(card(stat));
         }
-        buildDots();
+        dots.setCount(items.size());
         dots.setVisibility(items.size() > 1 ? VISIBLE : GONE);
         scroller.scrollTo(0, 0);
         applyCardWidths();
         updateEffects(0);
         updateDots(0);
-    }
-
-    private void buildDots() {
-        int size = Ui.dp(getContext(), 6);
-        int space = Ui.dp(getContext(), 6);
-        for (int i = 0; i < items.size(); i++) {
-            View dot = new View(getContext());
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
-            lp.leftMargin = i == 0 ? 0 : space;
-            dot.setLayoutParams(lp);
-            dots.addView(dot);
-        }
     }
 
     private void applyCardWidths() {
@@ -224,11 +230,13 @@ public final class HeroCarousel extends FrameLayout {
         final int ctaBg = theme.primary;
         final int ctaText = theme.onPrimary;
         final int dividerColor = Theme.alpha(theme.outlineVariant, 0.35f);
+        final boolean playing = game.pkg.equals(activePkg);
         FrameLayout card = new FrameLayout(context);
         card.setBackground(cardBackground);
         card.setClipToOutline(true);
         card.setClickable(true);
         card.setFocusable(true);
+        Ui.setRipple(card, onColor, Ui.RADIUS_SECTION);
         card.setContentDescription("继续游玩：" + game.title + "，近 7 天 "
                 + TimeText.steam(stat.totalMs) + "，点按查看详情");
         Ui.pressScale(card);
@@ -258,12 +266,13 @@ public final class HeroCarousel extends FrameLayout {
         LinearLayout head = Ui.row(context);
         int iconSize = Ui.dp(context, 54);
         FrameLayout iconBox = new FrameLayout(context);
-        iconBox.setBackground(Ui.rounded(context, iconBoxColor, 16));
+        iconBox.setBackground(Ui.rounded(context, iconBoxColor, com.dsh.gamedock.ui.M3E.SHAPE_M));
         iconBox.setClipToOutline(true);
         head.addView(iconBox, new LinearLayout.LayoutParams(iconSize, iconSize));
         Holder holder = new Holder();
         holder.card = card;
         holder.iconBox = iconBox;
+        holder.pkg = game.pkg;
         Bitmap bitmap = AppIcons.load(context, game.pkg, iconSize);
         if (bitmap != null) {
             ImageView icon = new ImageView(context);
@@ -284,13 +293,15 @@ public final class HeroCarousel extends FrameLayout {
         textLp.leftMargin = Ui.dp(context, 12);
         head.addView(texts, textLp);
 
-        String metaText;
-        if (stat.totalMs > 0) metaText = "近 7 天 · " + TimeText.steam(stat.totalMs);
-        else if (stat.lifetimeMs > 0) metaText = "累计 · " + TimeText.steam(stat.lifetimeMs);
-        else metaText = "尚未游玩";
-        TextView meta = Ui.text(context, metaText, 11f,
-                muted, Typeface.BOLD);
+        String defaultMeta;
+        if (stat.totalMs > 0) defaultMeta = "近 7 天 · " + TimeText.steam(stat.totalMs);
+        else if (stat.lifetimeMs > 0) defaultMeta = "累计 · " + TimeText.steam(stat.lifetimeMs);
+        else defaultMeta = "尚未游玩";
+        holder.defaultMeta = defaultMeta;
+        TextView meta = Ui.text(context, playing ? "● 正在游玩" : defaultMeta, 11f,
+                playing ? theme.success : muted, Typeface.BOLD);
         meta.setSingleLine(true);
+        holder.meta = meta;
         texts.addView(meta);
 
         TextView title = Ui.text(context, game.title, 18.5f, onColor, Typeface.BOLD);
@@ -301,9 +312,10 @@ public final class HeroCarousel extends FrameLayout {
         titleLp.topMargin = Ui.dp(context, 2);
         texts.addView(title, titleLp);
 
+        // 副标题只展示渠道与版本，避免与下方三列中的「上次」重复。
         String channel = game.channelName.isEmpty() ? "未知渠道" : game.channelName;
-        TextView sub = Ui.text(context, channel + " · " + lastPlayedText(stat), 11f,
-                muted, Typeface.NORMAL);
+        String subText = game.versionName.isEmpty() ? channel : (channel + " · v" + game.versionName);
+        TextView sub = Ui.text(context, subText, 11f, muted, Typeface.NORMAL);
         sub.setSingleLine(true);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -335,24 +347,26 @@ public final class HeroCarousel extends FrameLayout {
 
         LinearLayout cta = Ui.row(context);
         cta.setGravity(Gravity.CENTER_VERTICAL);
-        cta.setBackground(Ui.rounded(context, ctaBg, 20));
-        cta.setPadding(Ui.dp(context, 16), Ui.dp(context, 8),
-                Ui.dp(context, 18), Ui.dp(context, 8));
+        cta.setBackground(Ui.rounded(context, ctaBg, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        cta.setPadding(Ui.dp(context, 18), Ui.dp(context, 9),
+                Ui.dp(context, 20), Ui.dp(context, 9));
         cta.setClickable(true);
         cta.setFocusable(true);
+        Ui.setRipple(cta, ctaText, com.dsh.gamedock.ui.M3E.SHAPE_FULL);
         cta.setContentDescription("启动 " + game.title);
         Ui.pressScale(cta);
         cta.setOnClickListener(v -> {
             if (onLaunch != null) onLaunch.run(game);
         });
         cta.addView(Ui.icon(context, Icons.of("play"), 15, ctaText));
-        TextView ctaLabel = Ui.text(context, "继续游玩", 12f, ctaText, Typeface.BOLD);
+        TextView ctaLabel = Ui.text(context, playing ? "回到游戏" : "继续游玩", 12.5f, ctaText, Typeface.BOLD);
+        holder.ctaLabel = ctaLabel;
         LinearLayout.LayoutParams ctlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ctlp.leftMargin = Ui.dp(context, 5);
         cta.addView(ctaLabel, ctlp);
         LinearLayout.LayoutParams ctaLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(context, 40));
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(context, 44));
         ctaLp.topMargin = Ui.dp(context, 8);
         column.addView(cta, ctaLp);
         holder.cta = cta;
@@ -403,13 +417,75 @@ public final class HeroCarousel extends FrameLayout {
     }
 
     private void updateDots(int scrollX) {
-        if (dots.getChildCount() == 0) return;
-        int step = stride > 0 ? stride : 1;
-        int nearest = Math.max(0, Math.min(dots.getChildCount() - 1, Math.round(scrollX / (float) step)));
-        for (int i = 0; i < dots.getChildCount(); i++) {
-            int color = i == nearest ? theme.primary : Theme.alpha(theme.outlineVariant, 0.9f);
-            dots.getChildAt(i).setBackground(Ui.rounded(getContext(), color, 3));
-            dots.getChildAt(i).setAlpha(i == nearest ? 1f : 0.7f);
+        if (items.size() <= 1) return;
+        int step = stride > 0 ? stride : Math.max(1, getWidth());
+        dots.setPosition(scrollX / (float) step);
+    }
+
+    /** M3E 伸缩胶囊指示器：当前页平滑拉宽，零滚动期 Drawable 分配。 */
+    private static final class DotIndicator extends View {
+        private final Theme theme;
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF rect = new android.graphics.RectF();
+        private final float dotSize;
+        private final float pillWidth;
+        private final float gap;
+        private int count;
+        private float position;
+
+        DotIndicator(Context context, Theme theme) {
+            super(context);
+            this.theme = theme;
+            dotSize = Ui.dpF(context, 6f);
+            pillWidth = Ui.dpF(context, 18f);
+            gap = Ui.dpF(context, 6f);
+        }
+
+        void setCount(int count) {
+            this.count = Math.max(0, count);
+            this.position = 0f;
+            requestLayout();
+            invalidate();
+        }
+
+        void setPosition(float pos) {
+            float clamped = Math.max(0f, Math.min(Math.max(0, count - 1), pos));
+            if (Math.abs(clamped - position) < 0.002f) return;
+            position = clamped;
+            invalidate();
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            if (count <= 1) {
+                setMeasuredDimension(0, Ui.dp(getContext(), DOTS_HEIGHT_DP));
+                return;
+            }
+            float w = pillWidth + (count - 1) * dotSize + (count - 1) * gap + Ui.dpF(getContext(), 4f);
+            setMeasuredDimension((int) Math.ceil(w), Ui.dp(getContext(), DOTS_HEIGHT_DP));
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            if (count <= 1) return;
+            float totalW = 0f;
+            for (int i = 0; i < count; i++) {
+                float focus = Math.max(0f, 1f - Math.abs(position - i));
+                totalW += dotSize + (pillWidth - dotSize) * focus;
+                if (i > 0) totalW += gap;
+            }
+            float x = (getWidth() - totalW) / 2f;
+            float cy = getHeight() / 2f;
+            float r = dotSize / 2f;
+            int idleColor = Theme.alpha(theme.outlineVariant, 0.85f);
+            for (int i = 0; i < count; i++) {
+                float focus = Math.max(0f, 1f - Math.abs(position - i));
+                float w = dotSize + (pillWidth - dotSize) * focus;
+                paint.setColor(Theme.blend(idleColor, theme.primary, focus));
+                rect.set(x, cy - r, x + w, cy + r);
+                canvas.drawRoundRect(rect, r, r, paint);
+                x += w + gap;
+            }
         }
     }
 

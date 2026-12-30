@@ -33,6 +33,10 @@ public final class Sheet extends Dialog {
     private int lastIme = -1;
     private int statusTop;
     private boolean closing;
+    private float dragStartY;
+    private float lastDragY;
+    private long lastDragAt;
+    private float dragVelocityY;
 
     public Sheet(Context context, Theme theme, String title) {
         super(context, R.style.Theme_GameDock_Sheet);
@@ -46,17 +50,20 @@ public final class Sheet extends Dialog {
         panel = Ui.column(context);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(theme.surfaceContainerLow);
-        float r = Ui.dpF(context, 28);
+        float r = Ui.dpF(context, com.dsh.gamedock.ui.M3E.SHAPE_XL);
         bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         panel.setBackground(bg);
         panel.setPadding(Ui.dp(context, 20), 0, Ui.dp(context, 20), Ui.dp(context, 12));
 
+        LinearLayout dragHeader = Ui.column(context);
+        dragHeader.setMinimumHeight(Ui.dp(context, 36));
         View handle = new View(context);
         handle.setBackground(Ui.rounded(context, Theme.alpha(theme.onSurfaceVariant, 0.4f), 2));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(context, 32), Ui.dp(context, 4));
         hlp.topMargin = Ui.dp(context, 10);
+        hlp.bottomMargin = title == null ? Ui.dp(context, 10) : 0;
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
-        panel.addView(handle, hlp);
+        dragHeader.addView(handle, hlp);
 
         titleView = Ui.text(context, title == null ? "" : title,
                 com.dsh.gamedock.ui.M3E.TITLE_LARGE, theme.onSurface, Typeface.BOLD);
@@ -65,7 +72,10 @@ public final class Sheet extends Dialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.topMargin = Ui.dp(context, 14);
         tlp.bottomMargin = Ui.dp(context, 6);
-        panel.addView(titleView, tlp);
+        dragHeader.addView(titleView, tlp);
+        attachDragDismiss(dragHeader);
+        panel.addView(dragHeader, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         content = Ui.column(context);
         content.setPadding(0, Ui.dp(context, 4), 0, Ui.dp(context, 12));
@@ -75,8 +85,12 @@ public final class Sheet extends Dialog {
         panel.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        int screenW = context.getResources().getDisplayMetrics().widthPixels;
+        int maxPanelW = Ui.dp(context, 560);
+        int panelW = screenW > Ui.dp(context, 600) ? maxPanelW : ViewGroup.LayoutParams.MATCH_PARENT;
         root.addView(panel, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+                panelW, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         // 窗口铺满全屏后，系统的「点外部关闭」不再生效，这里自己实现；
         // 面板本身要吃掉点击，避免面板内空白处误关。
         panel.setClickable(true);
@@ -99,6 +113,50 @@ public final class Sheet extends Dialog {
         }
         setCanceledOnTouchOutside(true);
         applyInsets();
+    }
+
+    /** 顶部把手与标题区支持下拉关闭：跟手下滑，超阈值或快速下滑即收起，否则弹性回位。 */
+    private void attachDragDismiss(View target) {
+        target.setOnTouchListener((v, event) -> {
+            if (closing) return true;
+            switch (event.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    panel.animate().cancel();
+                    dragStartY = event.getRawY();
+                    lastDragY = dragStartY;
+                    lastDragAt = event.getEventTime();
+                    dragVelocityY = 0f;
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE: {
+                    float nowY = event.getRawY();
+                    long dt = Math.max(1L, event.getEventTime() - lastDragAt);
+                    dragVelocityY = (nowY - lastDragY) / dt;
+                    lastDragY = nowY;
+                    lastDragAt = event.getEventTime();
+                    float dy = Math.max(0f, nowY - dragStartY);
+                    panel.setTranslationY(dy);
+                    float h = Math.max(1f, panel.getHeight());
+                    panel.setAlpha(1f - Math.min(0.35f, (dy / h) * 0.45f));
+                    return true;
+                }
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL: {
+                    float dy = Math.max(0f, event.getRawY() - dragStartY);
+                    float threshold = Math.min(Ui.dpF(context, 120), Math.max(Ui.dpF(context, 64), panel.getHeight() * 0.28f));
+                    boolean flick = dy > Ui.dpF(context, 24) && dragVelocityY > 0.65f;
+                    if (dy >= threshold || flick) {
+                        dismiss();
+                    } else {
+                        panel.animate().translationY(0f).alpha(1f)
+                                .setDuration(Motion.duration(220))
+                                .setInterpolator(Motion.EMPHASIZED).start();
+                    }
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        });
     }
 
     /**
@@ -244,7 +302,11 @@ public final class Sheet extends Dialog {
         }
         setHostBlur(false);
         panel.animate().cancel();
-        panel.animate().translationY(Ui.dpF(context, 48)).alpha(0f)
+        float curY = panel.getTranslationY();
+        float endY = curY > 0f
+                ? Math.max(curY + Ui.dpF(context, 80), panel.getHeight())
+                : Ui.dpF(context, 48);
+        panel.animate().translationY(endY).alpha(0f)
                 .setDuration(Motion.duration(200))
                 .setInterpolator(Motion.STANDARD)
                 .withEndAction(() -> {

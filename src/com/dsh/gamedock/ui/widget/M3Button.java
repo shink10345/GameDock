@@ -24,7 +24,7 @@ public final class M3Button extends FrameLayout {
 
     private final TextView label;
     private final ImageView icon;
-    private final int style;
+    private int style;
     private final Theme theme;
 
     public M3Button(Context context, Theme theme, String text, int iconRes, int style) {
@@ -52,11 +52,22 @@ public final class M3Button extends FrameLayout {
         applyBackground();
         setClickable(true);
         setFocusable(true);
-        setForeground(Ui.circleRipple(theme, iconColor));
+        Ui.setRipple(this, iconColor, com.dsh.gamedock.ui.M3E.SHAPE_FULL);
         setMinimumHeight(Ui.dp(context, 52));
         setPadding(Ui.dp(context, 22), 0, Ui.dp(context, 22), 0);
         setContentDescription(text);
         Ui.pressScale(this);
+    }
+
+    public M3Button setStyle(int newStyle) {
+        if (this.style == newStyle) return this;
+        this.style = newStyle;
+        int c = textColor();
+        label.setTextColor(c);
+        if (icon != null) icon.setColorFilter(c);
+        applyBackground();
+        Ui.setRipple(this, c, com.dsh.gamedock.ui.M3E.SHAPE_FULL);
+        return this;
     }
 
     private int textColor() {
@@ -75,18 +86,19 @@ public final class M3Button extends FrameLayout {
     }
 
     private void applyBackground() {
+        int r = com.dsh.gamedock.ui.M3E.SHAPE_FULL;
         switch (style) {
             case FILLED:
-                setBackground(Ui.rounded(getContext(), theme.primary, 26));
+                setBackground(Ui.rounded(getContext(), theme.primary, r));
                 break;
             case TONAL:
-                setBackground(Ui.rounded(getContext(), theme.secondaryContainer, 26));
+                setBackground(Ui.rounded(getContext(), theme.secondaryContainer, r));
                 break;
             case DANGER:
-                setBackground(Ui.rounded(getContext(), theme.error, 26));
+                setBackground(Ui.rounded(getContext(), theme.error, r));
                 break;
             case OUTLINED:
-                setBackground(Ui.roundedStroke(getContext(), Color.TRANSPARENT, 26, theme.outline, 1));
+                setBackground(Ui.roundedStroke(getContext(), Color.TRANSPARENT, r, theme.outline, 1));
                 break;
             case TEXT:
             default:

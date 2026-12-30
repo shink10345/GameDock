@@ -170,8 +170,12 @@ public final class Ui {
     }
 
     public static void setRipple(View view, Theme theme, float radiusDp) {
+        setRipple(view, theme.onSurface, radiusDp);
+    }
+
+    public static void setRipple(View view, int rippleColor, float radiusDp) {
         view.setForeground(new RippleDrawable(
-                ColorStateList.valueOf(Theme.alpha(theme.onSurface, 0.12f)), null,
+                ColorStateList.valueOf(Theme.alpha(rippleColor, 0.14f)), null,
                 shapeMask(radiusDp, view.getContext())));
     }
 

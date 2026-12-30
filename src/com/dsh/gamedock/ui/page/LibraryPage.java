@@ -316,6 +316,10 @@ public final class LibraryPage extends FrameLayout {
         return scroll == null ? 0 : scroll.getScrollY();
     }
 
+    public void scrollToTop() {
+        if (scroll != null) scroll.smoothScrollTo(0, 0);
+    }
+
     public int currentScrollY() {
         return scroll.getScrollY();
     }
@@ -354,6 +358,7 @@ public final class LibraryPage extends FrameLayout {
 
     public void setActive(String pkg) {
         activePkg = pkg;
+        if (hero != null) hero.setActive(pkg);
         for (GameCard card : cards.values()) {
             card.setActive(card.game() != null && card.game().pkg.equals(pkg));
         }
@@ -782,7 +787,7 @@ public final class LibraryPage extends FrameLayout {
                     M3E.SHAPE_FULL));
             chip.setClickable(true);
             chip.setFocusable(true);
-            chip.setForeground(Ui.circleRipple(theme, theme.onSurface));
+            Ui.setRipple(chip, theme.onSurface, M3E.SHAPE_FULL);
             chip.setOnClickListener(v -> {
                 if (tag != null) {
                     tagFilter = tag;
@@ -845,15 +850,42 @@ public final class LibraryPage extends FrameLayout {
         }
     }
 
+    private int availableWidthPx() {
+        int w = getWidth();
+        if (w <= 0) w = getResources().getDisplayMetrics().widthPixels;
+        return Math.max(1, w - Ui.dp(getContext(), 32));
+    }
+
+    private int columnsForWidth(int totalWidthPx) {
+        float density = Math.max(1f, getResources().getDisplayMetrics().density);
+        float availDp = Math.max(1f, (totalWidthPx - Ui.dp(getContext(), 32)) / density);
+        if (cardStyle == GameCard.STYLE_COMPACT) {
+            return availDp >= 680f ? 2 : 1;
+        }
+        return Math.max(2, Math.min(4, (int) (availDp / 172f)));
+    }
+
     private int columns() {
-        return cardStyle == GameCard.STYLE_COMPACT ? 1 : 2;
+        int w = getWidth() > 0 ? getWidth() : getResources().getDisplayMetrics().widthPixels;
+        return columnsForWidth(w);
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (w <= 0 || w == oldw || grid == null) return;
+        int cols = columnsForWidth(w);
+        if (grid.getColumnCount() != cols || oldw > 0) {
+            grid.removeAllViews();
+            grid.setColumnCount(cols);
+            post(() -> render(false));
+        }
     }
 
     private GridLayout.LayoutParams cardParams() {
+        int cols = columns();
         int margin = Ui.dp(getContext(), 8);
-        int width = getResources().getDisplayMetrics().widthPixels
-                - Ui.dp(getContext(), 32) - margin * 2 * columns();
-        width /= columns();
+        int width = Math.max(1, (availableWidthPx() - margin * 2 * cols) / cols);
         GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
         lp.width = width;
         lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;

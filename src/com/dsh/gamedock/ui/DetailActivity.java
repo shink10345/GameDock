@@ -51,9 +51,12 @@ public final class DetailActivity extends Activity {
 
     private Theme theme;
     private String pkg;
+    private FrameLayout topBar;
     private TextView titleBar;
     private LinearLayout content;
     private ScrollView scroll;
+    private android.animation.ValueAnimator skeletonAnim;
+    private boolean renderedOnce;
     private int topInset;
     private int bottomInset;
     private GameDetail detail;
@@ -115,7 +118,7 @@ public final class DetailActivity extends Activity {
         // 这样打开过程中不会出现"详情页和背景叠在一起"的重影。
         sceneRoot = shell;
 
-        FrameLayout topBar = new FrameLayout(this);
+        topBar = new FrameLayout(this);
         topBar.setBackgroundColor(theme.surface);
         root.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56)));
@@ -131,6 +134,9 @@ public final class DetailActivity extends Activity {
         titleBar = Ui.text(this, "游戏详情", 18f, theme.onSurface, Typeface.BOLD);
         titleBar.setSingleLine(true);
         titleBar.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        // 首屏已有头部大标题，顶栏标题在滚过头部后再渐显，避免上下连着重复显示同一游戏名。
+        titleBar.setAlpha(0f);
+        titleBar.setTranslationY(Ui.dpF(this, 6));
         FrameLayout.LayoutParams titleLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.START | Gravity.CENTER_VERTICAL);
@@ -149,15 +155,15 @@ public final class DetailActivity extends Activity {
         scroll = new ScrollView(this);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOnScrollChangeListener((v, sx, sy, osx, osy) -> updateTopBarForScroll(sy));
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         content = Ui.column(this);
-        // 首帧就透明，避免 setContentView 后闪一帧完整页面（入场动画几乎看不见的元凶）。
-        content.setAlpha(0f);
         content.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), Ui.dp(this, 28));
         scroll.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        showSkeleton();
 
         Ui.listenInsets(root, (top, bottom) -> {
             topInset = top;
@@ -174,6 +180,63 @@ public final class DetailActivity extends Activity {
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::finish);
         }
         load();
+    }
+
+    private void updateTopBarForScroll(int scrollY) {
+        if (titleBar == null || topBar == null) return;
+        float start = Ui.dpF(this, 36);
+        float span = Ui.dpF(this, 60);
+        float t = Math.max(0f, Math.min(1f, (scrollY - start) / span));
+        titleBar.setAlpha(t);
+        titleBar.setTranslationY(Ui.dpF(this, 6) * (1f - t));
+        topBar.setBackgroundColor(Theme.blend(theme.surface, theme.surfaceContainer, t));
+    }
+
+    private void showSkeleton() {
+        stopSkeleton();
+        content.removeAllViews();
+        LinearLayout wrap = Ui.column(this);
+        LinearLayout hero = Ui.row(this);
+        hero.addView(com.dsh.gamedock.ui.widget.Skeleton.block(this, theme, M3E.SHAPE_L),
+                new LinearLayout.LayoutParams(Ui.dp(this, 84), Ui.dp(this, 84)));
+        LinearLayout heroRight = Ui.column(this);
+        LinearLayout.LayoutParams hrlp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        hrlp.leftMargin = Ui.dp(this, 18);
+        hero.addView(heroRight, hrlp);
+        heroRight.addView(com.dsh.gamedock.ui.widget.Skeleton.block(this, theme, M3E.SHAPE_XS),
+                new LinearLayout.LayoutParams(Ui.dp(this, 160), Ui.dp(this, 24)));
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 96), Ui.dp(this, 18));
+        subLp.topMargin = Ui.dp(this, 10);
+        heroRight.addView(com.dsh.gamedock.ui.widget.Skeleton.block(this, theme, M3E.SHAPE_FULL), subLp);
+        wrap.addView(hero);
+
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52));
+        barLp.topMargin = Ui.dp(this, 22);
+        wrap.addView(com.dsh.gamedock.ui.widget.Skeleton.block(this, theme, M3E.SHAPE_FULL), barLp);
+
+        LinearLayout.LayoutParams card1Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 120));
+        card1Lp.topMargin = Ui.dp(this, 18);
+        wrap.addView(com.dsh.gamedock.ui.widget.Skeleton.block(this, theme, Ui.RADIUS_SECTION), card1Lp);
+
+        LinearLayout.LayoutParams card2Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 164));
+        card2Lp.topMargin = Ui.dp(this, 12);
+        wrap.addView(com.dsh.gamedock.ui.widget.Skeleton.block(this, theme, Ui.RADIUS_SECTION), card2Lp);
+
+        content.addView(wrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        skeletonAnim = com.dsh.gamedock.ui.widget.Skeleton.pulse(wrap);
+    }
+
+    private void stopSkeleton() {
+        if (skeletonAnim != null) {
+            skeletonAnim.cancel();
+            skeletonAnim = null;
+        }
     }
 
     @Override
@@ -247,6 +310,7 @@ public final class DetailActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        stopSkeleton();
         super.onDestroy();
         io.shutdownNow();
     }
@@ -348,6 +412,7 @@ public final class DetailActivity extends Activity {
                 activePkg = finalActive;
                 latestUpdate = finalUpdate;
                 if (d == null || d.game == null) {
+                    stopSkeleton();
                     content.removeAllViews();
                     content.addView(Ui.text(this, "找不到这个游戏", 16f, theme.onSurfaceVariant,
                             Typeface.NORMAL));
@@ -781,13 +846,15 @@ public final class DetailActivity extends Activity {
     }
 
     private void render() {
+        stopSkeleton();
         Game game = detail.game;
         titleBar.setText(game.title);
+        updateTopBarForScroll(scroll == null ? 0 : scroll.getScrollY());
         content.removeAllViews();
 
         LinearLayout hero = Ui.row(this);
         FrameLayout iconBox = new FrameLayout(this);
-        iconBox.setBackground(Ui.rounded(this, theme.surfaceContainerLowest, 20));
+        iconBox.setBackground(Ui.rounded(this, theme.surfaceContainerLowest, M3E.SHAPE_L));
         iconBox.setClipToOutline(true);
         int iconSize = Ui.dp(this, 84);
         android.graphics.Bitmap bitmap = com.dsh.gamedock.util.AppIcons.load(this, game.pkg, iconSize);
@@ -816,8 +883,8 @@ public final class DetailActivity extends Activity {
         boolean known = !game.channelName.isEmpty();
         TextView chip = Ui.text(this, known ? game.channelName : "未知渠道", 11f,
                 theme.chipText(known), Typeface.BOLD);
-        chip.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3));
-        chip.setBackground(Ui.rounded(this, theme.chipBackground(known), 8));
+        chip.setPadding(Ui.dp(this, 10), Ui.dp(this, 3), Ui.dp(this, 10), Ui.dp(this, 3));
+        chip.setBackground(Ui.rounded(this, theme.chipBackground(known), M3E.SHAPE_FULL));
         tags.addView(chip);
         if (!game.versionName.isEmpty()) {
             TextView version = Ui.text(this, "v" + game.versionName, 11f,
@@ -842,62 +909,84 @@ public final class DetailActivity extends Activity {
         }
 
         if (game.tags != null && !game.tags.isEmpty()) {
-            TextView tagLine = Ui.text(this, game.tags, 12f, theme.primary, Typeface.NORMAL);
-            tagLine.setSingleLine(true);
-            tagLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams tglp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tglp.topMargin = Ui.dp(this, 8);
-            content.addView(tagLine, tglp);
+            com.dsh.gamedock.ui.widget.FlowLayout tagFlow =
+                    new com.dsh.gamedock.ui.widget.FlowLayout(this);
+            int addedTags = 0;
+            for (String rawTag : game.tags.split("[,，;；]")) {
+                String t = rawTag.trim();
+                if (t.isEmpty()) continue;
+                TextView tagChip = Ui.text(this, "#" + t, 11.5f,
+                        theme.onSecondaryContainer, Typeface.BOLD);
+                tagChip.setPadding(Ui.dp(this, 10), Ui.dp(this, 4),
+                        Ui.dp(this, 10), Ui.dp(this, 4));
+                tagChip.setBackground(Ui.rounded(this, theme.secondaryContainer, M3E.SHAPE_FULL));
+                tagFlow.addView(tagChip);
+                addedTags++;
+            }
+            if (addedTags > 0) {
+                LinearLayout.LayoutParams tglp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                tglp.topMargin = Ui.dp(this, 10);
+                content.addView(tagFlow, tglp);
+            }
         }
 
-        // 收藏 / 置顶 / 编辑
+        // 收藏 / 置顶 / 编辑：就地切换胶囊选中态与文案，不触发整页重建闪烁。
         LinearLayout manage = Ui.row(this);
-        manage.setBackground(Ui.rounded(this, theme.surfaceContainerHigh, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        manage.setBackground(Ui.rounded(this, theme.surfaceContainerHigh, M3E.SHAPE_FULL));
         manage.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
-        M3Button favorite = new M3Button(this, theme,
-                game.favorite ? "已收藏" : "收藏", Icons.of("star"), M3Button.TEXT);
+        final M3Button favorite = new M3Button(this, theme,
+                game.favorite ? "已收藏" : "收藏", Icons.of("star"),
+                game.favorite ? M3Button.TONAL : M3Button.TEXT);
+        favorite.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
         favorite.setTag("group");
         favorite.setOnClickListener(v -> {
-            final boolean nextFav = !game.favorite;
+            game.favorite = !game.favorite;
+            final boolean nextFav = game.favorite;
+            favorite.setText(nextFav ? "已收藏" : "收藏")
+                    .setStyle(nextFav ? M3Button.TONAL : M3Button.TEXT);
             io.execute(() -> LibraryRepository.get(this).setFavorite(game.pkg, nextFav));
-            // 先给一次"按下去弹一下"的反馈，再刷新（刷新会重建按钮）。
-            Motion.spring(1f, 1.14f, 0.6f, 620f, value -> {
+            Motion.spring(1f, 1.09f, 0.6f, 620f, value -> {
                 v.setScaleX(value);
                 v.setScaleY(value);
-            }, () -> Motion.spring(1.14f, 1f, 0.7f, 480f, value -> {
+            }, () -> Motion.spring(1.09f, 1f, 0.7f, 480f, value -> {
                 v.setScaleX(value);
                 v.setScaleY(value);
             }, null));
-            v.postDelayed(() -> {
-                // 页面已经在关/已销毁时不要再刷新，否则会和退出动画抢资源。
-                if (isFinishing() || isDestroyed() || closing) return;
-                load();
-            }, Motion.duration(220));
         });
-        M3Button pinned = new M3Button(this, theme,
-                game.pinned ? "已置顶" : "置顶", Icons.of("pin"), M3Button.TEXT);
+        final M3Button pinned = new M3Button(this, theme,
+                game.pinned ? "已置顶" : "置顶", Icons.of("pin"),
+                game.pinned ? M3Button.TONAL : M3Button.TEXT);
+        pinned.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
         pinned.setOnClickListener(v -> {
-            final boolean nextPin = !game.pinned;
-            io.execute(() -> {
-                LibraryRepository.get(this).setPinned(game.pkg, nextPin);
-                runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed() && !closing) load();
-                });
-            });
+            game.pinned = !game.pinned;
+            final boolean nextPin = game.pinned;
+            pinned.setText(nextPin ? "已置顶" : "置顶")
+                    .setStyle(nextPin ? M3Button.TONAL : M3Button.TEXT);
+            io.execute(() -> LibraryRepository.get(this).setPinned(game.pkg, nextPin));
+            Motion.spring(1f, 1.09f, 0.6f, 620f, value -> {
+                v.setScaleX(value);
+                v.setScaleY(value);
+            }, () -> Motion.spring(1.09f, 1f, 0.7f, 480f, value -> {
+                v.setScaleX(value);
+                v.setScaleY(value);
+            }, null));
         });
         M3Button edit = new M3Button(this, theme, "编辑", Icons.of("edit"), M3Button.TEXT);
+        edit.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
         edit.setOnClickListener(v -> GameEditSheet.show(this, theme, game, this::load));
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
                 0, Ui.dp(this, 44), 1f);
         mlp.leftMargin = Ui.dp(this, 2);
         mlp.rightMargin = Ui.dp(this, 2);
         manage.addView(favorite, mlp);
-        manage.addView(pinned, new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1f));
+        LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1f);
+        pinLp.rightMargin = Ui.dp(this, 2);
+        manage.addView(pinned, pinLp);
         manage.addView(edit, new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1f));
         LinearLayout.LayoutParams manageLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        manageLp.topMargin = Ui.dp(this, 8);
+        manageLp.topMargin = Ui.dp(this, 10);
         content.addView(manage, manageLp);
 
         // 启动按钮（M3E 分裂按钮：主操作 + 右侧更多操作）
@@ -920,7 +1009,7 @@ public final class DetailActivity extends Activity {
         launch.setOnMenu(v -> showSecondary());
         LinearLayout.LayoutParams launchLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 54));
-        launchLp.topMargin = Ui.dp(this, 20);
+        launchLp.topMargin = Ui.dp(this, 16);
         content.addView(launch, launchLp);
 
         if (playing) {
@@ -935,11 +1024,11 @@ public final class DetailActivity extends Activity {
         // 商店可更新：商店版本高于已安装版本。
         if (com.dsh.gamedock.core.Features.UPDATES && game.hasStoreUpdate()) {
             LinearLayout storeCard = Ui.row(this);
-            storeCard.setBackground(Ui.rounded(this, theme.primaryContainer, 16));
+            storeCard.setBackground(Ui.rounded(this, theme.primaryContainer, M3E.SHAPE_M));
             storeCard.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
             storeCard.setClickable(true);
             storeCard.setFocusable(true);
-            storeCard.setForeground(Ui.circleRipple(theme, theme.onPrimaryContainer));
+            Ui.setRipple(storeCard, theme.onPrimaryContainer, M3E.SHAPE_M);
             storeCard.setOnClickListener(v -> openStore(game));
             storeCard.addView(Ui.icon(this, Icons.of("download"), 20, theme.onPrimaryContainer));
             LinearLayout storeTexts = Ui.column(this);
@@ -973,11 +1062,11 @@ public final class DetailActivity extends Activity {
         // 版本更新提示：已在 load() 后台标记已读，这里直接渲染。
         if (latestUpdate != null) {
             LinearLayout updateCard = Ui.row(this);
-            updateCard.setBackground(Ui.rounded(this, theme.secondaryContainer, 16));
+            updateCard.setBackground(Ui.rounded(this, theme.secondaryContainer, M3E.SHAPE_M));
             updateCard.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
             updateCard.setClickable(true);
             updateCard.setFocusable(true);
-            updateCard.setForeground(Ui.circleRipple(theme, theme.onSecondaryContainer));
+            Ui.setRipple(updateCard, theme.onSecondaryContainer, M3E.SHAPE_M);
             updateCard.setOnClickListener(v -> openStore(game));
             updateCard.addView(Ui.icon(this, Icons.of("sync"), 20, theme.onSecondaryContainer));
             LinearLayout updateTexts = Ui.column(this);
@@ -1037,13 +1126,27 @@ public final class DetailActivity extends Activity {
         chartHead.addView(Ui.text(this, "最近 7 天", 14f, theme.onSurface, Typeface.BOLD),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         long weekTotal = sum(detail.week);
-        chartHead.addView(Ui.text(this, weekTotal <= 0 ? "暂无游玩记录"
-                        : "合计 " + TimeText.compact(weekTotal), 11f,
-                theme.onSurfaceVariant, Typeface.NORMAL));
+        final String defaultWeekSummary = weekTotal <= 0 ? "暂无游玩记录"
+                : "合计 " + TimeText.compact(weekTotal);
+        final TextView chartSummary = Ui.text(this, defaultWeekSummary, 11.5f,
+                theme.onSurfaceVariant, Typeface.NORMAL);
+        chartHead.addView(chartSummary);
         chartCard.addView(chartHead, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final String[] weekLabels = LibraryRepository.get(this).weekLabels();
+        final long[] weekValues = detail.week;
         BarChart chart = new BarChart(this, theme);
-        chart.setData(detail.week, LibraryRepository.get(this).weekLabels());
+        chart.setData(weekValues, weekLabels);
+        chart.setOnSelect(index -> {
+            if (index >= 0 && index < weekValues.length && index < weekLabels.length) {
+                long ms = weekValues[index];
+                chartSummary.setText(weekLabels[index] + " · "
+                        + (ms <= 0 ? "无记录" : TimeText.precise(ms)));
+                chartSummary.setTextColor(ms > 0 ? theme.primary : theme.onSurfaceVariant);
+                chartSummary.setTypeface(Typeface.create("sans-serif",
+                        ms > 0 ? Typeface.BOLD : Typeface.NORMAL));
+            }
+        });
         LinearLayout.LayoutParams chartLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 128));
         chartLp.topMargin = Ui.dp(this, 4);
@@ -1170,8 +1273,15 @@ public final class DetailActivity extends Activity {
         content.addView(hide, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        boolean animateEnter = !renderedOnce || switching;
+        renderedOnce = true;
         switching = false;
-        content.post(this::playEnter);
+        if (animateEnter) {
+            content.post(this::playEnter);
+        } else {
+            content.setAlpha(1f);
+            content.setTranslationY(0f);
+        }
     }
 
     /** 全部游玩记录：先在后台取齐数据，再建 Sheet 展示（避免主线程查库与空面板闪烁）。 */
