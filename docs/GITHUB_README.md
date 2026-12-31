@@ -3,12 +3,35 @@
 > 一个本地优先的 Android 游戏管理器：自动识别已安装的游戏与渠道，一键启动，记录**真实游玩时长**，
 > 并把时间变成能看懂的数据。界面使用 Material 3 Expressive 设计，纯 Java 自绘，无第三方 UI 框架。
 
-**当前版本：0.47.8（versionCode 430）** · 最低 Android 8.0（API 26） · 目标 Android 15（API 35）
+**当前版本：0.48.0（versionCode 432）** · 最低 Android 8.0（API 26） · 目标 Android 15（API 35）
 
 [⬇️ 下载最新版本](https://github.com/shink10345/GameDock/releases/latest) ·
 [📄 更新记录](https://github.com/shink10345/GameDock/releases) ·
 [🐞 反馈问题](https://github.com/shink10345/GameDock/issues) ·
 [🛠 开发文档](docs/DEVELOPMENT.md)
+
+---
+
+### 2026 年度总结：都是谁写的
+
+这个项目是好几个 AI 接力写出来的。截至 2026 年 12 月 31 日，
+按干活多少大致排个序，主要有这些模型参与过：
+
+| 顺序 | 模型 |
+|---|---|
+| 1 | DeepSeek V4.1 Flash（1017 / 1214） |
+| 2 | Gemini Hydrogen / Helium / Neon |
+| 3 | ChatGPT 6.2 Astra / 6.3 Astra |
+| 4 | Kimi K3.2 Pro / K3.2 Flash |
+| 5 | Muse Spark 1.3 |
+| 6 | Claude Opus 5.5（账号已被封，所以排最后） |
+
+排序只是个大概，不代表谁写的代码占多少。有的负责写功能，
+有的负责构建打包和发版，有的负责界面打磨，轮着来。
+
+维护者本人只提了最开始的需求，后面基本是 AI 自己看着进度往前写。
+维护者参与的主要环节是喂钱（给各家模型充额度），偶尔验收一下。
+提交也都是 AI 以维护者的账号落的，所以提交记录里看不出到底是谁写的。
 
 ---
 
