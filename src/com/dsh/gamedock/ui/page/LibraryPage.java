@@ -202,6 +202,8 @@ public final class LibraryPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         banner = buildPermissionBanner(context);
+        // 初始即按真实授权状态显示，避免先渲染横幅、数据到达后再收起导致整页上跳。
+        banner.setVisibility(com.dsh.gamedock.track.UsageAccess.has(context) ? GONE : VISIBLE);
         content.addView(banner);
         updateBanner = buildUpdateBanner(context);
         updateBanner.setVisibility(GONE);

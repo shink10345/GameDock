@@ -456,12 +456,11 @@ public final class MainActivity extends Activity implements Host {
         } else if (motion == 2) {
             cancelReveal();
             contentHost.setCurrent(index, false);
-            float dy = Ui.dp(this, 10);
             in.setAlpha(0f);
             in.setScaleX(0.94f);
             in.setScaleY(0.94f);
-            in.setTranslationY(dy);
-            in.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+            in.setTranslationY(0f);
+            in.animate().alpha(1f).scaleX(1f).scaleY(1f)
                     .setDuration(Motion.duration(280)).setInterpolator(Motion.EMPHASIZED).start();
         } else {
             // 滑动：交给 pager，沿着页面方向滑过去。

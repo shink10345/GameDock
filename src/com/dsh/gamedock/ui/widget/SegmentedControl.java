@@ -48,14 +48,15 @@ public final class SegmentedControl extends FrameLayout {
         this.selected = Math.max(0, Math.min(labels.length - 1, initial));
         this.listener = listener;
 
-        setBackground(Ui.rounded(context, theme.surfaceContainerHigh,
-                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        // 轨道与描边按实际高度画半圆胶囊：999dp 的 GradientDrawable 圆角在部分 HWUI
+        // 上会偶发不绘制，导致统计页时间滑条“边框消失”。
+        setBackground(new Pill(theme.surfaceContainerHigh,
+                Theme.alpha(theme.outlineVariant, theme.dark ? 0.65f : 0.8f), Ui.dpF(context, 1)));
         int pad = Ui.dp(context, 4);
         setPadding(pad, pad, pad, pad);
 
         indicator = new View(context);
-        indicator.setBackground(Ui.rounded(context, fillColor(theme),
-                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        indicator.setBackground(new Pill(fillColor(theme), Color.TRANSPARENT, 0f));
         A11y.decorative(indicator);
         addView(indicator, new LayoutParams(0, Ui.dp(context, 36)));
 
@@ -201,6 +202,8 @@ public final class SegmentedControl extends FrameLayout {
             indicatorAnimator.cancel();
             indicatorAnimator = null;
         }
+        // 监听器已移除，onAnimationEnd 不会执行：这里手动复原形变，避免滑块卡在压扁状态。
+        indicator.setScaleY(1f);
     }
 
     @Override
@@ -217,4 +220,42 @@ public final class SegmentedControl extends FrameLayout {
         }
     }
 
+    /** 按自身高度取半径的胶囊背景，可选描边。 */
+    private static final class Pill extends android.graphics.drawable.Drawable {
+        private final android.graphics.Paint fill = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint stroke = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF rect = new android.graphics.RectF();
+        private final float strokeWidth;
+
+        Pill(int fillColor, int strokeColor, float strokeWidth) {
+            this.strokeWidth = strokeWidth;
+            fill.setColor(fillColor);
+            stroke.setStyle(android.graphics.Paint.Style.STROKE);
+            stroke.setStrokeWidth(strokeWidth);
+            stroke.setColor(strokeColor);
+        }
+
+        @Override
+        public void draw(android.graphics.Canvas canvas) {
+            android.graphics.Rect b = getBounds();
+            if (b.width() <= 0 || b.height() <= 0) return;
+            float half = strokeWidth / 2f;
+            rect.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
+            float r = rect.height() / 2f;
+            canvas.drawRoundRect(rect, r, r, fill);
+            if (strokeWidth > 0f && Color.alpha(stroke.getColor()) > 0) {
+                canvas.drawRoundRect(rect, r, r, stroke);
+            }
+        }
+
+        @Override
+        public void getOutline(android.graphics.Outline outline) {
+            android.graphics.Rect b = getBounds();
+            outline.setRoundRect(b, b.height() / 2f);
+        }
+
+        @Override public void setAlpha(int alpha) { fill.setAlpha(alpha); invalidateSelf(); }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { fill.setColorFilter(cf); invalidateSelf(); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
 }

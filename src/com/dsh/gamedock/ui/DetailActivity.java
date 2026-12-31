@@ -114,7 +114,7 @@ public final class DetailActivity extends Activity {
         this.windowRoot = windowRoot;
         this.surfaceLayer = surface;
         Ui.edgeToEdge(this, theme);
-        // 入场：窗口底色从第一帧就是不透明的（不透视游戏库），只让内容淡入上浮，
+        // 入场：窗口底色从第一帧就是不透明的（不透视游戏库），只让内容原位淡入（不做位移，避免打开时上跳），
         // 这样打开过程中不会出现"详情页和背景叠在一起"的重影。
         sceneRoot = shell;
 
@@ -348,16 +348,16 @@ public final class DetailActivity extends Activity {
     }
 
     /**
-     * 入场：只让内容淡入上浮。
+     * 入场：只让内容原位淡入（不做位移，避免打开时上跳）。
      *
      * <p>这里刻意**不做**页面缩放、表面层淡入——表面层从第一帧就是不透明的，
      * 整个入场过程不会看到上一页。</p>
      */
     private void playEnter() {
         if (content == null) return;
-        content.setAlpha(0f);
-        content.setTranslationY(Ui.dpF(this, 14));
-        content.animate().alpha(1f).translationY(0f)
+        content.animate().cancel();
+        content.setTranslationY(0f);
+        content.animate().alpha(1f)
                 .setDuration(Motion.duration(240))
                 .setInterpolator(Motion.STANDARD).start();
     }
@@ -1277,6 +1277,9 @@ public final class DetailActivity extends Activity {
         renderedOnce = true;
         switching = false;
         if (animateEnter) {
+            // 先同步隐藏，避免真实内容先闪一帧再被下移、随后“上跳”。
+            content.setAlpha(0f);
+            content.setTranslationY(0f);
             content.post(this::playEnter);
         } else {
             content.setAlpha(1f);

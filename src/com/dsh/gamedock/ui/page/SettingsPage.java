@@ -312,9 +312,9 @@ public final class SettingsPage extends FrameLayout {
         target.animate().cancel();
         if (animate && previous != index) {
             boolean back = index < 0 || (previous >= 0 && index < previous);
-            float from = Ui.dpF(getContext(), back ? -10 : 16);
+            // 只做淡入+轻微缩放，不做纵向位移，避免打开子页时“上跳”。
             target.setAlpha(0f);
-            target.setTranslationY(from);
+            target.setTranslationY(0f);
             target.setScaleX(back ? 1.02f : 0.98f);
             target.setScaleY(back ? 1.02f : 0.98f);
             target.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)

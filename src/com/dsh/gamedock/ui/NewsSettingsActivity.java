@@ -97,7 +97,7 @@ public final class NewsSettingsActivity extends Activity {
 
         View enter = column;
         enter.setAlpha(0f);
-        enter.setTranslationY(Ui.dpF(this, 14));
+        enter.setTranslationY(0f);
         enter.animate().alpha(1f).translationY(0f)
                 .setDuration(Motion.duration(220))
                 .setInterpolator(Motion.STANDARD).start();

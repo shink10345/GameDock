@@ -55,6 +55,13 @@ public final class SwipePager extends FrameLayout {
     private View touchExclusion;
     private boolean skipGesture;
 
+    /** 手势切页开关：默认关闭，只允许底栏点击（{@link #setCurrent}）切换页面。 */
+    private boolean swipeEnabled = false;
+
+    public void setSwipeEnabled(boolean enabled) {
+        swipeEnabled = enabled;
+    }
+
     public SwipePager(Context context) {
         super(context);
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
@@ -152,6 +159,7 @@ public final class SwipePager extends FrameLayout {
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
+        if (!swipeEnabled) return false;
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = ev.getX();
@@ -186,6 +194,7 @@ public final class SwipePager extends FrameLayout {
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
+        if (!swipeEnabled) return false;
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = ev.getX();

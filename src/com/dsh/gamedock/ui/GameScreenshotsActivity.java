@@ -315,7 +315,7 @@ public final class GameScreenshotsActivity extends Activity {
         columnView.setAlpha(0f);
         columnView.setScaleX(0.97f);
         columnView.setScaleY(0.97f);
-        columnView.setTranslationY(Ui.dp(this, 16));
+        columnView.setTranslationY(0f);
         columnView.post(() -> {
             if (closing) return;
             long dur = Motion.duration(ENTER_BASE_MS);
