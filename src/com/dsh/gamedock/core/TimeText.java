@@ -147,4 +147,20 @@ public final class TimeText {
         if (day.equals(today.minusDays(1))) return "昨天";
         return MD.format(Instant.ofEpochMilli(ts).atZone(zone));
     }
+
+    /** 21:05 */
+    public static String hm(long ts) {
+        if (ts <= 0) return "—";
+        return HM.format(Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()));
+    }
+
+    /** 21:05 – 21:40 / 21:05 开始 · 进行中 */
+    public static String span(long start, long end, boolean open) {
+        if (start <= 0) return "—";
+        if (open) return hm(start) + " 开始 · 进行中";
+        long safeEnd = Math.max(start, end);
+        String a = hm(start);
+        String b = hm(safeEnd);
+        return a.equals(b) ? a : (a + " – " + b);
+    }
 }

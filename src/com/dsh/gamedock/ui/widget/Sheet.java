@@ -48,11 +48,16 @@ public final class Sheet extends Dialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         panel = Ui.column(context);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(theme.surfaceContainerLow);
-        float r = Ui.dpF(context, com.dsh.gamedock.ui.M3E.SHAPE_XL);
-        bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-        panel.setBackground(bg);
+        if (theme.liquidGlass) {
+            panel.setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.sheetDrawable(
+                    context, theme, com.dsh.gamedock.ui.M3E.SHAPE_XL));
+        } else {
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(theme.surfaceContainerLow);
+            float r = Ui.dpF(context, com.dsh.gamedock.ui.M3E.SHAPE_XL);
+            bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+            panel.setBackground(bg);
+        }
         panel.setPadding(Ui.dp(context, 20), 0, Ui.dp(context, 20), Ui.dp(context, 12));
 
         LinearLayout dragHeader = Ui.column(context);
@@ -348,7 +353,7 @@ public final class Sheet extends Dialog {
         android.view.View decor = ((android.app.Activity) context).getWindow().getDecorView();
         if (decor == null) return;
         try {
-            boolean apply = on && com.dsh.gamedock.data.Prefs.get().frostedGlass();
+            boolean apply = on && (theme.liquidGlass || com.dsh.gamedock.data.Prefs.get().frostedGlass());
             decor.setRenderEffect(apply
                     ? android.graphics.RenderEffect.createBlurEffect(
                             Ui.dpF(context, 18), Ui.dpF(context, 18),

@@ -133,7 +133,7 @@ public final class GameScreenshotsActivity extends Activity {
 
         // 遮罩层：进入/退出时单独淡入淡出，避免半透明窗口整页透出背后的详情页。
         maskView = new View(this);
-        maskView.setBackgroundColor(theme.surface);
+        Ui.applyWindowBackdrop(maskView, theme);
         root.addView(maskView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -143,7 +143,7 @@ public final class GameScreenshotsActivity extends Activity {
         columnView = column;
 
         LinearLayout header = Ui.column(this);
-        header.setBackgroundColor(theme.surface);
+        Ui.applyHeaderSurface(header, theme);
         LinearLayout titleRow = Ui.row(this);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         View back = Ui.iconButton(this, theme, Icons.of("back"), 22,

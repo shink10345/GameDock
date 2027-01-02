@@ -92,9 +92,12 @@ public final class NewsPage extends FrameLayout {
     private final View centerUnreadDot;
     private final TextView centerLabel;
     private final ImageView refreshIcon;
+    private final HorizontalScrollView chipScroll;
     private final LinearLayout chipsBar;
-    private final List<TextView> chipViews = new ArrayList<>();
+    private final List<ChipHolder> chipHolders = new ArrayList<>();
     private final List<String> chipKeys = new ArrayList<>();
+    private final java.util.Map<String, String> gamePkgMap = new java.util.HashMap<>();
+    private final java.util.Map<String, Integer> gameUnreadMap = new java.util.HashMap<>();
     private final View bottomScrim;
     private View snackView;
 
@@ -161,7 +164,7 @@ public final class NewsPage extends FrameLayout {
         this.fixedGame = initialGame == null ? "" : initialGame.trim();
         this.selectedGame = this.fixedGame;
 
-        setBackgroundColor(theme.surface);
+        setBackgroundColor(theme.liquidGlass ? android.graphics.Color.TRANSPARENT : theme.surface);
 
         // 0. 全屏沉浸式滚动信息流
         scroll = new ScrollView(ctx);
@@ -176,13 +179,13 @@ public final class NewsPage extends FrameLayout {
 
         // 1. 顶部渐隐遮罩（覆盖悬浮控制行 + 筛选芯片行）
         topScrim = new View(ctx);
-        topScrim.setBackground(makeVerticalScrim(theme.surface, true));
+        topScrim.setBackground(makeVerticalScrim(theme.surface, true, theme.liquidGlass));
         topScrim.setClickable(false);
         topScrim.setFocusable(false);
         A11y.decorative(topScrim);
-        addView(topScrim, new LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(ctx, 118), Gravity.TOP));
+        addView(topScrim, new LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(ctx, 122), Gravity.TOP));
 
-        // 2. 顶部悬浮层：第一行（左菜单/返回 + 居中状态胶囊 + 右刷新），第二行（横向一键筛选芯片）
+        // 2. 顶部悬浮层：第一行（左菜单/返回 + 居中状态胶囊 + 右刷新），第二行（横向带图标游戏筛选栏）
         topOverlay = Ui.column(ctx);
         addView(topOverlay, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
@@ -202,11 +205,17 @@ public final class NewsPage extends FrameLayout {
         leftLp.leftMargin = Ui.dp(ctx, 16);
         topRow.addView(leftBtn, leftLp);
 
-        // 居中悬浮状态胶囊：点击平滑回顶，平时显示「资讯」与未读数或实时状态
-        centerPill = new FrameLayout(ctx);
-        centerPill.setBackground(floatingSurfaceDrawable(M3E.SHAPE_FULL));
-        centerPill.setElevation(Ui.dp(ctx, 2));
-        centerPill.setClipToOutline(true);
+        // 居中悬浮状态胶囊：点击平滑回顶；液态玻璃模式下支持实时 AGSL 光学折射
+        if (theme.liquidGlass) {
+            GlassPillFrame glassPill = new GlassPillFrame(ctx, theme, M3E.SHAPE_FULL);
+            glassPill.attachBackdrop(scroll);
+            centerPill = glassPill;
+        } else {
+            centerPill = new FrameLayout(ctx);
+            centerPill.setBackground(floatingSurfaceDrawable(M3E.SHAPE_FULL));
+            centerPill.setElevation(Ui.dp(ctx, 2));
+            centerPill.setClipToOutline(true);
+        }
         Ui.setRipple(centerPill, theme, M3E.SHAPE_FULL);
         centerPill.setClickable(true);
         centerPill.setFocusable(true);
@@ -251,12 +260,12 @@ public final class NewsPage extends FrameLayout {
         rightLp.rightMargin = Ui.dp(ctx, 16);
         topRow.addView(rightBtn, rightLp);
 
-        // 第二行：顶栏直接放横向游戏筛选芯片（全部 / 未读 / 各游戏）
-        HorizontalScrollView chipScroll = new HorizontalScrollView(ctx);
+        // 第二行：顶栏横向游戏筛选栏（全部 / 未读 | 带游戏图标与未读角标的游戏胶囊）
+        chipScroll = new HorizontalScrollView(ctx);
         chipScroll.setHorizontalScrollBarEnabled(false);
         chipScroll.setOverScrollMode(OVER_SCROLL_NEVER);
         chipScroll.setClipToPadding(false);
-        chipScroll.setPadding(Ui.dp(ctx, 16), Ui.dp(ctx, 4), Ui.dp(ctx, 16), Ui.dp(ctx, 6));
+        chipScroll.setPadding(Ui.dp(ctx, 16), Ui.dp(ctx, 4), Ui.dp(ctx, 16), Ui.dp(ctx, 8));
         chipsBar = Ui.row(ctx);
         chipsBar.setGravity(Gravity.CENTER_VERTICAL);
         chipScroll.addView(chipsBar, new LayoutParams(
@@ -265,7 +274,7 @@ public final class NewsPage extends FrameLayout {
 
         // 3. 底部轻微渐隐遮罩
         bottomScrim = new View(ctx);
-        bottomScrim.setBackground(makeVerticalScrim(theme.surface, false));
+        bottomScrim.setBackground(makeVerticalScrim(theme.surface, false, theme.liquidGlass));
         bottomScrim.setClickable(false);
         bottomScrim.setFocusable(false);
         A11y.decorative(bottomScrim);
@@ -293,14 +302,14 @@ public final class NewsPage extends FrameLayout {
     }
 
     private void applyPadding() {
-        int topHeader = insetTop + Ui.dp(ctx, 98);
+        int topHeader = insetTop + Ui.dp(ctx, 102);
         if (list != null) {
             list.setPadding(0, topHeader, 0, insetBottom + Ui.dp(ctx, 20));
         }
         topOverlay.setPadding(0, insetTop + Ui.dp(ctx, 4), 0, 0);
         LayoutParams scrimLp = (LayoutParams) topScrim.getLayoutParams();
         if (scrimLp != null) {
-            scrimLp.height = insetTop + Ui.dp(ctx, 118);
+            scrimLp.height = insetTop + Ui.dp(ctx, 122);
             topScrim.setLayoutParams(scrimLp);
         }
         LayoutParams bScrimLp = (LayoutParams) bottomScrim.getLayoutParams();
@@ -437,16 +446,26 @@ public final class NewsPage extends FrameLayout {
     // ------------------------------------------------------------------
 
     private Drawable floatingSurfaceDrawable(float radiusDp) {
+        if (theme.liquidGlass) {
+            return com.dsh.gamedock.ui.theme.LiquidGlass.pillDrawable(ctx, theme, radiusDp);
+        }
         int bg = Theme.alpha(theme.surfaceContainerHigh, theme.dark ? 0.90f : 0.95f);
         int stroke = Theme.alpha(theme.outlineVariant, theme.dark ? 0.42f : 0.65f);
         return Ui.roundedStroke(ctx, bg, radiusDp, stroke, 0.5f);
     }
 
     private FrameLayout makeFloatingCircleButton(int iconRes, String desc, OnClickListener listener) {
-        FrameLayout box = new FrameLayout(ctx);
-        box.setBackground(floatingSurfaceDrawable(M3E.SHAPE_FULL));
-        box.setElevation(Ui.dp(ctx, 2));
-        box.setClipToOutline(true);
+        FrameLayout box;
+        if (theme.liquidGlass) {
+            GlassPillFrame glassBtn = new GlassPillFrame(ctx, theme, M3E.SHAPE_FULL);
+            glassBtn.attachBackdrop(scroll);
+            box = glassBtn;
+        } else {
+            box = new FrameLayout(ctx);
+            box.setBackground(floatingSurfaceDrawable(M3E.SHAPE_FULL));
+            box.setElevation(Ui.dp(ctx, 2));
+            box.setClipToOutline(true);
+        }
         box.setForeground(Ui.circleRipple(theme, theme.onSurface));
         box.setClickable(true);
         box.setFocusable(true);
@@ -462,9 +481,9 @@ public final class NewsPage extends FrameLayout {
         return box;
     }
 
-    private static Drawable makeVerticalScrim(int surfaceColor, boolean topDown) {
-        int solid = Theme.alpha(surfaceColor, 1f);
-        int mid = Theme.alpha(surfaceColor, topDown ? 0.92f : 0.58f);
+    private static Drawable makeVerticalScrim(int surfaceColor, boolean topDown, boolean liquidGlass) {
+        int solid = Theme.alpha(surfaceColor, liquidGlass ? (topDown ? 0.72f : 0.42f) : 1f);
+        int mid = Theme.alpha(surfaceColor, liquidGlass ? (topDown ? 0.36f : 0.16f) : (topDown ? 0.92f : 0.58f));
         int clear = Theme.alpha(surfaceColor, 0f);
         GradientDrawable gd = new GradientDrawable(
                 topDown ? GradientDrawable.Orientation.TOP_BOTTOM
@@ -472,6 +491,61 @@ public final class NewsPage extends FrameLayout {
                 new int[]{solid, mid, clear});
         gd.setGradientType(GradientDrawable.LINEAR_GRADIENT);
         return gd;
+    }
+
+    /** 液态玻璃模式下的顶部悬浮光学折射胶囊。 */
+    private static final class GlassPillFrame extends FrameLayout {
+        private final com.dsh.gamedock.ui.theme.LiquidGlass.BackdropLens lens;
+
+        GlassPillFrame(Context context, Theme theme, float radiusDp) {
+            super(context);
+            this.lens = new com.dsh.gamedock.ui.theme.LiquidGlass.BackdropLens(this, theme, radiusDp);
+            setWillNotDraw(false);
+        }
+
+        void attachBackdrop(View source) {
+            lens.setSource(source);
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            lens.onAttachedToWindow();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            lens.onDetachedFromWindow();
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            lens.draw(canvas);
+            super.onDraw(canvas);
+        }
+    }
+
+    private static final class ChipHolder {
+        final String key;
+        final LinearLayout root;
+        final View dot;
+        final ImageView iconView;
+        final TextView initialView;
+        final TextView label;
+        final TextView badge;
+        String boundPkg = "";
+
+        ChipHolder(String key, LinearLayout root, View dot, ImageView iconView,
+                   TextView initialView, TextView label, TextView badge) {
+            this.key = key;
+            this.root = root;
+            this.dot = dot;
+            this.iconView = iconView;
+            this.initialView = initialView;
+            this.label = label;
+            this.badge = badge;
+        }
     }
 
     private void buildChips(LinkedHashSet<String> gameSet) {
@@ -486,27 +560,95 @@ public final class NewsPage extends FrameLayout {
         if (!keys.equals(chipKeys)) {
             chipKeys.clear();
             chipKeys.addAll(keys);
-            chipViews.clear();
+            chipHolders.clear();
             chipsBar.removeAllViews();
             for (int i = 0; i < keys.size(); i++) {
-                TextView chip = makeTopChip(keys.get(i));
+                String key = keys.get(i);
+                // 在「全部 / 未读」快捷筛选与具体游戏胶囊之间加一根柔和竖分隔线，层次更清楚。
+                if (i == 2 && key.startsWith("G:")) {
+                    View sep = new View(ctx);
+                    sep.setBackgroundColor(Theme.alpha(theme.outlineVariant, theme.dark ? 0.45f : 0.65f));
+                    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                            Math.max(1, Ui.dp(ctx, 1)), Ui.dp(ctx, 18));
+                    slp.leftMargin = Ui.dp(ctx, 10);
+                    slp.rightMargin = Ui.dp(ctx, 2);
+                    chipsBar.addView(sep, slp);
+                }
+                ChipHolder holder = makeTopChip(key);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        LayoutParams.WRAP_CONTENT, Ui.dp(ctx, 32));
+                        LayoutParams.WRAP_CONTENT, Ui.dp(ctx, 34));
                 if (i > 0) lp.leftMargin = Ui.dp(ctx, 8);
-                chipsBar.addView(chip, lp);
-                chipViews.add(chip);
+                chipsBar.addView(holder.root, lp);
+                chipHolders.add(holder);
             }
         }
         updateChips();
     }
 
-    private TextView makeTopChip(final String key) {
-        TextView chip = Ui.text(ctx, "", 12.5f, theme.onSurfaceVariant, Typeface.BOLD);
-        chip.setSingleLine(true);
-        chip.setGravity(Gravity.CENTER);
-        chip.setPadding(Ui.dp(ctx, 13), 0, Ui.dp(ctx, 13), 0);
+    private ChipHolder makeTopChip(final String key) {
+        boolean isGame = key.startsWith("G:");
+        boolean isUnread = "UNREAD".equals(key);
+
+        LinearLayout chip = Ui.row(ctx);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setPadding(Ui.dp(ctx, isGame ? 7 : 13), 0, Ui.dp(ctx, 12), 0);
         chip.setClickable(true);
         chip.setFocusable(true);
+
+        View dot = null;
+        ImageView iconView = null;
+        TextView initialView = null;
+
+        if (isUnread) {
+            dot = new View(ctx);
+            dot.setBackground(Ui.rounded(ctx, UNREAD_DOT_COLOR, M3E.SHAPE_FULL));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    Ui.dp(ctx, 6), Ui.dp(ctx, 6));
+            dlp.rightMargin = Ui.dp(ctx, 6);
+            chip.addView(dot, dlp);
+        } else if (isGame) {
+            int sz = Ui.dp(ctx, 20);
+            FrameLayout iconWrap = new FrameLayout(ctx);
+            iconWrap.setBackground(Ui.rounded(ctx,
+                    Theme.alpha(theme.secondaryContainer, 0.9f), M3E.SHAPE_FULL));
+            iconWrap.setClipToOutline(true);
+
+            iconView = new ImageView(ctx);
+            iconView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iconView.setVisibility(GONE);
+            iconWrap.addView(iconView, new LayoutParams(sz, sz));
+
+            String gameName = key.substring(2);
+            String shortName = shortGameChipName(gameName);
+            String letter = shortName.isEmpty() ? "?" : shortName.substring(0, 1);
+            initialView = Ui.text(ctx, letter, 10f, theme.onSecondaryContainer, Typeface.BOLD);
+            initialView.setGravity(Gravity.CENTER);
+            iconWrap.addView(initialView, new LayoutParams(sz, sz));
+
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(sz, sz);
+            ilp.rightMargin = Ui.dp(ctx, 6);
+            chip.addView(iconWrap, ilp);
+        }
+
+        TextView label = Ui.text(ctx, "", 12.5f, theme.onSurfaceVariant, Typeface.BOLD);
+        label.setSingleLine(true);
+        label.setGravity(Gravity.CENTER_VERTICAL);
+        chip.addView(label);
+
+        TextView badge = null;
+        if (isGame || isUnread) {
+            badge = Ui.text(ctx, "", 10f, theme.onPrimary, Typeface.BOLD);
+            badge.setSingleLine(true);
+            badge.setGravity(Gravity.CENTER);
+            badge.setMinWidth(Ui.dp(ctx, 16));
+            badge.setPadding(Ui.dp(ctx, 5), Ui.dp(ctx, 1), Ui.dp(ctx, 5), Ui.dp(ctx, 1));
+            badge.setVisibility(GONE);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    LayoutParams.WRAP_CONTENT, Ui.dp(ctx, 16));
+            blp.leftMargin = Ui.dp(ctx, 5);
+            chip.addView(badge, blp);
+        }
+
         chip.setOnClickListener(v -> {
             if ("ALL".equals(key)) {
                 selectedGame = "";
@@ -521,42 +663,104 @@ public final class NewsPage extends FrameLayout {
             animateFilter = true;
             updateChips();
             applyFilter();
+            smoothCenterChip(chip);
         });
         Ui.pressScale(chip);
-        return chip;
+        return new ChipHolder(key, chip, dot, iconView, initialView, label, badge);
+    }
+
+    private void smoothCenterChip(View chip) {
+        if (chipScroll == null || chip == null) return;
+        chipScroll.post(() -> {
+            int viewW = chipScroll.getWidth();
+            if (viewW <= 0) return;
+            int targetX = Math.max(0, chip.getLeft() - (viewW - chip.getWidth()) / 2);
+            chipScroll.smoothScrollTo(targetX, 0);
+        });
     }
 
     private void updateChips() {
-        for (int i = 0; i < chipKeys.size() && i < chipViews.size(); i++) {
-            String key = chipKeys.get(i);
-            TextView tv = chipViews.get(i);
+        // 如果信息流已构建，用实时未读状态刷新每个游戏的未读角标。
+        if (!holders.isEmpty()) {
+            gameUnreadMap.clear();
+            for (EntryHolder h : holders) {
+                if (h.unread && h.group != null && h.group.game != null) {
+                    Integer cur = gameUnreadMap.get(h.group.game);
+                    gameUnreadMap.put(h.group.game, cur == null ? 1 : cur + 1);
+                }
+            }
+        }
+        int iconPx = Ui.dp(ctx, 20);
+        for (int i = 0; i < chipHolders.size(); i++) {
+            ChipHolder ch = chipHolders.get(i);
+            String key = ch.key;
             boolean active;
             boolean enabled = true;
-            String label;
+            String labelText;
+            int unreadCount = 0;
+
             if ("ALL".equals(key)) {
-                label = "全部";
+                labelText = "全部";
                 active = selectedGame.isEmpty() && !unreadOnly;
             } else if ("UNREAD".equals(key)) {
-                label = lastUnreadTotal > 0 ? "未读 " + lastUnreadTotal : "未读";
+                labelText = "未读";
+                unreadCount = lastUnreadTotal;
                 active = unreadOnly;
                 enabled = unreadOnly || lastUnreadTotal > 0;
             } else {
                 String g = key.substring(2);
-                label = shortGameChipName(g);
+                labelText = shortGameChipName(g);
                 active = g.equals(selectedGame);
+                Integer u = gameUnreadMap.get(g);
+                unreadCount = u == null ? 0 : u;
+                // 绑定游戏图标（复用已预取内存缓存，不阻塞主线程）
+                String pkg = gamePkgMap.get(g);
+                if (pkg != null && !pkg.isEmpty() && !pkg.equals(ch.boundPkg) && ch.iconView != null) {
+                    Bitmap bmp = AppIcons.load(ctx, pkg, iconPx);
+                    if (bmp != null) {
+                        ch.boundPkg = pkg;
+                        ch.iconView.setImageBitmap(bmp);
+                        ch.iconView.setVisibility(VISIBLE);
+                        if (ch.initialView != null) ch.initialView.setVisibility(GONE);
+                    }
+                }
             }
-            tv.setText(label);
-            tv.setEnabled(enabled);
-            tv.setAlpha(enabled ? 1f : 0.42f);
-            tv.setSelected(active);
+
+            ch.label.setText(labelText);
+            ch.root.setEnabled(enabled);
+            ch.root.setAlpha(enabled ? 1f : 0.42f);
+            ch.root.setSelected(active);
+
+            if (ch.dot != null) {
+                ch.dot.setVisibility(unreadCount > 0 ? VISIBLE : GONE);
+                ch.dot.setBackground(Ui.rounded(ctx,
+                        active ? theme.onPrimary : UNREAD_DOT_COLOR, M3E.SHAPE_FULL));
+            }
+            if (ch.badge != null) {
+                if (unreadCount > 0) {
+                    ch.badge.setVisibility(VISIBLE);
+                    ch.badge.setText(unreadCount > 99 ? "99+" : String.valueOf(unreadCount));
+                    if (active) {
+                        ch.badge.setTextColor(theme.primary);
+                        ch.badge.setBackground(Ui.rounded(ctx,
+                                Theme.alpha(theme.onPrimary, 0.92f), M3E.SHAPE_FULL));
+                    } else {
+                        ch.badge.setTextColor(android.graphics.Color.WHITE);
+                        ch.badge.setBackground(Ui.rounded(ctx, UNREAD_DOT_COLOR, M3E.SHAPE_FULL));
+                    }
+                } else {
+                    ch.badge.setVisibility(GONE);
+                }
+            }
+
             if (active) {
-                tv.setTextColor(theme.onPrimary);
-                tv.setBackground(Ui.rounded(ctx, theme.primary, M3E.SHAPE_FULL));
-                Ui.setRipple(tv, theme.onPrimary, M3E.SHAPE_FULL);
+                ch.label.setTextColor(theme.onPrimary);
+                ch.root.setBackground(Ui.rounded(ctx, theme.primary, M3E.SHAPE_FULL));
+                Ui.setRipple(ch.root, theme.onPrimary, M3E.SHAPE_FULL);
             } else {
-                tv.setTextColor(theme.onSurfaceVariant);
-                tv.setBackground(floatingSurfaceDrawable(M3E.SHAPE_FULL));
-                Ui.setRipple(tv, theme, M3E.SHAPE_FULL);
+                ch.label.setTextColor(theme.onSurfaceVariant);
+                ch.root.setBackground(floatingSurfaceDrawable(M3E.SHAPE_FULL));
+                Ui.setRipple(ch.root, theme, M3E.SHAPE_FULL);
             }
         }
     }
@@ -820,25 +1024,41 @@ public final class NewsPage extends FrameLayout {
     private void renderContent(boolean enter, List<NewsItem> all,
                                List<NewsDigest.Group> groups, int rawUnread) {
         lastAiEnabled = Prefs.get().aiEnabled();
-        LinkedHashSet<String> gameSet = new LinkedHashSet<>();
+        holders.clear();
+        headerViews.clear();
+        gamePkgMap.clear();
+        gameUnreadMap.clear();
+
+        int unreadTotal = 0;
+        LinkedHashSet<String> unreadGames = new LinkedHashSet<>();
+        for (NewsDigest.Group g : groups) {
+            if (groupUnread(g)) {
+                unreadTotal++;
+                if (g.game != null && !g.game.isEmpty()) {
+                    unreadGames.add(g.game);
+                    Integer cur = gameUnreadMap.get(g.game);
+                    gameUnreadMap.put(g.game, cur == null ? 1 : cur + 1);
+                }
+            }
+        }
+        // 有未读的游戏优先排在前排，便于一键直达，同时保持最新资讯的先后顺序。
+        LinkedHashSet<String> gameSet = new LinkedHashSet<>(unreadGames);
         for (NewsItem item : all) {
-            if (item.game != null && !item.game.isEmpty()) gameSet.add(item.game);
+            if (item.game != null && !item.game.isEmpty()) {
+                gameSet.add(item.game);
+                if (item.pkg != null && !item.pkg.isEmpty() && !gamePkgMap.containsKey(item.game)) {
+                    gamePkgMap.put(item.game, item.pkg);
+                }
+            }
         }
         for (String configured : NewsFetcher.configuredGames()) {
             if (configured != null && !configured.isEmpty()) gameSet.add(configured);
         }
 
-        int unreadTotal = 0;
-        for (NewsDigest.Group g : groups) {
-            if (groupUnread(g)) unreadTotal++;
-        }
         lastUnreadTotal = unreadTotal;
         lastUnreadCount = rawUnread;
         if (unreadOnly && unreadTotal == 0) unreadOnly = false;
         buildChips(gameSet);
-
-        holders.clear();
-        headerViews.clear();
 
         if (groups.isEmpty()) {
             updateCenterPill();

@@ -185,7 +185,7 @@ public final class MainActivity extends Activity implements Host {
         final StatsPage oldStats = statsPage;
         final int settingsSub = settingsPage != null ? settingsPage.subPage() : -1;
         final FrameLayout scene = new FrameLayout(this);
-        scene.setBackgroundColor(theme.surface);
+        Ui.applyWindowBackdrop(scene, theme);
         scene.setVisibility(oldRoot == null ? View.VISIBLE : View.INVISIBLE);
         sceneHost.addView(scene, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -212,6 +212,7 @@ public final class MainActivity extends Activity implements Host {
         navBar = new NavBar(this, theme,
                 new int[]{Icons.of("gamepad"), Icons.of("news"), Icons.of("stats"), Icons.of("settings")},
                 new String[]{"游戏库", "资讯", "统计", "设置"}, 0, this::switchTo);
+        navBar.attachBackdrop(contentHost);
         FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         scene.addView(navBar, navLp);
@@ -255,7 +256,7 @@ public final class MainActivity extends Activity implements Host {
         settingsPage.restoreScroll(settingsY);
 
         if (oldRoot == null) {
-            sceneHost.setBackgroundColor(theme.surface);
+            Ui.applyWindowBackdrop(sceneHost, theme);
             getWindow().setBackgroundDrawable(
                     new android.graphics.drawable.ColorDrawable(theme.surface));
             return;
@@ -304,7 +305,7 @@ public final class MainActivity extends Activity implements Host {
                 }
                 if (oldNews != null) oldNews.dispose();
                 if (oldStats != null) oldStats.dispose();
-                sceneHost.setBackgroundColor(theme.surface);
+                Ui.applyWindowBackdrop(sceneHost, theme);
                 getWindow().setBackgroundDrawable(
                         new android.graphics.drawable.ColorDrawable(theme.surface));
             }

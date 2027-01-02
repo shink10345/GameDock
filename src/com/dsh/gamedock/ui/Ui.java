@@ -106,11 +106,34 @@ public final class Ui {
     public static final float RADIUS_CARD = 16f;
 
     /**
-     * 区块卡片统一底色与圆角：surfaceContainerHigh 实心块、无描边。
-     * 所有页面/面板的卡片都必须走这里，禁止各自写 surfaceContainerLow/22 之类的组合。
+     * 区块卡片统一底色与圆角：Material 3 下为 surfaceContainerHigh 实心块，
+     * 液态玻璃主题下为半透明折射高光玻璃卡片。
      */
     public static Drawable card(Context context, Theme theme) {
+        if (theme != null && theme.liquidGlass) {
+            return com.dsh.gamedock.ui.theme.LiquidGlass.cardDrawable(context, theme, RADIUS_SECTION);
+        }
         return rounded(context, theme.surfaceContainerHigh, RADIUS_SECTION);
+    }
+
+    /** 窗口/独立 Activity 根画布背景：液态玻璃下渲染流体环境光晕，默认下为实色 surface。 */
+    public static void applyWindowBackdrop(View view, Theme theme) {
+        if (view == null || theme == null) return;
+        if (theme.liquidGlass) {
+            view.setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.backdropDrawable(view.getContext(), theme));
+        } else {
+            view.setBackgroundColor(theme.surface);
+        }
+    }
+
+    /** 页内固定顶栏背景：液态玻璃下使用轻透明底色避免生硬色块切断背景光晕。 */
+    public static void applyHeaderSurface(View view, Theme theme) {
+        if (view == null || theme == null) return;
+        if (theme.liquidGlass) {
+            view.setBackgroundColor(Theme.alpha(theme.surface, theme.dark ? 0.56f : 0.62f));
+        } else {
+            view.setBackgroundColor(theme.surface);
+        }
     }
 
     public static Drawable roundedStroke(Context context, int color, float radiusDp, int strokeColor, float strokeDp) {

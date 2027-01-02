@@ -101,7 +101,7 @@ public final class DetailActivity extends Activity {
         android.widget.FrameLayout windowRoot = new android.widget.FrameLayout(this);
         android.widget.FrameLayout shell = new android.widget.FrameLayout(this);
         final android.view.View surface = new android.view.View(this);
-        surface.setBackgroundColor(theme.surface);
+        Ui.applyWindowBackdrop(surface, theme);
         shell.addView(surface, new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout root = Ui.column(this);
@@ -119,7 +119,7 @@ public final class DetailActivity extends Activity {
         sceneRoot = shell;
 
         topBar = new FrameLayout(this);
-        topBar.setBackgroundColor(theme.surface);
+        Ui.applyHeaderSurface(topBar, theme);
         root.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56)));
 
@@ -1139,37 +1139,139 @@ public final class DetailActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slp.topMargin = Ui.dp(this, 12);
         content.addView(sessions, slp);
-        sessions.addView(Ui.text(this, "最近游玩", 14f, theme.onSurface, Typeface.BOLD));
+
+        LinearLayout sessHead = Ui.row(this);
+        sessHead.setGravity(Gravity.CENTER_VERTICAL);
+        sessHead.addView(Ui.text(this, "最近游玩", 14.5f, theme.onSurface, Typeface.BOLD),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (detail.sessions > 0) {
+            TextView badge = Ui.text(this, "共 " + detail.sessions + " 次",
+                    11f, theme.onSurfaceVariant, Typeface.BOLD);
+            badge.setBackground(Ui.rounded(this,
+                    Theme.alpha(theme.surfaceContainerHighest, theme.dark ? 0.7f : 0.9f),
+                    M3E.SHAPE_FULL));
+            badge.setPadding(Ui.dp(this, 9), Ui.dp(this, 3), Ui.dp(this, 9), Ui.dp(this, 3));
+            sessHead.addView(badge);
+        }
+        LinearLayout.LayoutParams shlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        shlp.bottomMargin = Ui.dp(this, 6);
+        sessions.addView(sessHead, shlp);
+
         if (detail.recent.isEmpty()) {
-            TextView none = Ui.text(this, "还没有游玩记录", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
+            TextView none = Ui.text(this, "还没有游玩记录", 12.5f, theme.onSurfaceVariant, Typeface.NORMAL);
             LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            nlp.topMargin = Ui.dp(this, 10);
-            nlp.bottomMargin = Ui.dp(this, 8);
+            nlp.topMargin = Ui.dp(this, 6);
+            nlp.bottomMargin = Ui.dp(this, 10);
             sessions.addView(none, nlp);
         } else {
             long now = System.currentTimeMillis();
             int shown = Math.min(5, detail.recent.size());
+            long maxDur = 60_000L;
+            for (int i = 0; i < shown; i++) {
+                SessionRow r = detail.recent.get(i);
+                long d = Math.max(0L, r.effectiveEnd(now) - r.start);
+                if (d > maxDur) maxDur = d;
+            }
             for (int i = 0; i < shown; i++) {
                 SessionRow row = detail.recent.get(i);
-                LinearLayout item = Ui.row(this);
-                item.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 9));
-                item.addView(Ui.icon(this, Icons.of("clock"), 17, theme.onSurfaceVariant));
-                TextView when = Ui.text(this, TimeText.todayOrDate(row.start, now) + " "
-                                + TimeText.dateTime(row.start).replaceAll("^.*?\\s", ""),
-                        12f, theme.onSurface, Typeface.NORMAL);
-                LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                wlp.leftMargin = Ui.dp(this, 10);
-                item.addView(when, wlp);
                 long end = row.effectiveEnd(now);
-                TextView duration = Ui.text(this, TimeText.compact(Math.max(0, end - row.start)),
-                        12f, theme.onSurfaceVariant, Typeface.BOLD);
-                item.addView(duration);
+                long dur = Math.max(0L, end - row.start);
+                boolean open = row.open();
+                boolean longSession = dur >= 30 * 60_000L;
+
+                LinearLayout item = Ui.row(this);
+                item.setGravity(Gravity.CENTER_VERTICAL);
+                item.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10));
+                if (!game.isPc()) {
+                    item.setClickable(true);
+                    item.setFocusable(true);
+                    Ui.setRipple(item, theme, M3E.SHAPE_M);
+                    final long sessionStart = row.start;
+                    item.setOnClickListener(v -> {
+                        Intent intent = new Intent(this, DiaryActivity.class)
+                                .putExtra(DiaryActivity.EXTRA_PKG, game.pkg)
+                                .putExtra(DiaryActivity.EXTRA_SESSION_START, sessionStart);
+                        startActivity(intent);
+                        overridePendingTransition(0, 0);
+                    });
+                }
+
+                // 左侧状态圆点：进行中=绿，深度游玩(≥30m)=主色，短时=柔灰
+                View dot = new View(this);
+                int dotColor = open ? theme.success
+                        : (longSession ? theme.primary
+                        : Theme.alpha(theme.primary, dur >= 5 * 60_000L ? 0.55f : 0.30f));
+                dot.setBackground(Ui.rounded(this, dotColor, M3E.SHAPE_FULL));
+                LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(
+                        Ui.dp(this, 8), Ui.dp(this, 8));
+                dotLp.rightMargin = Ui.dp(this, 12);
+                item.addView(dot, dotLp);
+
+                LinearLayout infoCol = Ui.column(this);
+                TextView dayView = Ui.text(this, TimeText.todayOrDate(row.start, now),
+                        13f, theme.onSurface, Typeface.BOLD);
+                dayView.setSingleLine(true);
+                infoCol.addView(dayView);
+
+                TextView spanView = Ui.text(this, TimeText.span(row.start, end, open),
+                        11.5f, open ? theme.success : theme.onSurfaceVariant, Typeface.NORMAL);
+                spanView.setSingleLine(true);
+                LinearLayout.LayoutParams spanLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                spanLp.topMargin = Ui.dp(this, 2);
+                infoCol.addView(spanView, spanLp);
+
+                // 相对时长微缩比例条：一眼扫出哪几局是长局、哪几局是短局
+                LinearLayout barTrack = Ui.row(this);
+                barTrack.setBackground(Ui.rounded(this,
+                        Theme.alpha(theme.outlineVariant, theme.dark ? 0.28f : 0.35f),
+                        M3E.SHAPE_FULL));
+                float ratio = Math.max(0.08f, Math.min(1f, dur / (float) maxDur));
+                View barFill = new View(this);
+                barFill.setBackground(Ui.rounded(this,
+                        open ? theme.success : Theme.alpha(theme.primary, longSession ? 0.85f : 0.52f),
+                        M3E.SHAPE_FULL));
+                barTrack.addView(barFill, new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.MATCH_PARENT, ratio));
+                if (ratio < 0.995f) {
+                    barTrack.addView(new View(this), new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - ratio));
+                }
+                LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                        Ui.dp(this, 108), Ui.dp(this, 3));
+                barLp.topMargin = Ui.dp(this, 5);
+                infoCol.addView(barTrack, barLp);
+
+                item.addView(infoCol, new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                TextView duration = Ui.text(this, TimeText.brief(dur),
+                        12f, open ? theme.onSuccessContainer
+                                : (longSession ? theme.onSecondaryContainer : theme.onSurface),
+                        Typeface.BOLD);
+                duration.setSingleLine(true);
+                duration.setBackground(Ui.rounded(this,
+                        open ? theme.successContainer
+                                : (longSession ? theme.secondaryContainer
+                                : Theme.alpha(theme.surfaceContainerHighest, theme.dark ? 0.65f : 0.85f)),
+                        M3E.SHAPE_FULL));
+                duration.setPadding(Ui.dp(this, 10), Ui.dp(this, 5),
+                        Ui.dp(this, 10), Ui.dp(this, 5));
+                LinearLayout.LayoutParams durLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                durLp.leftMargin = Ui.dp(this, 10);
+                item.addView(duration, durLp);
+
                 sessions.addView(item, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 if (i < shown - 1 || detail.sessions > shown) {
-                    sessions.addView(Ui.divider(this, theme));
+                    View div = Ui.divider(this, theme);
+                    LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.5f)));
+                    divLp.leftMargin = Ui.dp(this, 24);
+                    sessions.addView(div, divLp);
                 }
             }
             if (detail.sessions > shown) {
@@ -1264,6 +1366,7 @@ public final class DetailActivity extends Activity {
     private void showAllSessions() {
         if (detail == null || detail.game == null) return;
         final String targetPkg = detail.game.pkg;
+        final boolean isPc = detail.game.isPc();
         final int totalSessions = detail.sessions;
         io.execute(() -> {
             java.util.List<SessionRow> all = LibraryRepository.get(this).sessions(targetPkg, 300);
@@ -1272,28 +1375,109 @@ public final class DetailActivity extends Activity {
                 Sheet sheet = new Sheet(this, theme, "游玩记录");
                 LinearLayout sheetContent = sheet.content();
                 long now = System.currentTimeMillis();
-                TextView count = Ui.text(this, "共 " + totalSessions + " 条 · 显示最近 " + all.size() + " 条",
-                        11f, theme.onSurfaceVariant, Typeface.NORMAL);
+                TextView count = Ui.text(this, "共 " + totalSessions + " 条 · 显示最近 " + all.size() + " 条"
+                                + (isPc ? "" : " · 点按可跳转对应日记"),
+                        11.5f, theme.onSurfaceVariant, Typeface.NORMAL);
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                clp.bottomMargin = Ui.dp(this, 6);
+                clp.bottomMargin = Ui.dp(this, 8);
                 sheetContent.addView(count, clp);
-                for (SessionRow row : all) {
-                    long end = row.effectiveEnd(now);
-                    String time = TimeText.todayOrDate(row.start, now) + " "
-                            + TimeText.dateTime(row.start).replaceAll("^.*?\\s", "");
-                    String dur = TimeText.compact(Math.max(0, end - row.start));
-                    if (row.open()) dur += " · 进行中";
-                    sheetContent.addView(new ListRow(this, theme)
-                                    .icon(Icons.of("clock"))
-                                    .title(time)
-                                    .status(dur),
-                            new LinearLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                }
+
                 if (all.isEmpty()) {
-                    sheetContent.addView(Ui.text(this, "还没有游玩记录", 12f, theme.onSurfaceVariant,
+                    sheetContent.addView(Ui.text(this, "还没有游玩记录", 12.5f, theme.onSurfaceVariant,
                             Typeface.NORMAL));
+                    sheet.show();
+                    return;
+                }
+
+                // 按自然日分组并计算当日合计，避免几百条扁平时间戳难以回溯。
+                java.util.LinkedHashMap<String, java.util.List<SessionRow>> byDay =
+                        new java.util.LinkedHashMap<>();
+                for (SessionRow row : all) {
+                    String dayKey = TimeText.todayOrDate(row.start, now);
+                    java.util.List<SessionRow> bucket = byDay.get(dayKey);
+                    if (bucket == null) {
+                        bucket = new java.util.ArrayList<>();
+                        byDay.put(dayKey, bucket);
+                    }
+                    bucket.add(row);
+                }
+
+                boolean firstGroup = true;
+                for (java.util.Map.Entry<String, java.util.List<SessionRow>> entry : byDay.entrySet()) {
+                    java.util.List<SessionRow> dayRows = entry.getValue();
+                    long dayTotal = 0L;
+                    for (SessionRow r : dayRows) {
+                        dayTotal += Math.max(0L, r.effectiveEnd(now) - r.start);
+                    }
+                    LinearLayout dayHead = Ui.row(this);
+                    dayHead.setGravity(Gravity.CENTER_VERTICAL);
+                    dayHead.addView(Ui.text(this, entry.getKey(), 12f, theme.primary, Typeface.BOLD),
+                            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    dayHead.addView(Ui.text(this,
+                            dayRows.size() + " 次 · 合计 " + TimeText.brief(dayTotal),
+                            11f, theme.onSurfaceVariant, Typeface.NORMAL));
+                    LinearLayout.LayoutParams dhlp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    dhlp.topMargin = Ui.dp(this, firstGroup ? 2 : 12);
+                    dhlp.bottomMargin = Ui.dp(this, 6);
+                    sheetContent.addView(dayHead, dhlp);
+                    firstGroup = false;
+
+                    LinearLayout groupCard = Ui.column(this);
+                    groupCard.setBackground(Ui.rounded(this,
+                            Theme.alpha(theme.surfaceContainerHigh, theme.liquidGlass ? 0.62f : 1f),
+                            M3E.SHAPE_L));
+                    groupCard.setPadding(Ui.dp(this, 12), Ui.dp(this, 4),
+                            Ui.dp(this, 12), Ui.dp(this, 4));
+                    for (int i = 0; i < dayRows.size(); i++) {
+                        SessionRow row = dayRows.get(i);
+                        long end = row.effectiveEnd(now);
+                        long dur = Math.max(0L, end - row.start);
+                        boolean open = row.open();
+                        LinearLayout line = Ui.row(this);
+                        line.setGravity(Gravity.CENTER_VERTICAL);
+                        line.setPadding(Ui.dp(this, 4), Ui.dp(this, 10),
+                                Ui.dp(this, 4), Ui.dp(this, 10));
+                        if (!isPc) {
+                            line.setClickable(true);
+                            line.setFocusable(true);
+                            Ui.setRipple(line, theme, M3E.SHAPE_S);
+                            final long sessionStart = row.start;
+                            line.setOnClickListener(v -> {
+                                sheet.dismiss();
+                                Intent intent = new Intent(this, DiaryActivity.class)
+                                        .putExtra(DiaryActivity.EXTRA_PKG, targetPkg)
+                                        .putExtra(DiaryActivity.EXTRA_SESSION_START, sessionStart);
+                                startActivity(intent);
+                                overridePendingTransition(0, 0);
+                            });
+                        }
+                        View dot = new View(this);
+                        dot.setBackground(Ui.rounded(this,
+                                open ? theme.success : Theme.alpha(theme.primary, 0.7f),
+                                M3E.SHAPE_FULL));
+                        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                                Ui.dp(this, 7), Ui.dp(this, 7));
+                        dlp.rightMargin = Ui.dp(this, 10);
+                        line.addView(dot, dlp);
+
+                        TextView spanTv = Ui.text(this, TimeText.span(row.start, end, open),
+                                12.5f, open ? theme.success : theme.onSurface, Typeface.NORMAL);
+                        line.addView(spanTv, new LinearLayout.LayoutParams(
+                                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                        TextView durTv = Ui.text(this, TimeText.brief(dur),
+                                12f, open ? theme.success : theme.onSurfaceVariant, Typeface.BOLD);
+                        line.addView(durTv);
+                        groupCard.addView(line, new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                        if (i < dayRows.size() - 1) {
+                            groupCard.addView(Ui.divider(this, theme));
+                        }
+                    }
+                    sheetContent.addView(groupCard, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 }
                 sheet.show();
             });

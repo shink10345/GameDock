@@ -20,6 +20,7 @@ public final class Theme {
 
     public final boolean dark;
     public final boolean dynamic;
+    public final boolean liquidGlass;
     public final String colorName;
 
     public final int primary;
@@ -63,12 +64,15 @@ public final class Theme {
     private static int cachedMode = -1;
     private static boolean cachedDynamic;
     private static boolean cachedDark;
+    private static boolean cachedLiquid;
     private static int cachedColor;
 
-    private Theme(boolean dark, boolean dynamic, String colorName, Palette accent, Palette secondaryPal,
-                  Palette tertiaryPal, Palette neutral, Palette neutralVariant, Palette errorPal) {
+    private Theme(boolean dark, boolean dynamic, boolean liquidGlass, String colorName,
+                  Palette accent, Palette secondaryPal, Palette tertiaryPal,
+                  Palette neutral, Palette neutralVariant, Palette errorPal) {
         this.dark = dark;
         this.dynamic = dynamic;
+        this.liquidGlass = liquidGlass;
         this.colorName = colorName;
 
         primary = accent.at(dark ? 80 : 40);
@@ -95,20 +99,46 @@ public final class Theme {
         successContainer = seedTone(148f, 0.55f, dark ? 30 : 90);
         onSuccessContainer = seedTone(148f, 0.55f, dark ? 90 : 10);
 
-        surface = neutral.at(dark ? 6 : 98);
-        onSurface = neutral.at(dark ? 90 : 10);
-        surfaceVariant = neutralVariant.at(dark ? 30 : 90);
-        onSurfaceVariant = neutralVariant.at(dark ? 80 : 30);
-        surfaceDim = neutral.at(dark ? 6 : 87);
-        surfaceBright = neutral.at(dark ? 24 : 98);
-        surfaceContainerLowest = neutral.at(dark ? 4 : 100);
-        surfaceContainerLow = neutral.at(dark ? 10 : 96);
-        surfaceContainer = neutral.at(dark ? 12 : 94);
-        surfaceContainerHigh = neutral.at(dark ? 17 : 92);
-        surfaceContainerHighest = neutral.at(dark ? 22 : 90);
-
-        outline = neutralVariant.at(dark ? 60 : 50);
-        outlineVariant = neutralVariant.at(dark ? 30 : 80);
+        if (liquidGlass) {
+            // 液态玻璃画布底色：暗色深邃曜石蓝黑，亮色通透冰雾白，便于透出环境光晕与玻璃高光。
+            surface = dark
+                    ? blend(neutral.at(5), accent.at(12), 0.24f)
+                    : blend(neutral.at(96), accent.at(96), 0.28f);
+            onSurface = neutral.at(dark ? 95 : 10);
+            surfaceVariant = neutralVariant.at(dark ? 28 : 92);
+            onSurfaceVariant = neutralVariant.at(dark ? 84 : 28);
+            surfaceDim = dark ? neutral.at(4) : blend(neutral.at(90), accent.at(92), 0.22f);
+            surfaceBright = neutral.at(dark ? 26 : 100);
+            surfaceContainerLowest = neutral.at(dark ? 8 : 100);
+            surfaceContainerLow = dark
+                    ? blend(neutral.at(12), accent.at(18), 0.14f)
+                    : blend(neutral.at(99), accent.at(97), 0.14f);
+            surfaceContainer = dark
+                    ? blend(neutral.at(15), accent.at(20), 0.16f)
+                    : blend(neutral.at(97), accent.at(95), 0.18f);
+            surfaceContainerHigh = dark
+                    ? blend(neutral.at(19), accent.at(24), 0.18f)
+                    : blend(neutral.at(99), accent.at(96), 0.12f);
+            surfaceContainerHighest = dark
+                    ? blend(neutral.at(24), accent.at(30), 0.20f)
+                    : blend(neutral.at(95), accent.at(92), 0.20f);
+            outline = neutralVariant.at(dark ? 68 : 48);
+            outlineVariant = neutralVariant.at(dark ? 38 : 82);
+        } else {
+            surface = neutral.at(dark ? 6 : 98);
+            onSurface = neutral.at(dark ? 90 : 10);
+            surfaceVariant = neutralVariant.at(dark ? 30 : 90);
+            onSurfaceVariant = neutralVariant.at(dark ? 80 : 30);
+            surfaceDim = neutral.at(dark ? 6 : 87);
+            surfaceBright = neutral.at(dark ? 24 : 98);
+            surfaceContainerLowest = neutral.at(dark ? 4 : 100);
+            surfaceContainerLow = neutral.at(dark ? 10 : 96);
+            surfaceContainer = neutral.at(dark ? 12 : 94);
+            surfaceContainerHigh = neutral.at(dark ? 17 : 92);
+            surfaceContainerHighest = neutral.at(dark ? 22 : 90);
+            outline = neutralVariant.at(dark ? 60 : 50);
+            outlineVariant = neutralVariant.at(dark ? 30 : 80);
+        }
         inverseSurface = neutral.at(dark ? 90 : 20);
         inverseOnSurface = neutral.at(dark ? 20 : 95);
     }
@@ -118,12 +148,12 @@ public final class Theme {
     }
 
     /**
-     * 两套配色在视觉上是否完全相同（逐项比较全部色 token + 明暗）。
+     * 两套配色在视觉上是否完全相同（逐项比较全部色 token + 明暗 + 液态玻璃开关）。
      * 用于“同色切换”：例如跟随系统本来就在浅色、用户又点“浅色”，
      * 此时重建场景并播放整屏揭示只会闪一下，应直接跳过。
      */
     public boolean sameScheme(Theme other) {
-        if (other == null || dark != other.dark) return false;
+        if (other == null || dark != other.dark || liquidGlass != other.liquidGlass) return false;
         return java.util.Arrays.equals(tokens(), other.tokens());
     }
 
@@ -152,10 +182,12 @@ public final class Theme {
     public static synchronized Theme get(Context context) {
         int mode = Prefs.get().themeMode();
         int colorSeed = Prefs.get().colorSeed();
+        boolean liquid = Prefs.get().liquidGlass();
         ThemeColor preset = ThemeColor.of(colorSeed);
         boolean dark = isDarkMode(context, mode);
         boolean dynamic = Prefs.get().dynamicColor() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
         if (cached != null && cachedDark == dark && cachedDynamic == dynamic
+                && cachedLiquid == liquid
                 && cachedMode == mode && cachedColor == colorSeed) {
             return cached;
         }
@@ -194,11 +226,12 @@ public final class Theme {
             neutralVariant = Palette.seed(preset.hue, 0.07f);
         }
         error = Palette.seed(25f, 0.72f);
-        cached = new Theme(dark, usedDynamic, usedDynamic ? "莫奈取色" : preset.label,
+        cached = new Theme(dark, usedDynamic, liquid, usedDynamic ? "莫奈取色" : preset.label,
                 accent, second, tertiary, neutral, neutralVariant, error);
         cachedMode = mode;
         cachedDynamic = dynamic;
         cachedDark = dark;
+        cachedLiquid = liquid;
         cachedColor = colorSeed;
         return cached;
     }
@@ -207,6 +240,7 @@ public final class Theme {
         cached = null;
         cachedMode = -1;
         cachedColor = -1;
+        cachedLiquid = false;
     }
 
     /** 设置页色板预览：用同一套 L* 逻辑生成主色。 */

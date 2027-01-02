@@ -149,13 +149,14 @@ public final class LibraryPage extends FrameLayout {
         super(context);
         this.host = host;
         this.theme = host.theme();
-        setBackgroundColor(theme.surface);
+        setBackgroundColor(theme.liquidGlass ? android.graphics.Color.TRANSPARENT : theme.surface);
 
         LinearLayout root = Ui.column(context);
         addView(root, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         // 头部：标题 + 四个入口
         header = Ui.column(context);
+        if (theme.liquidGlass) Ui.applyHeaderSurface(header, theme);
         header.setPadding(Ui.dp(context, 20), Ui.dp(context, 12), Ui.dp(context, 20), Ui.dp(context, 8));
         LinearLayout titleRow = Ui.row(context);
         TextView big = Ui.text(context, "游迹", M3E.HEADLINE_LARGE, theme.onSurface, Typeface.BOLD);

@@ -110,13 +110,13 @@ public final class StatsPage extends FrameLayout {
         super(context);
         this.host = host;
         this.theme = host.theme();
-        setBackgroundColor(theme.surface);
+        setBackgroundColor(theme.liquidGlass ? android.graphics.Color.TRANSPARENT : theme.surface);
 
         LinearLayout root = Ui.column(context);
         addView(root, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         LinearLayout header = Ui.column(context);
-        header.setBackgroundColor(theme.surface);
+        Ui.applyHeaderSurface(header, theme);
         header.setPadding(Ui.dp(context, 20), Ui.dp(context, 12), Ui.dp(context, 20), Ui.dp(context, 10));
         TextView title = Ui.text(context, "统计",
                 com.dsh.gamedock.ui.M3E.HEADLINE_LARGE, theme.onSurface, Typeface.BOLD);

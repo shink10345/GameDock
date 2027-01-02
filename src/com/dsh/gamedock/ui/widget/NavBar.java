@@ -51,6 +51,8 @@ public final class NavBar extends FrameLayout {
     private float pressProgress = 1f;
     /** 涟漪的裁剪区域（选中胶囊的圆角矩形），在按下时更新。 */
     private android.graphics.Path pressClip;
+    /** 液态玻璃主题下的实时光学折射镜片（捕获同级内容层）。 */
+    private com.dsh.gamedock.ui.theme.LiquidGlass.BackdropLens glassLens;
 
     public NavBar(Context context, Theme theme, int[] icons, String[] labels, int initial, OnSelect listener) {
         super(context);
@@ -59,11 +61,18 @@ public final class NavBar extends FrameLayout {
         this.labels = labels;
         this.listener = listener;
         this.selected = Math.max(0, Math.min(icons.length - 1, initial));
-        setBackgroundColor(theme.surfaceContainer);
+        if (theme.liquidGlass) {
+            glassLens = new com.dsh.gamedock.ui.theme.LiquidGlass.BackdropLens(this, theme, radiusDp);
+            setWillNotDraw(false);
+        } else {
+            setBackgroundColor(theme.surfaceContainer);
+        }
         setPadding(Ui.dp(context, 8), Ui.dp(context, 6), Ui.dp(context, 8), Ui.dp(context, 8));
 
         indicator = new View(context);
-        indicator.setBackground(Ui.rounded(context, theme.secondaryContainer, 16));
+        indicator.setBackground(theme.liquidGlass
+                ? com.dsh.gamedock.ui.theme.LiquidGlass.dropletDrawable(context, theme, 16)
+                : Ui.rounded(context, theme.secondaryContainer, 16));
         A11y.decorative(indicator);
         addView(indicator, new LayoutParams(Ui.dp(context, 62), Ui.dp(context, 32)));
 
@@ -192,6 +201,20 @@ public final class NavBar extends FrameLayout {
     }
 
     private void applyStyle() {
+        if (theme.liquidGlass) {
+            if (glassLens != null) glassLens.setRadiusDp(radiusDp);
+            if (floating) {
+                setBackground(null);
+                setClipToOutline(false);
+                setElevation(0f);
+            } else {
+                setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.sheetDrawable(getContext(), theme, 0));
+                setClipToOutline(false);
+                setElevation(0f);
+            }
+            invalidate();
+            return;
+        }
         if (floating) {
             setBackground(Ui.rounded(getContext(), theme.surfaceContainerHigh, radiusDp));
             setClipToOutline(true);
@@ -201,6 +224,26 @@ public final class NavBar extends FrameLayout {
             setClipToOutline(false);
             setElevation(0f);
         }
+    }
+
+    /** 绑定底栏下方的内容容器（同级 View），用于液态玻璃实时折射与模糊采样。 */
+    public void attachBackdrop(View source) {
+        if (glassLens != null) {
+            glassLens.setSource(source);
+            invalidate();
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (glassLens != null) glassLens.onAttachedToWindow();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (glassLens != null) glassLens.onDetachedFromWindow();
+        super.onDetachedFromWindow();
     }
 
     private ImageView icon(Context context, int index) {
@@ -254,6 +297,7 @@ public final class NavBar extends FrameLayout {
         indicator.animate().cancel();
         indicator.setX(x0 + (x1 - x0) * fraction);
         indicator.setY(y);
+        if (glassLens != null) invalidate();
     }
 
     public void select(int index, boolean notify) {
@@ -262,6 +306,7 @@ public final class NavBar extends FrameLayout {
         selected = index;
         updateColors();
         positionIndicator(changed);
+        if (glassLens != null) invalidate();
         if (notify) playPress(index);
         if (notify && listener != null) listener.onSelect(index);
     }
@@ -275,7 +320,8 @@ public final class NavBar extends FrameLayout {
             labelViews[i].setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
             ImageView icon = (ImageView) pills[i].getChildAt(0);
             icon.setImageResource(icons[i]);
-            icon.setColorFilter(on ? theme.onSecondaryContainer : theme.onSurfaceVariant);
+            icon.setColorFilter(on ? (theme.liquidGlass ? theme.primary : theme.onSecondaryContainer)
+                    : theme.onSurfaceVariant);
         }
     }
 
@@ -344,6 +390,9 @@ public final class NavBar extends FrameLayout {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        if (glassLens != null && floating) {
+            glassLens.draw(canvas);
+        }
         super.onDraw(canvas);
         if (pressProgress >= 1f) return;
         float t = pressProgress;

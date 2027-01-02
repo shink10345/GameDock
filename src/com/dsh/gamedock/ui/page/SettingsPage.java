@@ -124,13 +124,13 @@ public final class SettingsPage extends FrameLayout {
         this.theme = host.theme();
         this.themeModeFrom = themeModeFrom;
         this.themeSlidePending = themeModeFrom >= 0 && themeModeFrom != Prefs.get().themeMode();
-        setBackgroundColor(theme.surface);
+        setBackgroundColor(theme.liquidGlass ? Color.TRANSPARENT : theme.surface);
 
         LinearLayout root = Ui.column(context);
         addView(root, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         header = Ui.row(context);
-        header.setBackgroundColor(theme.surface);
+        Ui.applyHeaderSurface(header, theme);
         header.setPadding(Ui.dp(context, 12), Ui.dp(context, 12), Ui.dp(context, 20), Ui.dp(context, 10));
         // 菜单与子页标题同字号、头部同高：进出子页时列表不会上下跳。
         header.setMinimumHeight(Ui.dp(context, 100));
@@ -446,6 +446,27 @@ public final class SettingsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 44));
         segLp.topMargin = Ui.dp(context, 10);
         themeBlock.addView(themeSegmented, segLp);
+
+        TextView styleLabel = Ui.text(context, "界面材质", 12f,
+                theme.onSurfaceVariant, Typeface.BOLD);
+        LinearLayout.LayoutParams styleLabelLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        styleLabelLp.topMargin = Ui.dp(context, 12);
+        themeBlock.addView(styleLabel, styleLabelLp);
+
+        SegmentedControl styleSeg = new SegmentedControl(context, theme,
+                new String[]{"Material 3", "液态玻璃"},
+                Prefs.get().liquidGlass() ? 1 : 0, index -> {
+                    boolean wantGlass = index == 1;
+                    if (Prefs.get().liquidGlass() == wantGlass) return;
+                    Prefs.get().setLiquidGlass(wantGlass);
+                    Theme.invalidate();
+                    host.onThemeChanged();
+                });
+        LinearLayout.LayoutParams styleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 44));
+        styleLp.topMargin = Ui.dp(context, 8);
+        themeBlock.addView(styleSeg, styleLp);
         card.addView(themeBlock, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -647,6 +668,20 @@ public final class SettingsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         section.addView(colorBlock, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        addDivider(section);
+
+        String glassSub = com.dsh.gamedock.ui.theme.LiquidGlass.supportsAgsl()
+                ? "流体光晕画布 + 高光玻璃卡片 + Android 13+ AGSL 实时折射底栏"
+                : (com.dsh.gamedock.ui.theme.LiquidGlass.supportsHardwareBlur()
+                ? "流体光晕画布 + 高光玻璃卡片 + GPU 实时磨砂底栏"
+                : "流体光晕画布 + 半透明高光玻璃卡片");
+        switchRow(section, Icons.of("sparkle"), "液态玻璃主题", glassSub,
+                Prefs.get().liquidGlass(), checked -> {
+                    if (Prefs.get().liquidGlass() == checked) return;
+                    Prefs.get().setLiquidGlass(checked);
+                    Theme.invalidate();
+                    host.onThemeChanged();
+                });
         addDivider(section);
 
         statusRow(section, Icons.of("cardstyle"), "卡片",
