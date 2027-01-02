@@ -65,6 +65,7 @@ public final class App extends Application {
         super.onTrimMemory(level);
         if (level >= TRIM_MEMORY_UI_HIDDEN) {
             com.dsh.gamedock.util.ShotThumbs.clear();
+            com.dsh.gamedock.util.NewsImages.clearMemory();
         }
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
             com.dsh.gamedock.util.AppIcons.clear();
@@ -75,6 +76,7 @@ public final class App extends Application {
     public void onLowMemory() {
         super.onLowMemory();
         com.dsh.gamedock.util.ShotThumbs.clear();
+        com.dsh.gamedock.util.NewsImages.clearMemory();
         com.dsh.gamedock.util.AppIcons.clear();
     }
 

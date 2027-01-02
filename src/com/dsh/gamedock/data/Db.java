@@ -1631,7 +1631,7 @@ public final class Db extends SQLiteOpenHelper {
     public java.util.List<com.dsh.gamedock.core.NewsItem> latestNews(int limit) {
         java.util.ArrayList<com.dsh.gamedock.core.NewsItem> out = new java.util.ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,pkg,game,source,title,url,published_at,fetched_at,read"
+                "SELECT id,pkg,game,source,title,url,published_at,fetched_at,read,image_url"
                         + " FROM news ORDER BY published_at DESC, fetched_at DESC LIMIT ?",
                 new String[]{String.valueOf(Math.max(1, limit))})) {
             while (c.moveToNext()) {
@@ -1645,6 +1645,8 @@ public final class Db extends SQLiteOpenHelper {
                 item.publishedAt = c.getLong(6);
                 item.fetchedAt = c.getLong(7);
                 item.read = c.getInt(8) != 0;
+                String image = c.getString(9);
+                item.imageUrl = image == null ? "" : image;
                 out.add(item);
             }
         }
@@ -1657,7 +1659,7 @@ public final class Db extends SQLiteOpenHelper {
         java.util.ArrayList<com.dsh.gamedock.core.NewsItem> out = new java.util.ArrayList<>();
         if (pkg == null || pkg.isEmpty()) return out;
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,pkg,game,source,title,url,published_at,fetched_at,read"
+                "SELECT id,pkg,game,source,title,url,published_at,fetched_at,read,image_url"
                         + " FROM news WHERE pkg=? ORDER BY published_at DESC LIMIT ?",
                 new String[]{pkg, String.valueOf(Math.max(1, limit))})) {
             while (c.moveToNext()) {
@@ -1671,6 +1673,8 @@ public final class Db extends SQLiteOpenHelper {
                 item.publishedAt = c.getLong(6);
                 item.fetchedAt = c.getLong(7);
                 item.read = c.getInt(8) != 0;
+                String image = c.getString(9);
+                item.imageUrl = image == null ? "" : image;
                 out.add(item);
             }
         }

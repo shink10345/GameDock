@@ -3,15 +3,37 @@ package com.dsh.gamedock.ui.widget;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
 
 import com.dsh.gamedock.ui.Motion;
 import com.dsh.gamedock.ui.Ui;
 import com.dsh.gamedock.ui.theme.Theme;
 
-/** 轻量加载骨架工具：圆角占位块与统一的呼吸脉冲动画。 */
+/** 轻量加载骨架工具：圆角占位块、16:9 封面图位与统一的呼吸脉冲动画。 */
 public final class Skeleton {
 
     private Skeleton() {
+    }
+
+    /** 固定 16:9 宽高比的容器：加载前后高度锁定，避免图片到达时列表跳版。 */
+    public static final class Aspect16x9 extends FrameLayout {
+        public Aspect16x9(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int w = MeasureSpec.getSize(widthMeasureSpec);
+            if (w <= 0) {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+                return;
+            }
+            int h = Math.round(w * 9f / 16f);
+            super.onMeasure(
+                    MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+        }
     }
 
     /** 一块圆角骨架占位条（底色取 surfaceContainerHighest）。 */
@@ -20,6 +42,14 @@ public final class Skeleton {
         v.setBackground(Ui.rounded(context, theme.surfaceContainerHighest, radiusDp));
         A11y.decorative(v);
         return v;
+    }
+
+    /** 16:9 封面骨架占位框，与真实大图卡片同构。 */
+    public static FrameLayout cover16x9(Context context, Theme theme) {
+        Aspect16x9 box = new Aspect16x9(context);
+        box.addView(block(context, theme, 0), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return box;
     }
 
     /**

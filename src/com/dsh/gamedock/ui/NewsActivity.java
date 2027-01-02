@@ -4,13 +4,14 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -22,7 +23,10 @@ import com.dsh.gamedock.data.Prefs;
 import com.dsh.gamedock.track.NewsDigest;
 import com.dsh.gamedock.track.NewsFetcher;
 import com.dsh.gamedock.ui.theme.Theme;
+import com.dsh.gamedock.ui.widget.A11y;
 import com.dsh.gamedock.ui.widget.M3Button;
+import com.dsh.gamedock.ui.widget.Skeleton;
+import com.dsh.gamedock.util.NewsImages;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -35,8 +39,9 @@ import java.util.Locale;
 /**
  * 游戏资讯页：官网公告 + 官方账号动态。
  *
- * <p>信息流结构：顶栏（标题/未读统计/刷新/设置）→ 游戏与未读筛选 → 按日期分组的卡片。
- * 设置项收进底部面板，不再占据列表顶部。
+ * <p>信息流结构：顶栏（标题/未读统计/刷新/设置）→ 游戏与未读筛选 → 按日期分组的大图动态流卡片。
+ * 有封面时展示 16:9 大图 + 来源徽标 + 未读红点；无封面或图片加载失败时退回紧凑文字卡。
+ * 封面图片按可视区间（可视区 + 上下各约一屏）懒加载，避免 300 条全量拉取与内存堆积。</p>
  */
 public final class NewsActivity extends Activity {
 
@@ -45,6 +50,10 @@ public final class NewsActivity extends Activity {
     private static final int PAGE_LIMIT = 300;
     /** 手动刷新的冷却时间：连点不会重复抓取。 */
     private static final long REFRESH_COOLDOWN_MS = 8000L;
+    /** 封面叠加层配色：深色半透明底 + 白色徽标字 + 鲜红未读点，亮/暗封面下均清晰可读。 */
+    private static final int OVERLAY_BADGE_BG = 0xB312141A;
+    private static final int OVERLAY_BADGE_STROKE = 0x2EFFFFFF;
+    private static final int UNREAD_DOT_COLOR = 0xFFE5484D;
 
     private Theme theme;
     private LinearLayout list;
@@ -55,6 +64,7 @@ public final class NewsActivity extends Activity {
     private long lastRefreshAt;
     private ScrollView scroll;
     private final List<View> cardViews = new ArrayList<>();
+    private final List<CardHolder> cardHolders = new ArrayList<>();
     private final List<String> cardGames = new ArrayList<>();
     private final List<Boolean> cardUnreadList = new ArrayList<>();
     private final List<Integer> cardHeaderIdx = new ArrayList<>();
@@ -64,6 +74,7 @@ public final class NewsActivity extends Activity {
     private final LinkedHashSet<String> lastGameSet = new LinkedHashSet<>();
     private TextView emptyFilterMain;
     private boolean animateFilter;
+    private boolean filterDirtyOnResume;
     private TextView emptyFilterSub;
     private int lastUnreadTotal;
     private int lastUnreadCount;
@@ -71,6 +82,8 @@ public final class NewsActivity extends Activity {
     private final Runnable restoreSubtitle = () -> {
         if (subtitle != null) subtitle.setText(lastSubtitle);
     };
+    private boolean visibleCheckPosted;
+    private final Runnable visibleCheckTask = this::updateVisibleCovers;
 
     private String filterGame = "";
     private String selectedGame = "";
@@ -136,6 +149,14 @@ public final class NewsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (filterDirtyOnResume) {
+            filterDirtyOnResume = false;
+            if (unreadOnly && lastUnreadTotal <= 0) {
+                unreadOnly = false;
+            }
+            buildChips(new LinkedHashSet<>(lastGameSet), lastUnreadTotal);
+            applyFilter();
+        }
         // 首次进入由 onCreate 的 post(render) 负责播放入场动画；
         // 之后从详情返回时，放后台检查未读数，有变化再重建列表。
         if (list != null && !firstRender) {
@@ -158,6 +179,8 @@ public final class NewsActivity extends Activity {
             skeletonAnim.cancel();
             skeletonAnim = null;
         }
+        if (scroll != null) scroll.removeCallbacks(visibleCheckTask);
+        cleanupHolders();
         if (subtitle != null) subtitle.removeCallbacks(restoreSubtitle);
         io.shutdownNow();
         super.onDestroy();
@@ -224,14 +247,7 @@ public final class NewsActivity extends Activity {
         bar.addView(refreshBox, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
 
         View readAll = Ui.iconButton(this, theme, Icons.of("check"), 20,
-                theme.onSurfaceVariant, v -> io.execute(() -> {
-                    Db.get(this).markAllNewsRead();
-                    runOnUiThread(() -> {
-                        if (destroyed || isFinishing()) return;
-                        render();
-                        snackbar("已全部标记为已读");
-                    });
-                }));
+                theme.onSurfaceVariant, v -> markAllReadInPlace());
         readAll.setContentDescription("全部标记为已读");
         bar.addView(readAll, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
 
@@ -250,6 +266,7 @@ public final class NewsActivity extends Activity {
         scroll = new ScrollView(this);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOnScrollChangeListener((v, sx, sy, osx, osy) -> scheduleVisibleLoad());
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -261,6 +278,7 @@ public final class NewsActivity extends Activity {
         Ui.listenInsets(root, (top, bottom) -> {
             bar.setPadding(Ui.dp(this, 8), top, Ui.dp(this, 8), 0);
             bar.getLayoutParams().height = Ui.dp(this, 56) + top;
+            bar.requestLayout();
             list.setPadding(Ui.dp(this, 20), Ui.dp(this, 2), Ui.dp(this, 20),
                     bottom + Ui.dp(this, 32));
         });
@@ -318,7 +336,7 @@ public final class NewsActivity extends Activity {
                     if (p != null && !p.isEmpty()) pkgs.add(p);
                 }
             }
-            com.dsh.gamedock.util.AppIcons.prefetch(this, pkgs, Ui.dp(this, 20));
+            com.dsh.gamedock.util.AppIcons.prefetch(this, pkgs, Ui.dp(this, 18));
             runOnUiThread(() -> {
                 if (destroyed || isFinishing() || token != renderToken) return;
                 applyRender(all, groups, rawUnread);
@@ -331,6 +349,7 @@ public final class NewsActivity extends Activity {
             skeletonAnim.cancel();
             skeletonAnim = null;
         }
+        cleanupHolders();
         boolean enter = firstRender;
         firstRender = false;
         enterQueue.clear();
@@ -358,8 +377,13 @@ public final class NewsActivity extends Activity {
         int scrollY = scroll == null ? 0 : scroll.getScrollY();
         parent.removeView(old);
         parent.addView(fresh);
+        // 布局完成或筛选/回退改变高度时重算可视区间，确保首屏只加载可见附近封面。
+        fresh.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (b - t != ob - ot || r - l != or - ol) scheduleVisibleLoad();
+        });
         // 同步滚动：post 到下一帧会让内容先回顶部再跳回来，看起来又是一次闪。
         if (scroll != null) scroll.scrollTo(0, scrollY);
+        scheduleVisibleLoad();
     }
 
     private void renderContent(boolean enter, List<NewsItem> all,
@@ -385,6 +409,7 @@ public final class NewsActivity extends Activity {
         buildChips(gameSet, unreadTotal);
 
         cardViews.clear();
+        cardHolders.clear();
         cardGames.clear();
         cardUnreadList.clear();
         cardHeaderIdx.clear();
@@ -415,17 +440,20 @@ public final class NewsActivity extends Activity {
             }
             LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            cardLp.topMargin = Ui.dp(this, 10);
-            View card = newsCard(group);
+            cardLp.topMargin = Ui.dp(this, 12);
+            int cardIndex = cardHolders.size();
+            CardHolder holder = newsCard(group, cardIndex);
+            View card = holder.wrap;
             list.addView(card, cardLp);
             cardViews.add(card);
+            cardHolders.add(holder);
             cardGames.add(group.game);
-            cardUnreadList.add(groupUnread(group));
+            cardUnreadList.add(holder.unread);
             cardHeaderIdx.add(headerViews.size() - 1);
-            // 首屏只给前 12 张做入场，后面的直接出现：上百张一起动画会掉帧。
-            if (enter && entered < 12) {
+            // 首屏只给前 8 张做淡入，不做纵向位移（避免打开页面时上跳）。
+            if (enter && entered < 8) {
                 card.setAlpha(0f);
-                card.setTranslationY(Ui.dp(this, 14));
+                card.setTranslationY(0f);
                 enterQueue.add(card);
                 entered++;
             }
@@ -456,7 +484,7 @@ public final class NewsActivity extends Activity {
         for (View card : enterQueue) {
             card.animate().alpha(1f).translationY(0f)
                     .setStartDelay(Motion.delay(i * 26L))
-                    .setDuration(Motion.duration(320))
+                    .setDuration(Motion.duration(260))
                     .setInterpolator(Motion.STANDARD)
                     .start();
             i++;
@@ -488,7 +516,7 @@ public final class NewsActivity extends Activity {
         return box;
     }
 
-    /** 按当前筛选切换卡片可见性，并更新副标题 / 空态。 */
+    /** 按当前筛选切换卡片可见性，并更新副标题 / 空态与懒加载窗口。 */
     private void applyFilter() {
         // 只有用户点标签才播淡入；数据重建后的首次应用直接显示（首屏另有入场动画）。
         boolean animate = animateFilter;
@@ -505,16 +533,18 @@ public final class NewsActivity extends Activity {
             if (show) {
                 card.setVisibility(View.VISIBLE);
                 if (animate && !wasVisible && animIndex < 10) {
-                    // 只对新出现的前 10 张淡入：整体都是新内容时全量动画会掉帧。
+                    // 只对新出现的前 10 张做淡入，不做纵向位移：整体都是新内容时全量动画会掉帧。
+                    card.animate().cancel();
                     card.setAlpha(0f);
-                    card.setTranslationY(Ui.dp(this, 8));
-                    card.animate().alpha(1f).translationY(0f)
+                    card.setTranslationY(0f);
+                    card.animate().alpha(1f)
                             .setStartDelay(Motion.delay(animIndex * 18L))
                             .setDuration(Motion.duration(200))
                             .setInterpolator(Motion.STANDARD)
                             .start();
                     animIndex++;
                 } else if (!wasVisible) {
+                    card.animate().cancel();
                     card.setAlpha(1f);
                     card.setTranslationY(0f);
                 }
@@ -522,7 +552,9 @@ public final class NewsActivity extends Activity {
                 visibleCount++;
                 if (cardUnreadList.get(i)) unreadVisible++;
             } else {
+                card.animate().cancel();
                 card.setVisibility(View.GONE);
+                if (i < cardHolders.size()) cardHolders.get(i).cancelPendingLoad();
             }
         }
         for (int i = 0; i < headerViews.size(); i++) {
@@ -535,6 +567,23 @@ public final class NewsActivity extends Activity {
             View box = (View) emptyFilterMain.getParent();
             if (box != null) box.setVisibility(none ? View.VISIBLE : View.GONE);
         }
+        updateSubtitleText(none, visibleCount, unreadVisible);
+        scheduleVisibleLoad();
+    }
+
+    private void updateSubtitleFromCurrentState() {
+        int visibleCount = 0;
+        int unreadVisible = 0;
+        for (int i = 0; i < cardViews.size(); i++) {
+            if (cardViews.get(i).getVisibility() == View.VISIBLE) {
+                visibleCount++;
+                if (cardUnreadList.get(i)) unreadVisible++;
+            }
+        }
+        updateSubtitleText(visibleCount == 0, visibleCount, unreadVisible);
+    }
+
+    private void updateSubtitleText(boolean none, int visibleCount, int unreadVisible) {
         String scope = selectedGame.isEmpty() ? "全部" : selectedGame;
         String sub;
         if (none) {
@@ -546,6 +595,34 @@ public final class NewsActivity extends Activity {
         }
         lastSubtitle = sub;
         if (subtitle != null) subtitle.setText(sub);
+    }
+
+    /** 全部标已读：原地播放未读红点消失与标题变灰过渡，不整表重建闪烁。 */
+    private void markAllReadInPlace() {
+        io.execute(() -> {
+            Db.get(this).markAllNewsRead();
+            runOnUiThread(() -> {
+                if (destroyed || isFinishing()) return;
+                for (int i = 0; i < cardHolders.size(); i++) {
+                    CardHolder h = cardHolders.get(i);
+                    if (h.unread) {
+                        for (NewsItem item : h.group.items) item.read = true;
+                        cardUnreadList.set(i, false);
+                        h.animateMarkRead();
+                    }
+                }
+                lastUnreadTotal = 0;
+                lastUnreadCount = 0;
+                filterDirtyOnResume = false;
+                if (unreadOnly) {
+                    unreadOnly = false;
+                    animateFilter = true;
+                }
+                buildChips(new LinkedHashSet<>(lastGameSet), 0);
+                applyFilter();
+                snackbar("已全部标记为已读");
+            });
+        });
     }
 
     private void buildChips(LinkedHashSet<String> gameSet, int unreadTotal) {
@@ -638,71 +715,180 @@ public final class NewsActivity extends Activity {
         return tv;
     }
 
-    private View newsCard(NewsDigest.Group group) {
-        boolean unread = groupUnread(group);
+    private CardHolder newsCard(NewsDigest.Group group, final int cardIndex) {
+        final boolean unread = groupUnread(group);
+        final String coverUrl = coverUrlOf(group);
+        final boolean initialCover = !coverUrl.isEmpty() && !NewsImages.isRecentlyFailed(coverUrl);
+        final List<String> sources = sourcesOf(group);
+        final String timeText = cardTime(group.publishedAt);
 
         FrameLayout wrap = new FrameLayout(this);
         wrap.setBackground(Ui.card(this, theme));
-        Ui.setRipple(wrap, theme, com.dsh.gamedock.ui.M3E.SHAPE_L);
+        wrap.setClipToOutline(true);
+        Ui.setRipple(wrap, theme, Ui.RADIUS_SECTION);
         wrap.setClickable(true);
         wrap.setFocusable(true);
+        Ui.pressScale(wrap);
 
-
-        LinearLayout inner = Ui.column(this);
-        inner.setPadding(Ui.dp(this, 16), Ui.dp(this, 12),
-                Ui.dp(this, 16), Ui.dp(this, 13));
-        wrap.addView(inner, new FrameLayout.LayoutParams(
+        LinearLayout column = Ui.column(this);
+        wrap.addView(column, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final CardHolder holder = new CardHolder(wrap, group, coverUrl, unread, !initialCover, timeText);
+
+        if (initialCover) {
+            Skeleton.Aspect16x9 coverBox = new Skeleton.Aspect16x9(this);
+            View placeholder = Skeleton.block(this, theme, 0);
+            coverBox.addView(placeholder, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            ImageView coverImage = new ImageView(this);
+            coverImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            coverImage.setAlpha(0f);
+            A11y.decorative(coverImage);
+            coverBox.addView(coverImage, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            if (!sources.isEmpty()) {
+                LinearLayout badgeRow = Ui.row(this);
+                badgeRow.setGravity(Gravity.CENTER_VERTICAL);
+                for (int i = 0; i < sources.size(); i++) {
+                    LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    if (i > 0) blp.leftMargin = Ui.dp(this, 6);
+                    badgeRow.addView(overlaySourceBadge(sources.get(i)), blp);
+                }
+                FrameLayout.LayoutParams overlayLp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP | Gravity.START);
+                overlayLp.leftMargin = Ui.dp(this, 12);
+                overlayLp.topMargin = Ui.dp(this, 12);
+                coverBox.addView(badgeRow, overlayLp);
+            }
+
+            View redDot = new View(this);
+            redDot.setBackground(Ui.roundedStroke(this, UNREAD_DOT_COLOR,
+                    M3E.SHAPE_FULL, 0xFFFFFFFF, 1.5f));
+            A11y.decorative(redDot);
+            redDot.setVisibility(unread ? View.VISIBLE : View.GONE);
+            FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(
+                    Ui.dp(this, 10), Ui.dp(this, 10), Gravity.TOP | Gravity.END);
+            dotLp.topMargin = Ui.dp(this, 12);
+            dotLp.rightMargin = Ui.dp(this, 12);
+            coverBox.addView(redDot, dotLp);
+
+            column.addView(coverBox, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            holder.coverBox = coverBox;
+            holder.coverPlaceholder = placeholder;
+            holder.coverImage = coverImage;
+            holder.coverUnreadDot = redDot;
+        }
+
+        LinearLayout body = Ui.column(this);
+        column.addView(body, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        holder.body = body;
 
         LinearLayout meta = Ui.row(this);
         meta.setGravity(Gravity.CENTER_VERTICAL);
-        // 游戏标识：带游戏图标 + 放大加粗的名字，一眼能认出是哪款游戏。
         String pkg = group.items.isEmpty() ? "" : group.items.get(0).pkg;
         if (pkg != null && !pkg.isEmpty()) {
-            android.graphics.Bitmap icon = com.dsh.gamedock.util.AppIcons.load(
-                    this, pkg, Ui.dp(this, 20));
+            Bitmap icon = com.dsh.gamedock.util.AppIcons.load(this, pkg, Ui.dp(this, 18));
             if (icon != null) {
-                android.widget.ImageView iconView = new android.widget.ImageView(this);
+                ImageView iconView = new ImageView(this);
                 iconView.setImageBitmap(icon);
-                iconView.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                iconView.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 android.graphics.drawable.GradientDrawable mask =
                         new android.graphics.drawable.GradientDrawable();
                 mask.setColor(0x00000000);
                 mask.setCornerRadius(Ui.dpF(this, 5));
                 iconView.setBackground(mask);
                 iconView.setClipToOutline(true);
+                A11y.decorative(iconView);
                 LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
-                        Ui.dp(this, 20), Ui.dp(this, 20));
+                        Ui.dp(this, 18), Ui.dp(this, 18));
                 ilp.rightMargin = Ui.dp(this, 7);
                 meta.addView(iconView, ilp);
             }
         }
-        meta.addView(Ui.text(this, group.game, 13.5f, theme.primary, Typeface.BOLD));
-        for (String source : sourcesOf(group)) {
+
+        TextView gameView = Ui.text(this, group.game, 12.5f, theme.onSurfaceVariant, Typeface.BOLD);
+        gameView.setSingleLine(true);
+        gameView.setEllipsize(TextUtils.TruncateAt.END);
+        meta.addView(gameView);
+        holder.gameView = gameView;
+
+        LinearLayout inlineBadges = Ui.row(this);
+        inlineBadges.setGravity(Gravity.CENTER_VERTICAL);
+        for (String source : sources) {
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             slp.leftMargin = Ui.dp(this, 6);
-            meta.addView(sourceBadge(source), slp);
+            inlineBadges.addView(sourceBadge(source), slp);
         }
-        TextView time = Ui.text(this, "  " + cardTime(group.publishedAt),
-                10.5f, theme.onSurfaceVariant, Typeface.NORMAL);
-        meta.addView(time);
+        meta.addView(inlineBadges);
+        holder.inlineBadges = inlineBadges;
+
+        TextView timeView = Ui.text(this, "", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
+        timeView.setSingleLine(true);
+        meta.addView(timeView);
+        holder.metaTime = timeView;
+
+        TextView metaUnread = Ui.text(this, " · 未读", 12f, theme.primary, Typeface.BOLD);
+        metaUnread.setSingleLine(true);
+        meta.addView(metaUnread);
+        holder.metaUnreadText = metaUnread;
+
         View spacer = new View(this);
         meta.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        if (unread) {
-            meta.addView(unreadDot());
-        }
-        inner.addView(meta);
 
-        TextView title = Ui.text(this, group.title, 15f, theme.onSurface, Typeface.BOLD);
+        TextView inlineUnread = unreadDot();
+        meta.addView(inlineUnread);
+        holder.inlineUnreadBadge = inlineUnread;
+
+        body.addView(meta, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 标题：16sp 粗体最多 2 行；不写死卡片高度，预留后续摘要扩展位。
+        TextView title = Ui.text(this, group.title, 16f,
+                unread ? theme.onSurface : theme.onSurfaceVariant, Typeface.BOLD);
         title.setLineSpacing(Ui.dp(this, 2), 1f);
-        title.setMaxLines(3);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.topMargin = Ui.dp(this, 7);
-        inner.addView(title, tlp);
+        body.addView(title, tlp);
+        holder.titleView = title;
+
+        holder.applyModeStyle();
 
         wrap.setOnClickListener(v -> {
+            if (holder.unread) {
+                int newlyRead = 0;
+                for (NewsItem item : group.items) {
+                    if (!item.read) {
+                        item.read = true;
+                        newlyRead++;
+                    }
+                }
+                if (cardIndex >= 0 && cardIndex < cardUnreadList.size()) {
+                    cardUnreadList.set(cardIndex, false);
+                }
+                lastUnreadTotal = Math.max(0, lastUnreadTotal - 1);
+                lastUnreadCount = Math.max(0, lastUnreadCount - newlyRead);
+                holder.animateMarkRead();
+                if (unreadOnly) {
+                    updateChips();
+                    filterDirtyOnResume = true;
+                } else if (lastUnreadTotal == 0) {
+                    buildChips(new LinkedHashSet<>(lastGameSet), 0);
+                } else {
+                    updateChips();
+                }
+                updateSubtitleFromCurrentState();
+            }
             final List<NewsItem> toMark = new ArrayList<>(group.items);
             io.execute(() -> {
                 for (NewsItem item : toMark) Db.get(this).markNewsRead(item.id);
@@ -712,24 +898,33 @@ public final class NewsActivity extends Activity {
                 NewsLinker.open(this, primary.game, primary.title, primary.url);
             }
         });
-        return wrap;
+        return holder;
     }
 
-    /** 来源徽标：官网用 secondaryContainer，B 站用 tertiaryContainer，一眼分开。 */
+    /** 封面左上角叠加来源徽标：半透明深色底 + 微描边，保证任意明暗封面下都清晰可读。 */
+    private TextView overlaySourceBadge(String source) {
+        TextView tv = Ui.text(this, source, 10.5f, 0xFFFFFFFF, Typeface.BOLD);
+        tv.setPadding(Ui.dp(this, 9), Ui.dp(this, 3.5f), Ui.dp(this, 9), Ui.dp(this, 3.5f));
+        tv.setBackground(Ui.roundedStroke(this, OVERLAY_BADGE_BG,
+                M3E.SHAPE_FULL, OVERLAY_BADGE_STROKE, 0.5f));
+        return tv;
+    }
+
+    /** 紧凑文字卡来源徽标：官网用 secondaryContainer，B 站用 tertiaryContainer，一眼分开。 */
     private TextView sourceBadge(String source) {
         boolean official = "官网".equals(source);
         int bg = official ? theme.secondaryContainer : theme.tertiaryContainer;
         int fg = official ? theme.onSecondaryContainer : theme.onTertiaryContainer;
         TextView tv = Ui.text(this, source, 9.5f, fg, Typeface.BOLD);
         tv.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
-        tv.setBackground(Ui.rounded(this, bg, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        tv.setBackground(Ui.rounded(this, bg, M3E.SHAPE_FULL));
         return tv;
     }
 
     private TextView unreadDot() {
         TextView dot = Ui.text(this, "未读", 9.5f, theme.onPrimary, Typeface.BOLD);
         dot.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
-        dot.setBackground(Ui.rounded(this, theme.primary, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        dot.setBackground(Ui.rounded(this, theme.primary, M3E.SHAPE_FULL));
         return dot;
     }
 
@@ -743,25 +938,383 @@ public final class NewsActivity extends Activity {
         return out;
     }
 
+    /** 聚合组封面取主条目优先，主条目无封面时顺延取同组其它来源封面。 */
+    private String coverUrlOf(NewsDigest.Group group) {
+        NewsItem preferred = group.primary(Prefs.get().newsOpenBili());
+        if (preferred != null) {
+            String u = NewsImages.normalizeUrl(preferred.imageUrl);
+            if (!u.isEmpty()) return u;
+        }
+        for (NewsItem item : group.items) {
+            String u = NewsImages.normalizeUrl(item.imageUrl);
+            if (!u.isEmpty()) return u;
+        }
+        return "";
+    }
+
+    // ------------------------------------------------------------------
+    // 封面懒加载调度（可视区优先 + 上下各约一屏预取 + 超出范围取消与释放）
+    // ------------------------------------------------------------------
+
+    private void scheduleVisibleLoad() {
+        if (destroyed || scroll == null || visibleCheckPosted) return;
+        visibleCheckPosted = true;
+        scroll.post(visibleCheckTask);
+    }
+
+    private int coverWidthPx() {
+        int w = list != null ? list.getWidth() - list.getPaddingLeft() - list.getPaddingRight() : 0;
+        if (w <= 0) {
+            w = getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 40);
+        }
+        return Math.max(Ui.dp(this, 240), w);
+    }
+
+    private void updateVisibleCovers() {
+        visibleCheckPosted = false;
+        if (destroyed || scroll == null || list == null || cardHolders.isEmpty()) return;
+        int viewportH = scroll.getHeight();
+        if (viewportH <= 0) return;
+
+        int scrollY = scroll.getScrollY();
+        int visTop = scrollY;
+        int visBottom = scrollY + viewportH;
+        // 懒加载窗口：可视区 + 上下各预取 1 屏；滚出 2.5 屏释放 ImageView 的 Bitmap 引用，
+        // 防止 300 条长滑把已从 LruCache 淘汰的位图钉死在堆里。
+        int loadTop = scrollY - viewportH;
+        int loadBottom = scrollY + viewportH * 2;
+        int releaseTop = scrollY - (viewportH * 5) / 2;
+        int releaseBottom = scrollY + (viewportH * 7) / 2;
+        int targetW = coverWidthPx();
+
+        List<CardHolder> preloadQueue = null;
+        for (int i = 0; i < cardHolders.size(); i++) {
+            CardHolder h = cardHolders.get(i);
+            if (!h.hasCover()) continue;
+            if (h.wrap.getVisibility() != View.VISIBLE) {
+                h.cancelPendingLoad();
+                continue;
+            }
+            int top = h.wrap.getTop();
+            int bottom = h.wrap.getBottom();
+            if (bottom <= top) continue;
+
+            if (bottom >= visTop && top <= visBottom) {
+                // 可视区先发请求，保证首屏封面最先到达。
+                h.ensureCoverLoaded(targetW);
+            } else if (bottom >= loadTop && top <= loadBottom) {
+                if (preloadQueue == null) preloadQueue = new ArrayList<>();
+                preloadQueue.add(h);
+            } else {
+                h.cancelPendingLoad();
+                if (bottom < releaseTop || top > releaseBottom) {
+                    h.releaseLoadedCover();
+                }
+            }
+        }
+        if (preloadQueue != null) {
+            for (CardHolder h : preloadQueue) {
+                h.ensureCoverLoaded(targetW);
+            }
+        }
+    }
+
+    private void cleanupHolders() {
+        for (CardHolder h : cardHolders) {
+            h.dispose();
+        }
+        cardHolders.clear();
+    }
+
+    private final class CardHolder {
+        private static final int LOAD_IDLE = 0;
+        private static final int LOAD_LOADING = 1;
+        private static final int LOAD_LOADED = 2;
+        private static final int LOAD_FAILED = 3;
+
+        final View wrap;
+        final NewsDigest.Group group;
+        final String coverUrl;
+        final String timeText;
+        boolean unread;
+        boolean compactMode;
+
+        FrameLayout coverBox;
+        View coverPlaceholder;
+        ValueAnimator placeholderPulse;
+        ImageView coverImage;
+        View coverUnreadDot;
+
+        LinearLayout body;
+        TextView gameView;
+        LinearLayout inlineBadges;
+        TextView metaTime;
+        TextView metaUnreadText;
+        TextView inlineUnreadBadge;
+        TextView titleView;
+        ValueAnimator readColorAnim;
+
+        int loadState = LOAD_IDLE;
+        NewsImages.Request activeRequest;
+
+        CardHolder(View wrap, NewsDigest.Group group, String coverUrl, boolean unread,
+                   boolean compactMode, String timeText) {
+            this.wrap = wrap;
+            this.group = group;
+            this.coverUrl = coverUrl;
+            this.unread = unread;
+            this.compactMode = compactMode;
+            this.timeText = timeText;
+        }
+
+        boolean hasCover() {
+            return !compactMode && coverBox != null && !coverUrl.isEmpty();
+        }
+
+        void applyModeStyle() {
+            if (compactMode) {
+                body.setPadding(Ui.dp(NewsActivity.this, 16), Ui.dp(NewsActivity.this, 12),
+                        Ui.dp(NewsActivity.this, 16), Ui.dp(NewsActivity.this, 13));
+                gameView.setTextSize(13.5f);
+                gameView.setTextColor(theme.primary);
+                inlineBadges.setVisibility(View.VISIBLE);
+                metaTime.setTextSize(10.5f);
+                metaTime.setText(timeText.isEmpty() ? "" : "  " + timeText);
+                metaUnreadText.setVisibility(View.GONE);
+                inlineUnreadBadge.setVisibility(unread ? View.VISIBLE : View.GONE);
+            } else {
+                body.setPadding(Ui.dp(NewsActivity.this, 16), Ui.dp(NewsActivity.this, 12),
+                        Ui.dp(NewsActivity.this, 16), Ui.dp(NewsActivity.this, 15));
+                gameView.setTextSize(12.5f);
+                gameView.setTextColor(theme.onSurfaceVariant);
+                inlineBadges.setVisibility(View.GONE);
+                metaTime.setTextSize(12f);
+                metaTime.setText(timeText.isEmpty() ? "" : " · " + timeText);
+                metaUnreadText.setVisibility(unread ? View.VISIBLE : View.GONE);
+                inlineUnreadBadge.setVisibility(View.GONE);
+            }
+        }
+
+        void ensureCoverLoaded(int targetWidthPx) {
+            if (!hasCover() || loadState == LOAD_LOADING || loadState == LOAD_LOADED
+                    || loadState == LOAD_FAILED) {
+                return;
+            }
+            loadState = LOAD_LOADING;
+            NewsImages.Request req = NewsImages.load(NewsActivity.this, coverUrl, targetWidthPx,
+                    new NewsImages.Callback() {
+                        @Override
+                        public void onLoaded(Bitmap bitmap, boolean fromMemory) {
+                            activeRequest = null;
+                            if (destroyed || compactMode) return;
+                            loadState = LOAD_LOADED;
+                            stopPlaceholderPulse();
+                            coverImage.setImageBitmap(bitmap);
+                            if (fromMemory) {
+                                coverImage.animate().cancel();
+                                coverImage.setAlpha(1f);
+                                coverPlaceholder.setVisibility(View.GONE);
+                            } else {
+                                coverImage.animate().cancel();
+                                coverImage.setAlpha(0f);
+                                long fadeMs = Motion.duration(220);
+                                if (fadeMs <= 0) {
+                                    coverImage.setAlpha(1f);
+                                    coverPlaceholder.setVisibility(View.GONE);
+                                } else {
+                                    coverImage.animate().alpha(1f)
+                                            .setDuration(fadeMs)
+                                            .setInterpolator(Motion.STANDARD)
+                                            .withEndAction(() -> {
+                                                if (loadState == LOAD_LOADED
+                                                        && coverPlaceholder != null) {
+                                                    coverPlaceholder.setVisibility(View.GONE);
+                                                }
+                                            }).start();
+                                }
+                            }
+                        }
+
+                        @Override
+                        public void onFailed() {
+                            activeRequest = null;
+                            if (destroyed) return;
+                            loadState = LOAD_FAILED;
+                            fallbackToCompact();
+                        }
+                    });
+            // 仅当进入异步加载（未同步命中内存/冷却）时才保留句柄与骨架脉冲。
+            if (loadState == LOAD_LOADING) {
+                activeRequest = req;
+                startPlaceholderPulse();
+            } else {
+                activeRequest = null;
+            }
+        }
+
+        void cancelPendingLoad() {
+            if (activeRequest != null) {
+                activeRequest.cancel();
+                activeRequest = null;
+            }
+            stopPlaceholderPulse();
+            if (loadState == LOAD_LOADING) {
+                loadState = LOAD_IDLE;
+            }
+        }
+
+        void releaseLoadedCover() {
+            if (loadState != LOAD_LOADED || coverImage == null) return;
+            coverImage.animate().cancel();
+            coverImage.setImageDrawable(null);
+            coverImage.setAlpha(0f);
+            if (coverPlaceholder != null) {
+                coverPlaceholder.setAlpha(1f);
+                coverPlaceholder.setVisibility(View.VISIBLE);
+            }
+            loadState = LOAD_IDLE;
+        }
+
+        void fallbackToCompact() {
+            stopPlaceholderPulse();
+            compactMode = true;
+            if (coverImage != null) {
+                coverImage.animate().cancel();
+                coverImage.setImageDrawable(null);
+            }
+            if (coverBox != null) coverBox.setVisibility(View.GONE);
+            applyModeStyle();
+            scheduleVisibleLoad();
+        }
+
+        /** 标记已读：红点缩淡消失、未读文案淡出、标题平滑变灰，跟随全局动画速率。 */
+        void animateMarkRead() {
+            if (!unread) return;
+            unread = false;
+            long fadeMs = Motion.duration(220);
+            if (coverUnreadDot != null && coverUnreadDot.getVisibility() == View.VISIBLE) {
+                coverUnreadDot.animate().cancel();
+                if (fadeMs <= 0) {
+                    coverUnreadDot.setVisibility(View.GONE);
+                } else {
+                    coverUnreadDot.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f)
+                            .setDuration(fadeMs)
+                            .setInterpolator(Motion.STANDARD)
+                            .withEndAction(() -> coverUnreadDot.setVisibility(View.GONE))
+                            .start();
+                }
+            }
+            fadeOutView(metaUnreadText, fadeMs);
+            fadeOutView(inlineUnreadBadge, fadeMs);
+
+            if (readColorAnim != null) {
+                readColorAnim.cancel();
+                readColorAnim = null;
+            }
+            long colorMs = Motion.duration(240);
+            if (colorMs <= 0) {
+                titleView.setTextColor(theme.onSurfaceVariant);
+            } else {
+                ValueAnimator colorAnim = ValueAnimator.ofArgb(
+                        titleView.getCurrentTextColor(), theme.onSurfaceVariant);
+                colorAnim.setDuration(colorMs);
+                colorAnim.setInterpolator(Motion.STANDARD);
+                colorAnim.addUpdateListener(a -> titleView.setTextColor((int) a.getAnimatedValue()));
+                colorAnim.start();
+                readColorAnim = colorAnim;
+            }
+        }
+
+        private void fadeOutView(View v, long ms) {
+            if (v == null || v.getVisibility() != View.VISIBLE) return;
+            v.animate().cancel();
+            if (ms <= 0) {
+                v.setVisibility(View.GONE);
+                return;
+            }
+            v.animate().alpha(0f)
+                    .setDuration(ms)
+                    .setInterpolator(Motion.STANDARD)
+                    .withEndAction(() -> v.setVisibility(View.GONE))
+                    .start();
+        }
+
+        private void startPlaceholderPulse() {
+            if (coverPlaceholder == null || placeholderPulse != null) return;
+            coverPlaceholder.setVisibility(View.VISIBLE);
+            placeholderPulse = Skeleton.pulse(coverPlaceholder);
+        }
+
+        private void stopPlaceholderPulse() {
+            if (placeholderPulse != null) {
+                placeholderPulse.cancel();
+                placeholderPulse = null;
+            }
+            if (coverPlaceholder != null) coverPlaceholder.setAlpha(1f);
+        }
+
+        void dispose() {
+            cancelPendingLoad();
+            if (readColorAnim != null) {
+                readColorAnim.cancel();
+                readColorAnim = null;
+            }
+            if (coverImage != null) {
+                coverImage.animate().cancel();
+                coverImage.setImageDrawable(null);
+            }
+        }
+    }
+
     // ------------------------------------------------------------------
     // 空态 / 加载态
     // ------------------------------------------------------------------
 
+    /** 资讯骨架屏：带 16:9 封面图位、元信息条与两行标题占位，与真实大图卡同构。 */
     private void renderSkeleton() {
-        List<View> cards = new ArrayList<>();
+        LinearLayout container = Ui.column(this);
         for (int i = 0; i < 3; i++) {
             LinearLayout card = Ui.column(this);
             card.setBackground(Ui.card(this, theme));
-            card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 16));
+            card.setClipToOutline(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = Ui.dp(this, 10);
-            list.addView(card, lp);
-            card.addView(metaLine(0.3f, 10));
-            card.addView(fullLine(13));
-            card.addView(fullLine(13));
-            cards.add(card);
+            lp.topMargin = Ui.dp(this, 12);
+            container.addView(card, lp);
+
+            card.addView(Skeleton.cover16x9(this, theme), new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout body = Ui.column(this);
+            body.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 15));
+            card.addView(body, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout metaRow = Ui.row(this);
+            metaRow.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
+                    Ui.dp(this, 18), Ui.dp(this, 18));
+            iconLp.rightMargin = Ui.dp(this, 7);
+            metaRow.addView(Skeleton.block(this, theme, 5), iconLp);
+            metaRow.addView(metaLine(0.38f, 10), new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            body.addView(metaRow, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            body.addView(fullLine(15, 10));
+            LinearLayout line2 = Ui.row(this);
+            LinearLayout.LayoutParams l2Wrap = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            l2Wrap.topMargin = Ui.dp(this, 8);
+            line2.addView(Skeleton.block(this, theme, 6), new LinearLayout.LayoutParams(
+                    0, Ui.dp(this, 15), 0.68f));
+            line2.addView(new View(this), new LinearLayout.LayoutParams(
+                    0, Ui.dp(this, 15), 0.32f));
+            body.addView(line2, l2Wrap);
         }
+        list.addView(container, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         TextView hint = Ui.text(this, "正在收集官方公告与账号动态…", 11f,
                 theme.onSurfaceVariant, Typeface.NORMAL);
         hint.setGravity(Gravity.CENTER);
@@ -770,36 +1323,24 @@ public final class NewsActivity extends Activity {
         hlp.topMargin = Ui.dp(this, 18);
         list.addView(hint, hlp);
 
-        // 骨架呼吸：微弱透明度脉动，让人看出是「正在加载」而不是坏了。
-        ValueAnimator breath = ValueAnimator.ofFloat(1f, 0.55f);
-        breath.setDuration(Motion.duration(700));
-        breath.setRepeatMode(ValueAnimator.REVERSE);
-        breath.setRepeatCount(ValueAnimator.INFINITE);
-        breath.addUpdateListener(a -> {
-            float v = (float) a.getAnimatedValue();
-            for (View card : cards) card.setAlpha(v);
-        });
-        breath.start();
-        skeletonAnim = breath;
+        skeletonAnim = Skeleton.pulse(container);
     }
 
     /** 占位条里「内容占 x% + 空白」的一行，用横向 weight 分配宽度。 */
     private View metaLine(float fraction, float heightDp) {
         LinearLayout row = Ui.row(this);
-        View bar = new View(this);
-        bar.setBackground(Ui.rounded(this, theme.surfaceContainerHighest, 6));
-        row.addView(bar, new LinearLayout.LayoutParams(0, Ui.dp(this, heightDp), fraction));
-        View spacer = new View(this);
-        row.addView(spacer, new LinearLayout.LayoutParams(0, Ui.dp(this, heightDp), 1f - fraction));
+        row.addView(Skeleton.block(this, theme, 6), new LinearLayout.LayoutParams(
+                0, Ui.dp(this, heightDp), fraction));
+        row.addView(new View(this), new LinearLayout.LayoutParams(
+                0, Ui.dp(this, heightDp), 1f - fraction));
         return row;
     }
 
-    private View fullLine(float heightDp) {
-        View block = new View(this);
-        block.setBackground(Ui.rounded(this, theme.surfaceContainerHighest, 6));
+    private View fullLine(float heightDp, float topMarginDp) {
+        View block = Skeleton.block(this, theme, 6);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, heightDp));
-        lp.topMargin = Ui.dp(this, 8);
+        lp.topMargin = Ui.dp(this, topMarginDp);
         block.setLayoutParams(lp);
         return block;
     }
@@ -865,6 +1406,8 @@ public final class NewsActivity extends Activity {
         }
         lastRefreshAt = now;
         refreshing = true;
+        // 手动刷新时解除封面失败冷却，让断网后恢复网络的用户立即重试加载封面。
+        NewsImages.clearFailures();
         setRefreshEnabled(false);
         spinRefresh();
         // 不用 Toast 做刷新反馈：部分系统弹 Toast 会触发窗口 insets 变化，
