@@ -69,7 +69,7 @@ public final class SegmentedControl extends FrameLayout {
         setPadding(padPx, padPx, padPx, padPx);
 
         if (theme.liquidGlass) {
-            glassTrack = com.dsh.gamedock.ui.theme.LiquidGlass.pillDrawable(context, theme,
+            glassTrack = com.dsh.gamedock.ui.theme.LiquidGlass.trackDrawable(context, theme,
                     com.dsh.gamedock.ui.M3E.SHAPE_FULL);
             glassThumb = com.dsh.gamedock.ui.theme.LiquidGlass.dropletDrawable(context, theme,
                     com.dsh.gamedock.ui.M3E.SHAPE_FULL);

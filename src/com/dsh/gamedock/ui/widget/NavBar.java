@@ -206,9 +206,10 @@ public final class NavBar extends FrameLayout {
             if (floating) {
                 setBackground(null);
                 setClipToOutline(false);
-                setElevation(0f);
+                com.dsh.gamedock.ui.theme.LiquidGlass.applySoftElevation(this, theme, radiusDp, 10f);
             } else {
                 setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.sheetDrawable(getContext(), theme, 0));
+                setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
                 setClipToOutline(false);
                 setElevation(0f);
             }
@@ -226,7 +227,7 @@ public final class NavBar extends FrameLayout {
         }
     }
 
-    /** 绑定底栏下方的内容容器（同级 View），用于液态玻璃实时折射与模糊采样。 */
+    /** 绑定底栏下方的内容容器（同级 View），用于柔光玻璃实时深层模糊与环境光采样。 */
     public void attachBackdrop(View source) {
         if (glassLens != null) {
             glassLens.setSource(source);
@@ -325,7 +326,7 @@ public final class NavBar extends FrameLayout {
         }
     }
 
-    /** 点击时的主题色扩散（限制在胶囊内）+ 图标弹跳（胶囊位移不弹）。 */
+    /** 点击时的主题色扩散（限制在胶囊内）+ 柔光玻璃「点按有光」径向光晕 + 图标弹跳。 */
     private void playPress(int index) {
         if (index < 0 || index >= pills.length) return;
         FrameLayout pill = pills[index];
@@ -341,14 +342,40 @@ public final class NavBar extends FrameLayout {
                 pill.getHeight() / 2f, pill.getHeight() / 2f, android.graphics.Path.Direction.CW);
         pressClip = clip;
         if (pressAnimator != null) pressAnimator.cancel();
-        pressAnimator = ValueAnimator.ofFloat(0f, 1f);
-        pressAnimator.setDuration(Motion.duration(380));
-        pressAnimator.setInterpolator(Motion.SLIDE);
-        pressAnimator.addUpdateListener(a -> {
-            pressProgress = (float) a.getAnimatedValue();
+        long pressMs = Motion.duration(380);
+        if (pressMs <= 0) {
+            pressProgress = 1f;
+            if (glassLens != null) glassLens.setTouchLight(pressCx, pressCy, 0f);
             invalidate();
-        });
-        pressAnimator.start();
+        } else {
+            pressAnimator = ValueAnimator.ofFloat(0f, 1f);
+            pressAnimator.setDuration(pressMs);
+            pressAnimator.setInterpolator(Motion.SLIDE);
+            pressAnimator.addUpdateListener(a -> {
+                pressProgress = (float) a.getAnimatedValue();
+                if (glassLens != null && floating) {
+                    float t = pressProgress;
+                    float glow = t < 0.18f
+                            ? (t / 0.18f)
+                            : (float) Math.pow(Math.max(0f, 1f - (t - 0.18f) / 0.82f), 1.8);
+                    glassLens.setTouchLight(pressCx, pressCy, glow);
+                } else {
+                    invalidate();
+                }
+            });
+            pressAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(android.animation.Animator animation) {
+                    if (glassLens != null) glassLens.setTouchLight(pressCx, pressCy, 0f);
+                }
+
+                @Override
+                public void onAnimationCancel(android.animation.Animator animation) {
+                    if (glassLens != null) glassLens.setTouchLight(pressCx, pressCy, 0f);
+                }
+            });
+            pressAnimator.start();
+        }
 
         View icon = pill.getChildAt(0);
         if (icon == null) return;
@@ -398,10 +425,12 @@ public final class NavBar extends FrameLayout {
         float t = pressProgress;
         float radius = Ui.dpF(getContext(), PRESS_DIAMETER_DP / 2f) * contentScale
                 * (0.10f + 0.90f * t);
-        // 用主题主色的半透明叠加（原来是白色，深色主题下会泛白）；
-        // 并把扩散圆裁剪在选中胶囊内，读起来是"胶囊被按下"，不再糊到整条底栏。
-        pressPaint.setColor(theme.primary);
-        pressPaint.setAlpha(Math.round(255 * 0.16f * (1f - t)));
+        boolean agslGlow = theme.liquidGlass && floating
+                && com.dsh.gamedock.ui.theme.LiquidGlass.supportsAgsl();
+        // 柔光玻璃下由 AGSL 主导径向柔和光晕，胶囊内仅保留一层极轻的微光回应；常规主题保留主题色扩散。
+        pressPaint.setColor(theme.liquidGlass ? (theme.dark ? Color.WHITE : theme.primary) : theme.primary);
+        float maxAlpha = agslGlow ? 0.06f : (theme.liquidGlass ? 0.11f : 0.16f);
+        pressPaint.setAlpha(Math.round(255 * maxAlpha * (1f - t)));
         if (pressClip != null) {
             int save = canvas.save();
             canvas.clipPath(pressClip);

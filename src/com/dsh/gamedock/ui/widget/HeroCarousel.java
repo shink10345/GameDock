@@ -257,7 +257,7 @@ public final class HeroCarousel extends FrameLayout {
         card.setClipToOutline(true);
         card.setClickable(true);
         card.setFocusable(true);
-        Ui.setRipple(card, onColor, Ui.RADIUS_SECTION);
+        Ui.setRipple(card, theme, Ui.RADIUS_SECTION);
         card.setContentDescription("继续游玩：" + game.title + "，近 7 天 "
                 + TimeText.steam(stat.totalMs) + "，点按查看详情");
         Ui.pressScale(card);
@@ -351,8 +351,7 @@ public final class HeroCarousel extends FrameLayout {
         LinearLayout statsTray = Ui.row(context);
         statsTray.setGravity(Gravity.CENTER_VERTICAL);
         int trayBg = theme.liquidGlass
-                ? Theme.alpha(theme.dark ? android.graphics.Color.WHITE : android.graphics.Color.WHITE,
-                        theme.dark ? 0.08f : 0.48f)
+                ? Theme.alpha(android.graphics.Color.WHITE, theme.dark ? 0.06f : 0.42f)
                 : Theme.alpha(theme.surfaceContainerLowest, theme.dark ? 0.45f : 0.62f);
         statsTray.setBackground(Ui.rounded(context, trayBg, com.dsh.gamedock.ui.M3E.SHAPE_M));
         statsTray.setPadding(Ui.dp(context, 8), Ui.dp(context, 10),

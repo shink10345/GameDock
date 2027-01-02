@@ -455,7 +455,7 @@ public final class SettingsPage extends FrameLayout {
         themeBlock.addView(styleLabel, styleLabelLp);
 
         SegmentedControl styleSeg = new SegmentedControl(context, theme,
-                new String[]{"Material 3", "液态玻璃"},
+                new String[]{"Material 3", "柔光玻璃"},
                 Prefs.get().liquidGlass() ? 1 : 0, index -> {
                     boolean wantGlass = index == 1;
                     if (Prefs.get().liquidGlass() == wantGlass) return;
@@ -671,11 +671,11 @@ public final class SettingsPage extends FrameLayout {
         addDivider(section);
 
         String glassSub = com.dsh.gamedock.ui.theme.LiquidGlass.supportsAgsl()
-                ? "流体光晕画布 + 高光玻璃卡片 + Android 13+ AGSL 实时折射底栏"
+                ? "澎湃柔光雾面 + 32dp 奶油柔雾模糊 + 点按柔光"
                 : (com.dsh.gamedock.ui.theme.LiquidGlass.supportsHardwareBlur()
-                ? "流体光晕画布 + 高光玻璃卡片 + GPU 实时磨砂底栏"
-                : "流体光晕画布 + 半透明高光玻璃卡片");
-        switchRow(section, Icons.of("sparkle"), "液态玻璃主题", glassSub,
+                ? "柔光雾面卡片 + GPU 实时深层柔雾模糊"
+                : "温润柔光磨砂卡片 + 静谧弥散氛围画布");
+        switchRow(section, Icons.of("sparkle"), "柔光玻璃主题", glassSub,
                 Prefs.get().liquidGlass(), checked -> {
                     if (Prefs.get().liquidGlass() == checked) return;
                     Prefs.get().setLiquidGlass(checked);

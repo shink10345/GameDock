@@ -126,11 +126,11 @@ public final class Ui {
         }
     }
 
-    /** 页内固定顶栏背景：液态玻璃下使用轻透明底色避免生硬色块切断背景光晕。 */
+    /** 页内固定顶栏背景：柔光玻璃下轻度雾化，避免生硬色块切断背景环境色。 */
     public static void applyHeaderSurface(View view, Theme theme) {
         if (view == null || theme == null) return;
         if (theme.liquidGlass) {
-            view.setBackgroundColor(Theme.alpha(theme.surface, theme.dark ? 0.56f : 0.62f));
+            view.setBackgroundColor(Theme.alpha(theme.surface, theme.dark ? 0.68f : 0.74f));
         } else {
             view.setBackgroundColor(theme.surface);
         }
@@ -148,8 +148,10 @@ public final class Ui {
     public static Drawable circleRipple(Theme theme, int contentColor) {
         GradientDrawable mask = new GradientDrawable();
         mask.setShape(GradientDrawable.OVAL);
-        return new RippleDrawable(
-                ColorStateList.valueOf(Theme.alpha(contentColor, 0.14f)), null, mask);
+        int tint = (theme != null && theme.liquidGlass)
+                ? Theme.alpha(theme.dark ? Color.WHITE : theme.primary, theme.dark ? 0.16f : 0.12f)
+                : Theme.alpha(contentColor, 0.14f);
+        return new RippleDrawable(ColorStateList.valueOf(tint), null, mask);
     }
 
     public static LinearLayout column(Context context) {
@@ -193,6 +195,15 @@ public final class Ui {
     }
 
     public static void setRipple(View view, Theme theme, float radiusDp) {
+        if (theme != null && theme.liquidGlass) {
+            int glow = theme.dark
+                    ? Theme.alpha(Color.WHITE, 0.14f)
+                    : Theme.alpha(theme.primary, 0.10f);
+            view.setForeground(new RippleDrawable(
+                    ColorStateList.valueOf(glow), null,
+                    shapeMask(radiusDp, view.getContext())));
+            return;
+        }
         setRipple(view, theme.onSurface, radiusDp);
     }
 

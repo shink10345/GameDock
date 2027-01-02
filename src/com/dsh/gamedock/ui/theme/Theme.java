@@ -100,30 +100,30 @@ public final class Theme {
         onSuccessContainer = seedTone(148f, 0.55f, dark ? 90 : 10);
 
         if (liquidGlass) {
-            // 液态玻璃画布底色：暗色深邃曜石蓝黑，亮色通透冰雾白，便于透出环境光晕与玻璃高光。
+            // 柔光玻璃画布底色：浅色温润柔瓷微蓝灰、深色静谧暗琉璃，低饱和耐看且衬托柔光卡片的悬浮感。
             surface = dark
-                    ? blend(neutral.at(5), accent.at(12), 0.24f)
-                    : blend(neutral.at(96), accent.at(96), 0.28f);
+                    ? blend(neutral.at(6), accent.at(10), 0.14f)
+                    : blend(neutral.at(95), accent.at(95), 0.18f);
             onSurface = neutral.at(dark ? 95 : 10);
             surfaceVariant = neutralVariant.at(dark ? 28 : 92);
-            onSurfaceVariant = neutralVariant.at(dark ? 84 : 28);
-            surfaceDim = dark ? neutral.at(4) : blend(neutral.at(90), accent.at(92), 0.22f);
+            onSurfaceVariant = neutralVariant.at(dark ? 82 : 30);
+            surfaceDim = dark ? neutral.at(4) : blend(neutral.at(90), accent.at(92), 0.16f);
             surfaceBright = neutral.at(dark ? 26 : 100);
             surfaceContainerLowest = neutral.at(dark ? 8 : 100);
             surfaceContainerLow = dark
-                    ? blend(neutral.at(12), accent.at(18), 0.14f)
-                    : blend(neutral.at(99), accent.at(97), 0.14f);
+                    ? blend(neutral.at(12), accent.at(16), 0.10f)
+                    : blend(neutral.at(99), accent.at(97), 0.10f);
             surfaceContainer = dark
-                    ? blend(neutral.at(15), accent.at(20), 0.16f)
-                    : blend(neutral.at(97), accent.at(95), 0.18f);
+                    ? blend(neutral.at(15), accent.at(18), 0.12f)
+                    : blend(neutral.at(97), accent.at(95), 0.14f);
             surfaceContainerHigh = dark
-                    ? blend(neutral.at(19), accent.at(24), 0.18f)
-                    : blend(neutral.at(99), accent.at(96), 0.12f);
+                    ? blend(neutral.at(19), accent.at(22), 0.12f)
+                    : blend(neutral.at(99), accent.at(97), 0.08f);
             surfaceContainerHighest = dark
-                    ? blend(neutral.at(24), accent.at(30), 0.20f)
-                    : blend(neutral.at(95), accent.at(92), 0.20f);
-            outline = neutralVariant.at(dark ? 68 : 48);
-            outlineVariant = neutralVariant.at(dark ? 38 : 82);
+                    ? blend(neutral.at(24), accent.at(28), 0.14f)
+                    : blend(neutral.at(95), accent.at(93), 0.14f);
+            outline = neutralVariant.at(dark ? 64 : 50);
+            outlineVariant = neutralVariant.at(dark ? 34 : 84);
         } else {
             surface = neutral.at(dark ? 6 : 98);
             onSurface = neutral.at(dark ? 90 : 10);
