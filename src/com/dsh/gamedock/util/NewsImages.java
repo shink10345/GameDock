@@ -70,11 +70,15 @@ public final class NewsImages {
     private static final int TRIM_EVERY_N_WRITES = 8;
     private static final long STALE_TMP_MS = 5L * 60 * 1000;
 
-    /** 降采样边界：目标宽度 240–960px，任意边硬上限 1440px（拦住超长信息图防 OOM）。 */
+    /** 降采样与头图适配边界：目标宽度 240–960px，任意边硬上限 1440px；仅接受清晰的横幅头图。 */
     private static final int MIN_DECODE_WIDTH_PX = 240;
     private static final int MAX_DECODE_WIDTH_PX = 960;
     private static final int MAX_DECODE_EDGE_PX = 1440;
-    private static final int MIN_VALID_IMAGE_PX = 16;
+    /** 符合资讯头图条件的最低分辨率与宽高比范围（排除小图标、方图、竖版海报与超细条）。 */
+    private static final int MIN_COVER_WIDTH_PX = 240;
+    private static final int MIN_COVER_HEIGHT_PX = 120;
+    private static final float MIN_COVER_ASPECT = 1.15f;
+    private static final float MAX_COVER_ASPECT = 3.6f;
 
     /** 并发边界：本地磁盘解码最多 2 并发，网络下载最多 3 并发。 */
     private static final int DISK_DECODE_THREADS = 2;
@@ -243,13 +247,23 @@ public final class NewsImages {
         File dir = diskDir(app);
         File file = cacheFile(dir, flight.url);
         if (file.isFile() && file.length() > 0) {
-            Bitmap bmp = decodeFile(file, flight.widthPx);
-            if (bmp != null) {
-                // 更新修改时间作为磁盘 LRU 访问标记（尽力而为，忽略文件系统不支持的情况）。
-                file.setLastModified(System.currentTimeMillis());
-                cache().put(flight.key, bmp);
-                deliverSuccess(flight, bmp);
+            int check = checkCoverBounds(file);
+            if (check == BOUNDS_UNSUITABLE) {
+                // 图片本身完好但不符合横幅头图规范：直接拒绝并进入冷却，避免重下。
+                file.delete();
+                markFailed(flight.url);
+                deliverFailure(flight);
                 return;
+            }
+            if (check == BOUNDS_OK) {
+                Bitmap bmp = decodeFile(file, flight.widthPx);
+                if (bmp != null) {
+                    // 更新修改时间作为磁盘 LRU 访问标记（尽力而为，忽略文件系统不支持的情况）。
+                    file.setLastModified(System.currentTimeMillis());
+                    cache().put(flight.key, bmp);
+                    deliverSuccess(flight, bmp);
+                    return;
+                }
             }
             // 磁盘文件损坏：删掉重下。
             file.delete();
@@ -269,6 +283,12 @@ public final class NewsImages {
                 return;
             }
             maybeTrimDisk(dir);
+        }
+        if (checkCoverBounds(file) != BOUNDS_OK) {
+            file.delete();
+            markFailed(flight.url);
+            deliverFailure(flight);
+            return;
         }
         // 已落盘则保留文件供回滚复用，但若调用方都已滚走就跳过解码省内存。
         if (abortIfNoListeners(flight)) return;
@@ -401,6 +421,31 @@ public final class NewsImages {
         return conn;
     }
 
+    private static final int BOUNDS_CORRUPT = 0;
+    private static final int BOUNDS_UNSUITABLE = 1;
+    private static final int BOUNDS_OK = 2;
+
+    /**
+     * 校验图片是否适合作为 16:9 横幅头图：
+     * 排除无法解码的损坏文件，以及尺寸过小、方图、竖图、超细条等不适合硬凑成头图的图片。
+     */
+    private static int checkCoverBounds(File file) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+            int w = bounds.outWidth;
+            int h = bounds.outHeight;
+            if (w <= 0 || h <= 0) return BOUNDS_CORRUPT;
+            if (w < MIN_COVER_WIDTH_PX || h < MIN_COVER_HEIGHT_PX) return BOUNDS_UNSUITABLE;
+            float aspect = (float) w / h;
+            if (aspect < MIN_COVER_ASPECT || aspect > MAX_COVER_ASPECT) return BOUNDS_UNSUITABLE;
+            return BOUNDS_OK;
+        } catch (Throwable ignored) {
+            return BOUNDS_CORRUPT;
+        }
+    }
+
     private static Bitmap decodeFile(File file, int targetWidthPx) {
         try {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
@@ -408,10 +453,12 @@ public final class NewsImages {
             BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
             int outW = bounds.outWidth;
             int outH = bounds.outHeight;
-            if (outW < MIN_VALID_IMAGE_PX || outH < MIN_VALID_IMAGE_PX) return null;
+            if (outW < MIN_COVER_WIDTH_PX || outH < MIN_COVER_HEIGHT_PX) return null;
+            float aspect = (float) outW / outH;
+            if (aspect < MIN_COVER_ASPECT || aspect > MAX_COVER_ASPECT) return null;
 
-            // 降采样目标与 21:9 封面图位对齐；磁盘缓存键不变，旧缓存原图直接按新比例解码裁切。
-            int targetHeightPx = Math.max(1, Math.round(targetWidthPx * 9f / 21f));
+            // 降采样目标与 16:9 封面图位对齐。
+            int targetHeightPx = Math.max(1, Math.round(targetWidthPx * 9f / 16f));
             int sample = 1;
             while ((outW / (sample * 2)) >= targetWidthPx
                     && (outH / (sample * 2)) >= targetHeightPx) {

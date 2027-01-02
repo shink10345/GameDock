@@ -43,7 +43,7 @@ import java.util.Locale;
 public final class Db extends SQLiteOpenHelper {
 
     private static final String NAME = "gamedock.db";
-    private static final int VERSION = 12;
+    private static final int VERSION = 13;
     private static volatile Db instance;
 
     private static final String GAME_COLS =
@@ -205,7 +205,8 @@ public final class Db extends SQLiteOpenHelper {
                 + "published_at INTEGER NOT NULL DEFAULT 0,"
                 + "fetched_at INTEGER NOT NULL DEFAULT 0,"
                 + "read INTEGER NOT NULL DEFAULT 0,"
-                + "image_url TEXT NOT NULL DEFAULT '')");
+                + "image_url TEXT NOT NULL DEFAULT '',"
+                + "summary TEXT NOT NULL DEFAULT '')");
         // 资讯按时间倒序查询是热路径，给排序键和包名建索引。
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_published ON news(published_at)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_pkg ON news(pkg)");
@@ -234,6 +235,17 @@ public final class Db extends SQLiteOpenHelper {
         if (oldVersion < 7) {
             // v7 才有资讯表；必须先建表再补索引/列，否则更老版本升级直接失败。
             createNewsTable(db);
+        }
+        if (oldVersion < 13) {
+            // v13：补齐资讯摘要列，并清理旧版抓取用官网轮播图硬凑给多条不同公告的重复封面。
+            if (!hasColumn(db, "news", "summary")) {
+                db.execSQL("ALTER TABLE news ADD COLUMN summary TEXT NOT NULL DEFAULT ''");
+            }
+            if (hasColumn(db, "news", "image_url")) {
+                db.execSQL("UPDATE news SET image_url='' WHERE id LIKE 'ak:%' AND image_url IN ("
+                        + "SELECT image_url FROM news WHERE id LIKE 'ak:%' AND image_url != '' "
+                        + "GROUP BY image_url HAVING COUNT(DISTINCT title) > 1)");
+            }
         }
         if (oldVersion < 8) {
             // v8：资讯表补索引（旧库升级路径）。
@@ -1599,13 +1611,15 @@ public final class Db extends SQLiteOpenHelper {
                 cv.put("published_at", item.publishedAt);
                 cv.put("fetched_at", item.fetchedAt);
                 cv.put("read", item.read ? 1 : 0);
-                cv.put("image_url", item.imageUrl);
+                cv.put("image_url", item.imageUrl == null ? "" : item.imageUrl);
+                cv.put("summary", item.summary == null ? "" : item.summary);
                 long row = db.insertWithOnConflict("news", null, cv,
                         SQLiteDatabase.CONFLICT_IGNORE);
                 if (row > 0) {
                     added++;
                 } else {
-                    // 已有条目：更正标题/链接/时间（例如旧解析把标题和链接配错），保留已读状态。
+                    // 已有条目：更正标题/链接/时间/头图/摘要，保留已读状态。
+                    // image_url 允许写空串，确保清掉旧版用轮播图硬凑的假封面。
                     android.content.ContentValues fix = new android.content.ContentValues();
                     fix.put("pkg", item.pkg);
                     fix.put("game", item.game);
@@ -1614,8 +1628,9 @@ public final class Db extends SQLiteOpenHelper {
                     fix.put("url", item.url);
                     fix.put("published_at", item.publishedAt);
                     fix.put("fetched_at", item.fetchedAt);
-                    if (item.imageUrl != null && !item.imageUrl.isEmpty()) {
-                        fix.put("image_url", item.imageUrl);
+                    fix.put("image_url", item.imageUrl == null ? "" : item.imageUrl);
+                    if (item.summary != null && !item.summary.isEmpty()) {
+                        fix.put("summary", item.summary);
                     }
                     db.update("news", fix, "id=?", new String[]{item.id});
                 }
@@ -1631,7 +1646,7 @@ public final class Db extends SQLiteOpenHelper {
     public java.util.List<com.dsh.gamedock.core.NewsItem> latestNews(int limit) {
         java.util.ArrayList<com.dsh.gamedock.core.NewsItem> out = new java.util.ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,pkg,game,source,title,url,published_at,fetched_at,read,image_url"
+                "SELECT id,pkg,game,source,title,url,published_at,fetched_at,read,image_url,summary"
                         + " FROM news ORDER BY published_at DESC, fetched_at DESC LIMIT ?",
                 new String[]{String.valueOf(Math.max(1, limit))})) {
             while (c.moveToNext()) {
@@ -1647,6 +1662,8 @@ public final class Db extends SQLiteOpenHelper {
                 item.read = c.getInt(8) != 0;
                 String image = c.getString(9);
                 item.imageUrl = image == null ? "" : image;
+                String summary = c.getString(10);
+                item.summary = summary == null ? "" : summary;
                 out.add(item);
             }
         }
@@ -1659,7 +1676,7 @@ public final class Db extends SQLiteOpenHelper {
         java.util.ArrayList<com.dsh.gamedock.core.NewsItem> out = new java.util.ArrayList<>();
         if (pkg == null || pkg.isEmpty()) return out;
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,pkg,game,source,title,url,published_at,fetched_at,read,image_url"
+                "SELECT id,pkg,game,source,title,url,published_at,fetched_at,read,image_url,summary"
                         + " FROM news WHERE pkg=? ORDER BY published_at DESC LIMIT ?",
                 new String[]{pkg, String.valueOf(Math.max(1, limit))})) {
             while (c.moveToNext()) {
@@ -1675,6 +1692,8 @@ public final class Db extends SQLiteOpenHelper {
                 item.read = c.getInt(8) != 0;
                 String image = c.getString(9);
                 item.imageUrl = image == null ? "" : image;
+                String summary = c.getString(10);
+                item.summary = summary == null ? "" : summary;
                 out.add(item);
             }
         }

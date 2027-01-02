@@ -280,6 +280,7 @@ public final class NewsFetcher {
         item.game = src.game;
         item.source = src.source;
         item.title = src.title;
+        item.summary = src.summary;
         item.url = src.url;
         item.imageUrl = src.imageUrl;
         item.publishedAt = src.publishedAt;
@@ -300,48 +301,80 @@ public final class NewsFetcher {
     private static final Pattern AK_CID = Pattern.compile("\"cid\":\"(\\d+)\"");
     private static final Pattern AK_TITLE = Pattern.compile("\"title\":\"([^\"]{2,200})\"");
     private static final Pattern AK_TIME = Pattern.compile("\"displayTime\":(\\d+)");
-    private static final Pattern AK_PCOVER = Pattern.compile("\"pcCover\":\"([^\"]+)\"");
-    private static final Pattern AK_MCOVER = Pattern.compile("\"mobileCover\":\"([^\"]+)\"");
-    /** 轮播图数据：公告本身没有封面，官方宣传图在 bannerData 里。 */
-    private static final Pattern AK_BANNER = Pattern.compile(
-            "\"bannerData\":.*?\"pcCover\":\"([^\"]+)\"", Pattern.DOTALL);
+    private static final Pattern AK_PCOVER = Pattern.compile("\"pcCover\":\"((?:https?:)?//[^\"]+)\"");
+    private static final Pattern AK_MCOVER = Pattern.compile("\"mobileCover\":\"((?:https?:)?//[^\"]+)\"");
+    private static final Pattern AK_COVER = Pattern.compile("\"cover\":\"((?:https?:)?//[^\"]+)\"");
+    private static final Pattern AK_BRIEF = Pattern.compile("\"brief\":\"([^\"]{2,300})\"");
+    private static final Pattern AK_SUMMARY = Pattern.compile("\"summary\":\"([^\"]{2,300})\"");
 
     private static List<NewsItem> fromHypergryph(Source source) {
         ArrayList<NewsItem> out = new ArrayList<>();
         String html = httpGet(source.url, null);
         if (html == null) return out;
         String json = html.replace("\\\"", "\"");
-        Matcher bannerMatcher = AK_BANNER.matcher(json);
-        String banner = bannerMatcher.find() ? bannerMatcher.group(1) : "";
         Matcher ids = AK_CID.matcher(json);
         int count = 0;
         while (ids.find() && count < 12) {
-            // 每个公告对象从自己的 cid 开始，到下一个 cid 之前结束；
-            // 对象里逐字段取标题/时间/封面（鹰角页面用 pcCover / mobileCover 存封面）。
-            int start = ids.start();
-            Matcher next = AK_CID.matcher(json);
-            int end = next.find(ids.end()) ? next.start() : json.length();
-            String block = json.substring(start, Math.min(end, start + 3000));
+            // 严格按当前公告对象的花括号边界切片，只读取这条公告自己的头图与简介，
+            // 绝不跨对象误读、也不用官网轮播图硬凑无封面公告。
+            String block = extractJsonObject(json, ids.start());
+            if (block.isEmpty()) continue;
             String title = firstGroup(AK_TITLE, block);
             String time = firstGroup(AK_TIME, block);
             if (title.isEmpty() || time.isEmpty()) continue;
             String cover = firstGroup(AK_PCOVER, block);
             if (cover.isEmpty()) cover = firstGroup(AK_MCOVER, block);
-            // 公告自己没有封面：用官网轮播的首张宣传图顶上，头版才有图可用。
-            if (cover.isEmpty()) cover = banner;
+            if (cover.isEmpty()) cover = firstGroup(AK_COVER, block);
+            String cleanTitle = unescape(title);
+            String rawSummary = firstGroup(AK_BRIEF, block);
+            if (rawSummary.isEmpty()) rawSummary = firstGroup(AK_SUMMARY, block);
+
             NewsItem item = new NewsItem();
             item.id = "ak:" + ids.group(1);
             item.pkg = source.pkgs[0];
             item.game = source.game;
             item.source = "官网";
-            item.title = unescape(title);
+            item.title = cleanTitle;
+            item.summary = cleanSummary(unescape(rawSummary), cleanTitle);
             item.url = "https://ak.hypergryph.com/news/" + ids.group(1);
-            item.imageUrl = cover;
+            item.imageUrl = biliImage(cover);
             item.publishedAt = Long.parseLong(time) * 1000L;
             out.add(item);
             count++;
         }
         return out;
+    }
+
+    /** 从指定位置向外定位所属的单个 JSON 对象（{ ... }），避免正则跨对象串字段。 */
+    private static String extractJsonObject(String json, int pos) {
+        int open = json.lastIndexOf('{', pos);
+        if (open < 0 || pos - open > 1200) return "";
+        int depth = 0;
+        boolean inString = false;
+        boolean escaped = false;
+        int limit = Math.min(json.length(), open + 4000);
+        for (int i = open; i < limit; i++) {
+            char c = json.charAt(i);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inString = false;
+                }
+            } else {
+                if (c == '"') {
+                    inString = true;
+                } else if (c == '{') {
+                    depth++;
+                } else if (c == '}') {
+                    depth--;
+                    if (depth == 0) return json.substring(open, i + 1);
+                }
+            }
+        }
+        return "";
     }
 
     private static String firstGroup(Pattern pattern, String text) {
@@ -378,6 +411,7 @@ public final class NewsFetcher {
                 item.game = source.game;
                 item.source = "B站";
                 item.title = stripTags(v.optString("title", ""));
+                item.summary = cleanSummary(v.optString("description", ""), item.title);
                 item.url = "https://www.bilibili.com/video/" + bvid;
                 item.imageUrl = biliImage(v.optString("pic", ""));
                 item.publishedAt = v.optLong("created", 0) * 1000L;
@@ -413,7 +447,9 @@ public final class NewsFetcher {
                 item.game = source.game;
                 item.source = "B站";
                 item.title = stripTags(v.optString("title", ""));
+                item.summary = cleanSummary(v.optString("summary", ""), item.title);
                 item.url = "https://www.bilibili.com/read/cv" + id;
+                // 只取专栏自身头图 banner_url，不拿正文散图硬凑。
                 item.imageUrl = biliImage(v.optString("banner_url", ""));
                 item.publishedAt = v.optLong("publish_time", 0) * 1000L;
                 out.add(item);
@@ -463,6 +499,7 @@ public final class NewsFetcher {
                     item.game = source.game;
                     item.source = "B站";
                     item.title = stripTags(v.optString("title", ""));
+                    item.summary = cleanSummary(v.optString("description", ""), item.title);
                     item.url = "https://www.bilibili.com/video/" + bvid;
                     item.imageUrl = biliImage(v.optString("pic", ""));
                     item.publishedAt = v.optLong("pubdate", 0) * 1000L;
@@ -478,6 +515,19 @@ public final class NewsFetcher {
             }
         }
         return out;
+    }
+
+    /** 清洗摘要：去 HTML 标签、折叠换行空白、过滤占位符与复读标题。 */
+    private static String cleanSummary(String raw, String title) {
+        if (raw == null) return "";
+        String value = raw.replaceAll("<[^>]+>", " ")
+                .replace('\r', ' ').replace('\n', ' ').replace('\t', ' ')
+                .replaceAll("\\s+", " ").trim();
+        if (value.isEmpty() || "-".equals(value) || "暂无简介".equals(value) || "无".equals(value)) {
+            return "";
+        }
+        if (title != null && value.equals(title.trim())) return "";
+        return value.length() > 160 ? value.substring(0, 160) + "…" : value;
     }
 
     /** 已配置资讯来源的游戏名（资讯页筛选 chips 用，即使暂时没抓到内容）。 */

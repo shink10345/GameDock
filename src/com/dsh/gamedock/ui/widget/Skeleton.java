@@ -49,7 +49,15 @@ public final class Skeleton {
         return v;
     }
 
-    /** 21:9 封面骨架占位框，与资讯动态流大图卡同构。 */
+    /** 16:9 封面骨架占位框，与资讯动态流大图卡同构。 */
+    public static FrameLayout cover16x9(Context context, Theme theme) {
+        AspectFrame box = new AspectFrame(context, 16, 9);
+        box.addView(block(context, theme, 0), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return box;
+    }
+
+    /** 21:9 封面骨架占位框。 */
     public static FrameLayout cover21x9(Context context, Theme theme) {
         AspectFrame box = new AspectFrame(context, 21, 9);
         box.addView(block(context, theme, 0), new FrameLayout.LayoutParams(

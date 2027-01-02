@@ -41,9 +41,9 @@ import java.util.Locale;
 /**
  * 游戏资讯页：官网公告 + 官方账号动态。
  *
- * <p>信息流结构：顶栏（标题/未读统计/刷新/设置）→ 游戏与未读筛选 → 按日期分组的 21:9 大图动态流卡片。
- * 有封面时展示 21:9 偏上焦点裁切大图 + 来源徽标 + 未读红点；无封面或图片加载失败时退回紧凑文字卡。
- * 封面图片按可视区间（可视区 + 上下各约一屏）懒加载，避免 300 条全量拉取与内存堆积。</p>
+ * <p>信息流结构：顶栏（标题/未读统计/刷新/已读/更多）→ 筛选芯片 → 按日期分组的 16:9 大图动态流卡片。
+ * 仅使用当前资讯自身符合横幅规范的头图（16:9 封面 + 来源徽标 + 未读红点 + 元信息 + 标题 + 摘要）；
+ * 无头图、图片比例不符或加载失败时退回紧凑文字卡，不硬凑封面。</p>
  */
 public final class NewsActivity extends Activity {
 
@@ -52,13 +52,13 @@ public final class NewsActivity extends Activity {
     private static final int PAGE_LIMIT = 300;
     /** 手动刷新的冷却时间：连点不会重复抓取。 */
     private static final long REFRESH_COOLDOWN_MS = 8000L;
-    /** 封面叠加层配色：55% 黑底 + 白色徽标字 + 鲜红未读点，亮/暗封面下均压得住。 */
-    private static final int OVERLAY_BADGE_BG = 0x8C000000;
+    /** 封面叠加层配色：深色半透明底 + 白色徽标字 + 鲜红未读点（白边），亮/暗封面下均清晰。 */
+    private static final int OVERLAY_BADGE_BG = 0xB312141A;
     private static final int OVERLAY_BADGE_STROKE = 0x24FFFFFF;
     private static final int DARK_CARD_STROKE = 0x14FFFFFF;
     private static final int UNREAD_DOT_COLOR = 0xFFE5484D;
-    /** 21:9 封面垂直裁切焦点：取原图上部约 38% 处为中心，避免切掉 B 站封面人物头顶与顶部大字。 */
-    private static final float COVER_FOCUS_Y = 0.38f;
+    /** 16:9 封面垂直裁切焦点：原生 16:9 封面完整展示，略高图（如 4:3）轻微偏上避免切头。 */
+    private static final float COVER_FOCUS_Y = 0.42f;
     private static final Typeface TYPEFACE_MEDIUM =
             Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
@@ -387,7 +387,7 @@ public final class NewsActivity extends Activity {
                     if (p != null && !p.isEmpty()) pkgs.add(p);
                 }
             }
-            com.dsh.gamedock.util.AppIcons.prefetch(this, pkgs, Ui.dp(this, 16));
+            com.dsh.gamedock.util.AppIcons.prefetch(this, pkgs, Ui.dp(this, 18));
             runOnUiThread(() -> {
                 if (destroyed || isFinishing() || token != renderToken) return;
                 applyRender(all, groups, rawUnread);
@@ -493,8 +493,8 @@ public final class NewsActivity extends Activity {
             }
             LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            // 日期分组头上下已自带 8dp 间距，组内首张卡不再叠加 topMargin；同组后续卡间距 12dp。
-            cardLp.topMargin = newDay ? 0 : Ui.dp(this, 12);
+            // 日期分组头下方首张卡不叠加 topMargin；同组后续卡间距 14dp。
+            cardLp.topMargin = newDay ? 0 : Ui.dp(this, 14);
             int cardIndex = cardHolders.size();
             CardHolder holder = newsCard(group, cardIndex);
             View card = holder.wrap;
@@ -579,7 +579,7 @@ public final class NewsActivity extends Activity {
         int[] visible = new int[headerViews.size()];
         int visibleCount = 0;
         int unreadVisible = 0;
-        int cardGap = Ui.dp(this, 12);
+        int cardGap = Ui.dp(this, 14);
         for (int i = 0; i < cardViews.size(); i++) {
             View card = cardViews.get(i);
             boolean wasVisible = card.getVisibility() == View.VISIBLE;
@@ -929,20 +929,20 @@ public final class NewsActivity extends Activity {
     }
 
     private View dayHeader(String label) {
-        TextView tv = Ui.text(this, label, 12f, theme.primary, Typeface.BOLD);
-        // 分组头上下各 8dp，下面首张卡片不额外加 topMargin。
-        tv.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        TextView tv = Ui.text(this, label, 12f, theme.onSurfaceVariant, Typeface.NORMAL);
+        tv.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 6));
         tv.setIncludeFontPadding(false);
         return tv;
     }
 
-    /** 资讯卡片底色：20dp（M3E large）圆角；深色下加 1dp 约 8% 白色细描边明确边界。 */
+    /** 资讯卡片底色：20dp（M3E large）圆角 + 轻描边，浅色白卡/深色高对比表面。 */
     private Drawable newsCardBackground() {
         if (theme.dark) {
             return Ui.roundedStroke(this, theme.surfaceContainerHigh,
                     M3E.SHAPE_L, DARK_CARD_STROKE, 1f);
         }
-        return Ui.rounded(this, theme.surfaceContainerHigh, M3E.SHAPE_L);
+        return Ui.roundedStroke(this, theme.surfaceContainerLowest,
+                M3E.SHAPE_L, Theme.alpha(theme.outlineVariant, 0.75f), 1f);
     }
 
     /** 标题色：未读用主文字色；已读降灰（深色 62% / 浅色 56% 兼顾层次与可读性）。 */
@@ -950,7 +950,7 @@ public final class NewsActivity extends Activity {
         return unread ? theme.onSurface : Theme.alpha(theme.onSurface, theme.dark ? 0.62f : 0.56f);
     }
 
-    /** 元信息色：已读再淡一档，与标题拉开层次。 */
+    /** 元信息与摘要色：已读再淡一档，与标题拉开层次。 */
     private int metaColor(boolean unread) {
         return unread ? theme.onSurfaceVariant
                 : Theme.alpha(theme.onSurfaceVariant, theme.dark ? 0.68f : 0.65f);
@@ -967,6 +967,7 @@ public final class NewsActivity extends Activity {
         final boolean initialCover = !coverUrl.isEmpty() && !NewsImages.isRecentlyFailed(coverUrl);
         final List<String> sources = sourcesOf(group);
         final String timeText = cardTime(group.publishedAt);
+        final String summaryText = summaryOf(group);
 
         FrameLayout wrap = new FrameLayout(this);
         wrap.setBackground(newsCardBackground());
@@ -983,7 +984,7 @@ public final class NewsActivity extends Activity {
         final CardHolder holder = new CardHolder(wrap, group, coverUrl, unread, !initialCover, timeText);
 
         if (initialCover) {
-            Skeleton.AspectFrame coverBox = new Skeleton.AspectFrame(this, 21, 9);
+            Skeleton.AspectFrame coverBox = new Skeleton.AspectFrame(this, 16, 9);
             View placeholder = Skeleton.block(this, theme, 0);
             coverBox.addView(placeholder, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1011,10 +1012,10 @@ public final class NewsActivity extends Activity {
                 coverBox.addView(badgeRow, overlayLp);
             }
 
-            // 未读红点：8dp 核心红点 + 1.5dp 卡片底色描边（总外径 11dp），亮/暗封面均不融色。
+            // 未读红点：8dp 核心红点 + 1.5dp 白色描边（总外径 11dp），任意封面下醒目清晰。
             View redDot = new View(this);
             redDot.setBackground(Ui.roundedStroke(this, UNREAD_DOT_COLOR,
-                    M3E.SHAPE_FULL, theme.surfaceContainerHigh, 1.5f));
+                    M3E.SHAPE_FULL, 0xFFFFFFFF, 1.5f));
             redDot.setContentDescription("未读");
             redDot.setVisibility(unread ? View.VISIBLE : View.GONE);
             FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(
@@ -1040,20 +1041,16 @@ public final class NewsActivity extends Activity {
         meta.setGravity(Gravity.CENTER_VERTICAL);
         String pkg = group.items.isEmpty() ? "" : group.items.get(0).pkg;
         if (pkg != null && !pkg.isEmpty()) {
-            Bitmap icon = com.dsh.gamedock.util.AppIcons.load(this, pkg, Ui.dp(this, 16));
+            Bitmap icon = com.dsh.gamedock.util.AppIcons.load(this, pkg, Ui.dp(this, 18));
             if (icon != null) {
                 ImageView iconView = new ImageView(this);
                 iconView.setImageBitmap(icon);
                 iconView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                android.graphics.drawable.GradientDrawable mask =
-                        new android.graphics.drawable.GradientDrawable();
-                mask.setColor(0x00000000);
-                mask.setCornerRadius(Ui.dpF(this, 4));
-                iconView.setBackground(mask);
+                iconView.setBackground(Ui.rounded(this, 0x00000000, M3E.SHAPE_FULL));
                 iconView.setClipToOutline(true);
                 A11y.decorative(iconView);
                 LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
-                        Ui.dp(this, 16), Ui.dp(this, 16));
+                        Ui.dp(this, 18), Ui.dp(this, 18));
                 ilp.rightMargin = Ui.dp(this, 6);
                 meta.addView(iconView, ilp);
             }
@@ -1083,10 +1080,16 @@ public final class NewsActivity extends Activity {
         meta.addView(timeView);
         holder.metaTime = timeView;
 
+        TextView metaUnread = Ui.text(this, " · 未读", 12f, metaColor(unread), Typeface.NORMAL);
+        metaUnread.setSingleLine(true);
+        metaUnread.setIncludeFontPadding(false);
+        meta.addView(metaUnread);
+        holder.metaUnreadText = metaUnread;
+
         View spacer = new View(this);
         meta.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        // 紧凑文字卡（无封面或回退时）行尾红点，与大图卡保持同一种未读视觉信号。
+        // 紧凑文字卡（无封面或回退时）行尾红点，与大图卡保持一致的未读信号。
         View inlineDot = new View(this);
         inlineDot.setBackground(Ui.rounded(this, UNREAD_DOT_COLOR, M3E.SHAPE_FULL));
         inlineDot.setContentDescription("未读");
@@ -1096,18 +1099,30 @@ public final class NewsActivity extends Activity {
         body.addView(meta, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 标题：15sp Medium、1.35 行高、最多 2 行；关掉多余字体内边距，单行不留大空底。
-        TextView title = Ui.text(this, group.title, 15f, titleColor(unread), Typeface.NORMAL);
-        title.setTypeface(TYPEFACE_MEDIUM);
-        title.setLineSpacing(0f, 1.35f);
+        // 标题：16sp 粗体最多 2 行，与参考图层级一致。
+        TextView title = Ui.text(this, group.title, 16f, titleColor(unread), Typeface.BOLD);
+        title.setLineSpacing(0f, 1.3f);
         title.setIncludeFontPadding(false);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = Ui.dp(this, 4);
+        tlp.topMargin = Ui.dp(this, 7);
         body.addView(title, tlp);
         holder.titleView = title;
+
+        // 摘要：13sp 灰字最多 2 行，仅有真实摘要时展示，无摘要不留空白。
+        TextView summaryView = Ui.text(this, summaryText, 13f, metaColor(unread), Typeface.NORMAL);
+        summaryView.setLineSpacing(0f, 1.35f);
+        summaryView.setIncludeFontPadding(false);
+        summaryView.setMaxLines(2);
+        summaryView.setEllipsize(TextUtils.TruncateAt.END);
+        summaryView.setVisibility(summaryText.isEmpty() ? View.GONE : View.VISIBLE);
+        LinearLayout.LayoutParams sumLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sumLp.topMargin = Ui.dp(this, 5);
+        body.addView(summaryView, sumLp);
+        holder.summaryView = summaryView;
 
         holder.applyModeStyle();
 
@@ -1143,7 +1158,7 @@ public final class NewsActivity extends Activity {
         return holder;
     }
 
-    /** 封面左上角叠加来源徽标：55% 黑底 + 白字 11sp，亮封面下也能稳定压住。 */
+    /** 封面左上角叠加来源徽标：深色半透明胶囊 + 白字 11sp，亮封面下清晰可读。 */
     private TextView overlaySourceBadge(String source) {
         TextView tv = Ui.text(this, source, 11f, 0xFFFFFFFF, Typeface.BOLD);
         tv.setIncludeFontPadding(false);
@@ -1174,7 +1189,7 @@ public final class NewsActivity extends Activity {
         return out;
     }
 
-    /** 聚合组封面取主条目优先，主条目无封面时顺延取同组其它来源封面。 */
+    /** 仅取当前资讯（或同事件聚合条目）自身头图，不硬凑无关图片。 */
     private String coverUrlOf(NewsDigest.Group group) {
         NewsItem preferred = group.primary(Prefs.get().newsOpenBili());
         if (preferred != null) {
@@ -1184,6 +1199,20 @@ public final class NewsActivity extends Activity {
         for (NewsItem item : group.items) {
             String u = NewsImages.normalizeUrl(item.imageUrl);
             if (!u.isEmpty()) return u;
+        }
+        return "";
+    }
+
+    /** 优先取当前主条目的摘要，无摘要时顺延同组条目。 */
+    private String summaryOf(NewsDigest.Group group) {
+        NewsItem preferred = group.primary(Prefs.get().newsOpenBili());
+        if (preferred != null && preferred.summary != null && !preferred.summary.trim().isEmpty()) {
+            return preferred.summary.trim();
+        }
+        for (NewsItem item : group.items) {
+            if (item.summary != null && !item.summary.trim().isEmpty()) {
+                return item.summary.trim();
+            }
         }
         return "";
     }
@@ -1264,7 +1293,7 @@ public final class NewsActivity extends Activity {
 
     /**
      * 偏上焦点的等比铺满封面图：
-     * 横向居中、纵向以原图上部约 38% 为中心裁切（16:9 图裁成 21:9 时贴顶不切头/不切顶字，只裁底部）。
+     * 横向居中、纵向以原图上部约 42% 为中心裁切，原生 16:9 完整展示，偏高图轻微贴顶避免切头。
      */
     private static final class TopFocusCoverView extends ImageView {
         private final float focusY;
@@ -1341,8 +1370,10 @@ public final class NewsActivity extends Activity {
         TextView gameView;
         LinearLayout inlineBadges;
         TextView metaTime;
+        TextView metaUnreadText;
         View inlineUnreadDot;
         TextView titleView;
+        TextView summaryView;
         ValueAnimator readTitleAnim;
         ValueAnimator readMetaAnim;
 
@@ -1365,8 +1396,8 @@ public final class NewsActivity extends Activity {
 
         void applyModeStyle() {
             if (compactMode) {
-                body.setPadding(Ui.dp(NewsActivity.this, 14), Ui.dp(NewsActivity.this, 11),
-                        Ui.dp(NewsActivity.this, 14), Ui.dp(NewsActivity.this, 12));
+                body.setPadding(Ui.dp(NewsActivity.this, 14), Ui.dp(NewsActivity.this, 12),
+                        Ui.dp(NewsActivity.this, 14), Ui.dp(NewsActivity.this, 13));
                 gameView.setTextSize(12.5f);
                 gameView.setTypeface(TYPEFACE_MEDIUM);
                 gameView.setTextColor(compactGameColor(unread));
@@ -1374,13 +1405,14 @@ public final class NewsActivity extends Activity {
                 metaTime.setTextSize(11f);
                 metaTime.setTextColor(metaColor(unread));
                 metaTime.setText(timeText.isEmpty() ? "" : "  " + timeText);
+                if (metaUnreadText != null) metaUnreadText.setVisibility(View.GONE);
                 inlineUnreadDot.setVisibility(unread ? View.VISIBLE : View.GONE);
                 inlineUnreadDot.setAlpha(1f);
                 inlineUnreadDot.setScaleX(1f);
                 inlineUnreadDot.setScaleY(1f);
             } else {
-                body.setPadding(Ui.dp(NewsActivity.this, 14), Ui.dp(NewsActivity.this, 10),
-                        Ui.dp(NewsActivity.this, 14), Ui.dp(NewsActivity.this, 12));
+                body.setPadding(Ui.dp(NewsActivity.this, 14), Ui.dp(NewsActivity.this, 12),
+                        Ui.dp(NewsActivity.this, 14), Ui.dp(NewsActivity.this, 14));
                 gameView.setTextSize(12f);
                 gameView.setTypeface(Typeface.DEFAULT);
                 gameView.setTextColor(metaColor(unread));
@@ -1388,9 +1420,15 @@ public final class NewsActivity extends Activity {
                 metaTime.setTextSize(12f);
                 metaTime.setTextColor(metaColor(unread));
                 metaTime.setText(timeText.isEmpty() ? "" : " · " + timeText);
+                if (metaUnreadText != null) {
+                    metaUnreadText.setTextColor(metaColor(unread));
+                    metaUnreadText.setAlpha(1f);
+                    metaUnreadText.setVisibility(unread ? View.VISIBLE : View.GONE);
+                }
                 inlineUnreadDot.setVisibility(View.GONE);
             }
             titleView.setTextColor(titleColor(unread));
+            if (summaryView != null) summaryView.setTextColor(metaColor(unread));
         }
 
         void ensureCoverLoaded(int targetWidthPx) {
@@ -1485,17 +1523,18 @@ public final class NewsActivity extends Activity {
             scheduleVisibleLoad();
         }
 
-        /** 标记已读：红点缩淡消失，标题与元信息平滑降灰，跟随全局动画速率。 */
+        /** 标记已读：红点与未读标签淡出，标题、元信息与摘要平滑降灰，跟随全局动画速率。 */
         void animateMarkRead() {
             if (!unread) return;
             unread = false;
             long fadeMs = Motion.duration(220);
             shrinkOutDot(coverUnreadDot, fadeMs);
             shrinkOutDot(inlineUnreadDot, fadeMs);
+            fadeOutUnreadText(fadeMs);
             animateReadTextColors(false);
         }
 
-        /** 撤销全部已读：平滑恢复未读红点与标题/元信息亮度。 */
+        /** 撤销全部已读：平滑恢复未读红点、未读标签与标题/元信息/摘要亮度。 */
         void animateMarkUnread() {
             if (unread) return;
             unread = true;
@@ -1518,6 +1557,19 @@ public final class NewsActivity extends Activity {
                             .start();
                 }
             }
+            if (!compactMode && metaUnreadText != null) {
+                metaUnreadText.animate().cancel();
+                metaUnreadText.setVisibility(View.VISIBLE);
+                if (fadeMs <= 0) {
+                    metaUnreadText.setAlpha(1f);
+                } else {
+                    metaUnreadText.setAlpha(0f);
+                    metaUnreadText.animate().alpha(1f)
+                            .setDuration(fadeMs)
+                            .setInterpolator(Motion.STANDARD)
+                            .start();
+                }
+            }
             animateReadTextColors(true);
         }
 
@@ -1531,7 +1583,25 @@ public final class NewsActivity extends Activity {
             dot.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f)
                     .setDuration(ms)
                     .setInterpolator(Motion.STANDARD)
-                    .withEndAction(() -> dot.setVisibility(View.GONE))
+                    .withEndAction(() -> {
+                        if (!unread) dot.setVisibility(View.GONE);
+                    })
+                    .start();
+        }
+
+        private void fadeOutUnreadText(long ms) {
+            if (metaUnreadText == null || metaUnreadText.getVisibility() != View.VISIBLE) return;
+            metaUnreadText.animate().cancel();
+            if (ms <= 0) {
+                metaUnreadText.setVisibility(View.GONE);
+                return;
+            }
+            metaUnreadText.animate().alpha(0f)
+                    .setDuration(ms)
+                    .setInterpolator(Motion.STANDARD)
+                    .withEndAction(() -> {
+                        if (!unread) metaUnreadText.setVisibility(View.GONE);
+                    })
                     .start();
         }
 
@@ -1552,6 +1622,8 @@ public final class NewsActivity extends Activity {
                 titleView.setTextColor(targetTitle);
                 metaTime.setTextColor(targetMeta);
                 gameView.setTextColor(targetGame);
+                if (metaUnreadText != null) metaUnreadText.setTextColor(targetMeta);
+                if (summaryView != null) summaryView.setTextColor(targetMeta);
                 return;
             }
             ValueAnimator titleAnim = ValueAnimator.ofArgb(titleView.getCurrentTextColor(), targetTitle);
@@ -1568,6 +1640,8 @@ public final class NewsActivity extends Activity {
                 int c = (int) a.getAnimatedValue();
                 metaTime.setTextColor(c);
                 if (!compactMode) gameView.setTextColor(c);
+                if (metaUnreadText != null) metaUnreadText.setTextColor(c);
+                if (summaryView != null) summaryView.setTextColor(c);
             });
             metaAnim.start();
             readMetaAnim = metaAnim;
@@ -1598,6 +1672,9 @@ public final class NewsActivity extends Activity {
                 readMetaAnim.cancel();
                 readMetaAnim = null;
             }
+            if (coverUnreadDot != null) coverUnreadDot.animate().cancel();
+            if (inlineUnreadDot != null) inlineUnreadDot.animate().cancel();
+            if (metaUnreadText != null) metaUnreadText.animate().cancel();
             if (coverImage != null) {
                 coverImage.animate().cancel();
                 coverImage.setImageDrawable(null);
@@ -1609,7 +1686,7 @@ public final class NewsActivity extends Activity {
     // 空态 / 加载态
     // ------------------------------------------------------------------
 
-    /** 资讯骨架屏：21:9 封面图位 + 紧凑元信息与标题占位，与真实卡同构同高。 */
+    /** 资讯骨架屏：16:9 封面图位 + 圆形图标与元信息 + 标题 + 摘要占位，与真实卡同构同高。 */
     private void renderSkeleton() {
         LinearLayout container = Ui.column(this);
         for (int i = 0; i < 3; i++) {
@@ -1618,40 +1695,39 @@ public final class NewsActivity extends Activity {
             card.setClipToOutline(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = Ui.dp(this, i == 0 ? 8 : 12);
+            lp.topMargin = Ui.dp(this, i == 0 ? 12 : 14);
             container.addView(card, lp);
 
-            card.addView(Skeleton.cover21x9(this, theme), new LinearLayout.LayoutParams(
+            card.addView(Skeleton.cover16x9(this, theme), new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             LinearLayout body = Ui.column(this);
-            body.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 12));
+            body.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 14));
             card.addView(body, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             LinearLayout metaRow = Ui.row(this);
             metaRow.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
-                    Ui.dp(this, 16), Ui.dp(this, 16));
+                    Ui.dp(this, 18), Ui.dp(this, 18));
             iconLp.rightMargin = Ui.dp(this, 6);
-            metaRow.addView(Skeleton.block(this, theme, 4), iconLp);
-            metaRow.addView(metaLine(0.36f, 10), new LinearLayout.LayoutParams(
+            metaRow.addView(Skeleton.block(this, theme, M3E.SHAPE_FULL), iconLp);
+            metaRow.addView(metaLine(0.42f, 11), new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             body.addView(metaRow, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            body.addView(fullLine(15, 6));
-            if (i % 2 == 1) {
-                LinearLayout line2 = Ui.row(this);
-                LinearLayout.LayoutParams l2Wrap = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                l2Wrap.topMargin = Ui.dp(this, 6);
-                line2.addView(Skeleton.block(this, theme, 6), new LinearLayout.LayoutParams(
-                        0, Ui.dp(this, 15), 0.65f));
-                line2.addView(new View(this), new LinearLayout.LayoutParams(
-                        0, Ui.dp(this, 15), 0.35f));
-                body.addView(line2, l2Wrap);
-            }
+            body.addView(fullLine(16, 7));
+            body.addView(fullLine(12, 6));
+            LinearLayout sum2 = Ui.row(this);
+            LinearLayout.LayoutParams s2Lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            s2Lp.topMargin = Ui.dp(this, 5);
+            sum2.addView(Skeleton.block(this, theme, 6), new LinearLayout.LayoutParams(
+                    0, Ui.dp(this, 12), 0.72f));
+            sum2.addView(new View(this), new LinearLayout.LayoutParams(
+                    0, Ui.dp(this, 12), 0.28f));
+            body.addView(sum2, s2Lp);
         }
         list.addView(container, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
