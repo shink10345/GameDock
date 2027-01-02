@@ -51,6 +51,8 @@ public final class SettingsPage extends FrameLayout {
     private final Host host;
     private LinearLayout rootSection;
     private TextView rootStatusText;
+    private TextView rootProbeStatusText;
+    private TextView rootGrantStatusText;
     private TextView usagePlusStatusText;
     private M3Switch realUsageSwitch;
     private int archTaps;
@@ -1262,10 +1264,12 @@ public final class SettingsPage extends FrameLayout {
     private void showRootEnabled() {
         boolean rooted = com.dsh.gamedock.core.RootBridge.cached();
         boolean real = Prefs.get().realUsage();
-        String body = "Root： " + (rooted ? "已授权" : "未授权")
-                + "\n真实使用时长： " + (real ? "已开启（UsagePlus）" : "未开启")
-                + "\n\n在下方「Root 增强」里可以切换真实使用时长。";
-        new M3Dialog((Activity) getContext(), theme, "已开启 root 增强", body, "关闭", "好", null).show();
+        String body = "Root 状态：" + (rooted ? "已授权" : "未授权")
+                + "\n• 后台进程兜底探测：" + (rooted ? "已启用（无 LSPosed 时生效）" : "需要 Root")
+                + "\n• 统计页 UsagePlus 对照：" + (real ? "已开启" : "未开启")
+                + "\n• 支持一键授予追踪权限，以及系统进程页 Root 备用通道"
+                + "\n\n在下方「Root 增强」卡片中可以操作或随时关闭。";
+        new M3Dialog((Activity) getContext(), theme, "已开启 Root 增强", body, "关闭", "好", null).show();
     }
 
     private void buildRootSection(Context context) {
@@ -1284,7 +1288,7 @@ public final class SettingsPage extends FrameLayout {
                 Ui.dp(context, 6), Ui.dp(context, 4));
 
         RowRef root = statusRow(card, Icons.of("verified"), "Root 权限",
-                "读取系统级数据需要 root", "", false, () -> {
+                "进程兜底探测、一键授权与 UsagePlus 对照 · 点按重测", "", false, () -> {
                     if (rootStatusText != null) rootStatusText.setText("检测中…");
                     IO.execute(() -> {
                         com.dsh.gamedock.core.RootBridge.probe();
@@ -1296,24 +1300,39 @@ public final class SettingsPage extends FrameLayout {
         rootStatusText = root.status;
         addDivider(card);
 
+        RowRef probe = statusRow(card, Icons.of("bolt"), "后台进程兜底探测",
+                "无 LSPosed 模块时用 Root 判游戏存活与小窗可见性，防误停漏停", "", false, null);
+        rootProbeStatusText = probe.status;
+        addDivider(card);
+
+        RowRef grant = statusRow(card, Icons.of("lock"), "一键授予追踪权限",
+                "通过 Root 直接授予「使用情况访问」与「忽略电池优化」", "", false,
+                this::grantPermissionsWithRoot);
+        rootGrantStatusText = grant.status;
+        addDivider(card);
+
         realUsageSwitch = new M3Switch(context, theme, Prefs.get().realUsage());
         realUsageSwitch.setOnCheckedChange(on -> {
             Prefs.get().setRealUsage(on);
             com.dsh.gamedock.core.RealUsage.invalidate();
             refreshRootState();
         });
-        card.addView(toggleRow(context, Icons.of("timer"), "真实使用时长",
-                "来自 UsagePlus：只在亮屏且解锁时计时", realUsageSwitch),
+        card.addView(toggleRow(context, Icons.of("timer"), "统计页 UsagePlus 对照",
+                "在统计页总时长卡片下展示 UsagePlus 同期亮屏解锁时长对照", realUsageSwitch),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT));
         addDivider(card);
 
-        RowRef up = statusRow(card, Icons.of("sync"), "UsagePlus",
-                "com.dsh.usageplus · 点按刷新", "", false, () -> {
+        RowRef up = statusRow(card, Icons.of("sync"), "UsagePlus 状态",
+                "com.dsh.usageplus · 点按刷新今日读数", "", false, () -> {
                     com.dsh.gamedock.core.RealUsage.invalidate();
                     refreshRootState();
                 });
         usagePlusStatusText = up.status;
+        addDivider(card);
+
+        statusRow(card, Icons.of("close"), "关闭 Root 增强",
+                "关闭后不再触发 su 探测，恢复纯非 Root 模式", "", false, this::confirmDisableRoot);
 
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1324,13 +1343,72 @@ public final class SettingsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
-    /** Root 状态与 UsagePlus 数据都要走 su + 读库，放后台算，算完回主线程。 */
+    private void grantPermissionsWithRoot() {
+        final Context context = getContext();
+        final Context app = context.getApplicationContext();
+        if (rootGrantStatusText != null) rootGrantStatusText.setText("授权中…");
+        IO.execute(() -> {
+            boolean ok = com.dsh.gamedock.core.RootBridge.grantTrackingPermissions(app);
+            boolean usageOk = UsageAccess.has(app);
+            boolean batteryOk = isBatteryExempt(app);
+            post(() -> {
+                if (!isAttachedToWindow()) return;
+                refreshRootState();
+                refreshState();
+                if (usageOk && Prefs.get().autoTrack()) {
+                    com.dsh.gamedock.track.GameWatchService.start(app);
+                }
+                if (ok && usageOk && batteryOk) {
+                    host.snack("已通过 Root 授予使用情况访问与忽略电池优化");
+                } else if (ok && usageOk) {
+                    host.snack("已授予使用情况访问，电池白名单可再确认");
+                } else {
+                    host.snack("Root 授权未生效，请确认已给游戏坞 Root 权限");
+                }
+            });
+        });
+    }
+
+    private void confirmDisableRoot() {
+        new M3Dialog((Activity) getContext(), theme, "关闭 Root 增强？",
+                "关闭后将停止启动期 su 探测、后台进程 Root 兜底、系统进程 Root 通道以及统计页 UsagePlus 对照。",
+                "取消", "关闭", () -> {
+                    Prefs.get().setRootEnhance(false);
+                    Prefs.get().setRealUsage(false);
+                    com.dsh.gamedock.core.RealUsage.invalidate();
+                    if (realUsageSwitch != null) realUsageSwitch.setChecked(false, false);
+                    if (rootSection != null) rootSection.setVisibility(View.GONE);
+                    host.snack("已关闭 Root 增强");
+                }).show();
+    }
+
+    private static boolean isBatteryExempt(Context context) {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager)
+                    context.getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(context.getPackageName());
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** Root 状态、权限状态与 UsagePlus 数据放后台查询，算完回主线程。 */
     private void refreshRootState() {
         if (rootStatusText == null) return;
         final Context context = getContext();
         boolean rooted = com.dsh.gamedock.core.RootBridge.cached();
         rootStatusText.setText(rooted ? "已授权" : "未授权");
         rootStatusText.setTextColor(rooted ? theme.success : theme.error);
+        if (rootProbeStatusText != null) {
+            rootProbeStatusText.setText(rooted ? "已启用" : "需要 root");
+            rootProbeStatusText.setTextColor(rooted ? theme.success : theme.onSurfaceVariant);
+        }
+        if (rootGrantStatusText != null) {
+            boolean allGranted = UsageAccess.has(context) && isBatteryExempt(context);
+            rootGrantStatusText.setText(allGranted ? "已就绪" : (rooted ? "点按授权" : "需要 root"));
+            rootGrantStatusText.setTextColor(allGranted ? theme.success
+                    : (rooted ? theme.primary : theme.onSurfaceVariant));
+        }
         if (realUsageSwitch != null) realUsageSwitch.setEnabled(rooted);
 
         final boolean installed = com.dsh.gamedock.core.RealUsage.installed(context);

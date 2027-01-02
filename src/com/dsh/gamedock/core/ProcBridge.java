@@ -137,7 +137,9 @@ public final class ProcBridge {
                 break;
             }
         }
-        if (!moduleOnline) return PROC_UNKNOWN;
+        if (!moduleOnline) {
+            return probeRootImportance(pkg);
+        }
         int best = Integer.MAX_VALUE;
         boolean found = false;
         for (RunningAppProcessInfo p : raws) {
@@ -163,6 +165,43 @@ public final class ProcBridge {
         }
         if (!found) return PROC_GONE;
         return best == Integer.MAX_VALUE ? 0 : best;
+    }
+
+    private static final Pattern SAFE_PKG = Pattern.compile("^[A-Za-z0-9._]+$");
+
+    /**
+     * Root 增强兜底探测（仅在开启 Root 增强且 LSPosed 模块未在线时触发）：
+     * 仅在游戏失焦 20 秒宽限到期后调用一次，通过 {@code pidof} 与 {@code /proc/<pid>/oom_score_adj}
+     * 判断进程是否已被杀或退到后台，避免小窗误停与杀进程漏停。
+     */
+    private static int probeRootImportance(String pkg) {
+        if (pkg == null || !SAFE_PKG.matcher(pkg).matches()) return PROC_UNKNOWN;
+        boolean enabled = false;
+        try {
+            enabled = Prefs.get().rootEnhance();
+        } catch (Throwable ignored) {
+        }
+        if (!enabled || !RootBridge.available()) return PROC_UNKNOWN;
+        String cmd = "echo GD_OK; P=$(pidof " + pkg + " 2>/dev/null); "
+                + "if [ -z \"$P\" ]; then echo GONE; else "
+                + "for id in $P; do a=$(cat /proc/$id/oom_score_adj 2>/dev/null); echo \"ADJ:$a\"; done; fi";
+        String out = RootBridge.exec(cmd, 3);
+        if (out == null || !out.contains("GD_OK")) return PROC_UNKNOWN;
+        if (out.contains("GONE")) return PROC_GONE;
+        int minAdj = Integer.MAX_VALUE;
+        for (String line : out.split("\n")) {
+            if (!line.startsWith("ADJ:")) continue;
+            try {
+                int adj = Integer.parseInt(line.substring(4).trim());
+                if (adj < minAdj) minAdj = adj;
+            } catch (Throwable ignored) {
+            }
+        }
+        if (minAdj == Integer.MAX_VALUE) return 0;
+        // oom_score_adj <= 100（FOREGROUND_APP_ADJ=0 / VISIBLE_APP_ADJ=100）说明仍在可见前台（如小窗覆盖）
+        return minAdj <= 100
+                ? RunningAppProcessInfo.IMPORTANCE_VISIBLE
+                : RunningAppProcessInfo.IMPORTANCE_CACHED;
     }
 
     /**

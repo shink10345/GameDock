@@ -41,6 +41,7 @@ public final class StatsPage extends FrameLayout {
     private TextView launchText;
     private TextView averageText;
     private final TextView topText;
+    private final TextView realUsageBadge;
     private final TextView chartCaption;
     private final TextView bucketText;
     private final TextView listCount;
@@ -84,6 +85,8 @@ public final class StatsPage extends FrameLayout {
     private Stats cached;
     private long cachedAt;
     private StatRange cachedRange;
+    private long cachedRealUsageMs = -1L;
+    private boolean lastRealUsageOn;
     /** 列表签名：数据没变就不重建行。 */
     private String listSignature = "";
     /** 上一次「游戏排行」的顺序（pkg → 序号），用于切换排序时的位移动画。 */
@@ -209,6 +212,14 @@ public final class StatsPage extends FrameLayout {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         topLp.topMargin = Ui.dp(context, 14);
         summary.addView(topText, topLp);
+
+        realUsageBadge = Ui.text(context, "", com.dsh.gamedock.ui.M3E.LABEL_SMALL,
+                theme.onSurfaceVariant, Typeface.NORMAL);
+        realUsageBadge.setVisibility(View.GONE);
+        LinearLayout.LayoutParams realLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        realLp.topMargin = Ui.dp(context, 8);
+        summary.addView(realUsageBadge, realLp);
 
         content.addView(summary, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -844,19 +855,24 @@ public final class StatsPage extends FrameLayout {
 
     public void invalidateData() {
         cached = null;
+        cachedRealUsageMs = -1L;
         listSignature = "";
         monthlyLoaded = false;
     }
 
     private void load(boolean animate) {
         final StatRange target = range;
+        final boolean wantReal = com.dsh.gamedock.data.Prefs.get().rootEnhance()
+                && com.dsh.gamedock.data.Prefs.get().realUsage();
         Stats hit = cached;
         if (!animate && hit != null && cachedRange == target
+                && wantReal == lastRealUsageOn
                 && System.currentTimeMillis() - cachedAt < CACHE_MS) {
-            apply(hit, false);
+            apply(hit, false, cachedRealUsageMs);
             return;
         }
         final int token = ++loadToken;
+        final Context app = getContext().getApplicationContext();
         executor.execute(() -> {
             Stats stats;
             try {
@@ -864,13 +880,33 @@ public final class StatsPage extends FrameLayout {
             } catch (Throwable t) {
                 stats = null;
             }
+            long realMs = -1L;
+            if (stats != null && wantReal) {
+                try {
+                    java.util.Map<String, Long> realMap = com.dsh.gamedock.core.RealUsage.range(
+                            app, stats.frame.start, stats.frame.end);
+                    if (!realMap.isEmpty()) {
+                        java.util.Set<String> tracked = host.repo().trackablePackages();
+                        long sum = 0L;
+                        for (String pkg : tracked) {
+                            Long v = realMap.get(pkg);
+                            if (v != null && v > 0) sum += v;
+                        }
+                        if (sum > 0) realMs = sum;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
             final Stats result = stats;
+            final long finalRealMs = realMs;
             post(() -> {
                 if (token != loadToken || result == null) return;
                 cached = result;
                 cachedAt = System.currentTimeMillis();
                 cachedRange = result.frame.range;
-                apply(result, animate);
+                cachedRealUsageMs = finalRealMs;
+                lastRealUsageOn = wantReal;
+                apply(result, animate, finalRealMs);
             });
         });
     }
@@ -907,7 +943,7 @@ public final class StatsPage extends FrameLayout {
         return row;
     }
 
-    private void apply(Stats stats, boolean animate) {
+    private void apply(Stats stats, boolean animate, long realUsageMs) {
         if (stats.frame.range != range) return;
         long shown = stats.totalMs;
         if (animate) {
@@ -927,6 +963,16 @@ public final class StatsPage extends FrameLayout {
             topText.setVisibility(View.VISIBLE);
         } else {
             topText.setVisibility(View.GONE);
+        }
+        if (realUsageMs > 0) {
+            long delta = realUsageMs - stats.totalMs;
+            String diff = Math.abs(delta) < 60_000L
+                    ? "与本机记录基本一致"
+                    : (delta > 0 ? "+" : "-") + TimeText.compact(Math.abs(delta));
+            realUsageBadge.setText("UsagePlus 同期对照 · " + TimeText.compact(realUsageMs) + "（" + diff + "）");
+            realUsageBadge.setVisibility(View.VISIBLE);
+        } else {
+            realUsageBadge.setVisibility(View.GONE);
         }
 
         streakText.setText(stats.currentStreak + " 天");

@@ -265,12 +265,12 @@ public final class Prefs {
         sp.edit().putBoolean("sys_proc_entry", value).apply();
     }
 
-    /** Root 增强（预测性返回的整页位移与圆角）：默认关闭。 */
+    /** Root 增强：进程存活兜底探测、一键授权后台权限、系统进程 ps 备用通道与 UsagePlus 对照（默认关闭）。 */
     public boolean rootEnhance() {
         return sp.getBoolean("root_enhance", false);
     }
 
-    /** Root 增强里是否用 UsagePlus 的真实使用时长。 */
+    /** Root 增强里是否在统计页展示 UsagePlus 同期真实使用时长对照。 */
     public boolean realUsage() {
         return sp.getBoolean("real_usage", false);
     }

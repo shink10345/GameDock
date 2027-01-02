@@ -62,7 +62,7 @@ public final class RealUsage {
             return cache;
         }
         Map<String, Long> result = new LinkedHashMap<>();
-        if (!RootBridge.cached()) {
+        if (!RootBridge.available()) {
             lastError = "未获得 root";
             cache = result;
             cacheFrom = from;
