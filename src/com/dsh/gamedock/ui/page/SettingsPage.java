@@ -506,13 +506,13 @@ public final class SettingsPage extends FrameLayout {
         notificationStatus = notif.status;
     }
 
-    /** 双设计体系可视化切换卡片：左「Material 3」、右「柔光玻璃」，点选即整套界面体系切换。 */
+    /** 双设计体系可视化切换卡片：左「Material 3」、右「Miuix 澎湃玻璃」，点选即整套界面体系切换。 */
     private View buildStyleShowcase(Context context) {
         boolean isGlass = Prefs.get().liquidGlass();
         LinearLayout row = Ui.row(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
         View m3Card = stylePreviewCard(context, false, !isGlass, "Material 3", "莫奈扁平材质");
-        View glassCard = stylePreviewCard(context, true, isGlass, "柔光玻璃", "悬浮柔雾界面");
+        View glassCard = stylePreviewCard(context, true, isGlass, "Miuix 澎湃玻璃", "超椭圆 · 实时柔光");
         LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         leftLp.rightMargin = Ui.dp(context, 6);
@@ -1027,7 +1027,7 @@ public final class SettingsPage extends FrameLayout {
         return grid;
     }
 
-    /** 柔光玻璃模式下的独立专属色彩说明卡：不混叠 M3 色种，切回 Material 3 即恢复自定义配色。 */
+    /** Miuix 澎湃玻璃模式下的官方色板说明卡：切回 Material 3 即恢复自定义莫奈配色。 */
     private View buildGlassPaletteCard(Context context) {
         LinearLayout tile = Ui.row(context);
         tile.setGravity(Gravity.CENTER_VERTICAL);
@@ -1040,17 +1040,17 @@ public final class SettingsPage extends FrameLayout {
         GradientDrawable orbBg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 theme.dark
-                        ? new int[]{0xFFDCEBFF, 0xFF7CA9F2, 0xFF7A6CD9}
-                        : new int[]{0xFFFFFFFF, 0xFFAECBFF, 0xFFC5B8F5});
+                        ? new int[]{0xFF4788FF, 0xFF277AF7, 0xFF1A2A44}
+                        : new int[]{0xFF6BA6FF, 0xFF3482FF, 0xFFDCEBFF});
         orbBg.setShape(GradientDrawable.OVAL);
-        orbBg.setStroke(Math.max(1, Ui.dp(context, 0.75f)), Theme.alpha(Color.WHITE, 0.85f));
+        orbBg.setStroke(Math.max(1, Ui.dp(context, 0.75f)), Theme.alpha(Color.WHITE, theme.dark ? 0.35f : 0.85f));
         orb.setBackground(orbBg);
         tile.addView(orb, new LinearLayout.LayoutParams(Ui.dp(context, 30), Ui.dp(context, 30)));
 
         LinearLayout texts = Ui.column(context);
-        texts.addView(Ui.text(context, theme.dark ? "星夜柔光琉璃" : "晨雾柔瓷光韵",
+        texts.addView(Ui.text(context, theme.dark ? "Miuix 澎湃深色" : "Miuix 澎湃浅色",
                 13.5f, theme.onSurface, Typeface.BOLD));
-        TextView sub = Ui.text(context, "柔光玻璃独立专属色系 · 切回 Material 3 可选 9 种配色",
+        TextView sub = Ui.text(context, "Miuix 官方 HyperOS 色板 · 切回 Material 3 可选 9 种配色",
                 11f, theme.onSurfaceVariant, Typeface.NORMAL);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1887,28 +1887,30 @@ public final class SettingsPage extends FrameLayout {
             canvas.clipPath(clip);
 
             if (glass) {
-                // 柔光玻璃微缩预览：极光弥散底 + 悬浮玻璃顶岛 + 半透磨砂卡 + 悬浮玻璃底栏
-                p.setShader(new android.graphics.LinearGradient(0f, 0f, w, h,
-                        dark ? new int[]{0xFF14213A, 0xFF191936, 0xFF0E1D2C}
-                                : new int[]{0xFFDFEBFD, 0xFFECE6FF, 0xFFD9F3F8},
-                        new float[]{0f, 0.52f, 1f}, android.graphics.Shader.TileMode.CLAMP));
-                canvas.drawRect(0f, 0f, w, h, p);
+                // Miuix 澎湃玻璃微缩预览：纯净中性画布（#F7F7F7 / #000000）+ 超椭圆卡片 + 澎湃蓝 + 悬浮玻璃顶/底栏
                 p.setShader(null);
+                p.setColor(dark ? 0xFF000000 : 0xFFF7F7F7);
+                canvas.drawRect(0f, 0f, w, h, p);
 
-                // 顶部悬浮玻璃岛
+                // 顶部悬浮玻璃岛（PuredThinGlass + EdgeStroke 高光）
                 float pad = Ui.dpF(getContext(), 7f);
                 float topH = Ui.dpF(getContext(), 16f);
                 r.set(pad, Ui.dpF(getContext(), 6f), w - pad, Ui.dpF(getContext(), 6f) + topH);
-                p.setColor(dark ? Theme.alpha(0xFF283652, 0.72f) : Theme.alpha(Color.WHITE, 0.78f));
+                p.setColor(dark ? Theme.alpha(0xFF292929, 0.88f) : Theme.alpha(Color.WHITE, 0.90f));
                 canvas.drawRoundRect(r, Ui.dpF(getContext(), 8f), Ui.dpF(getContext(), 8f), p);
-                p.setColor(dark ? 0xFF8EB8FF : 0xFF3A6FD8);
+                p.setStyle(android.graphics.Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(1f, Ui.dpF(getContext(), 0.7f)));
+                p.setColor(Theme.alpha(Color.WHITE, dark ? 0.20f : 0.95f));
+                canvas.drawRoundRect(r, Ui.dpF(getContext(), 8f), Ui.dpF(getContext(), 8f), p);
+                p.setStyle(android.graphics.Paint.Style.FILL);
+                p.setColor(dark ? 0xFF277AF7 : 0xFF3482FF);
                 canvas.drawCircle(r.right - Ui.dpF(getContext(), 7f), r.centerY(), Ui.dpF(getContext(), 3.2f), p);
-                p.setColor(dark ? Theme.alpha(Color.WHITE, 0.75f) : Theme.alpha(0xFF161C28, 0.65f));
+                p.setColor(dark ? 0xFFF2F2F2 : 0xFF000000);
                 r.set(pad + Ui.dpF(getContext(), 6f), r.centerY() - Ui.dpF(getContext(), 2f),
                         pad + Ui.dpF(getContext(), 28f), r.centerY() + Ui.dpF(getContext(), 2f));
                 canvas.drawRoundRect(r, Ui.dpF(getContext(), 2f), Ui.dpF(getContext(), 2f), p);
 
-                // 中间两张半透柔光卡（带小玻璃图标方块）
+                // 中间两张 Miuix 超椭圆卡片（#FFFFFF / #242424 + 澎湃蓝微底图标块）
                 float cardTop = Ui.dpF(getContext(), 27f);
                 float cardH = Ui.dpF(getContext(), 32f);
                 float midGap = Ui.dpF(getContext(), 6f);
@@ -1916,35 +1918,40 @@ public final class SettingsPage extends FrameLayout {
                 for (int i = 0; i < 2; i++) {
                     float left = pad + i * (cardW + midGap);
                     r.set(left, cardTop, left + cardW, cardTop + cardH);
-                    p.setColor(dark ? Theme.alpha(0xFF222E46, 0.64f) : Theme.alpha(Color.WHITE, 0.70f));
+                    p.setColor(dark ? 0xFF242424 : 0xFFFFFFFF);
                     canvas.drawRoundRect(r, Ui.dpF(getContext(), 8f), Ui.dpF(getContext(), 8f), p);
-                    p.setStyle(android.graphics.Paint.Style.STROKE);
-                    p.setStrokeWidth(Math.max(1f, Ui.dpF(getContext(), 0.7f)));
-                    p.setColor(Theme.alpha(Color.WHITE, dark ? 0.18f : 0.90f));
-                    canvas.drawRoundRect(r, Ui.dpF(getContext(), 8f), Ui.dpF(getContext(), 8f), p);
-                    p.setStyle(android.graphics.Paint.Style.FILL);
-                    // 图标小玻璃方块
                     float sq = Ui.dpF(getContext(), 10f);
                     r.set(left + Ui.dpF(getContext(), 6f), cardTop + Ui.dpF(getContext(), 6f),
                             left + Ui.dpF(getContext(), 6f) + sq, cardTop + Ui.dpF(getContext(), 6f) + sq);
                     p.setColor(i == 0
-                            ? Theme.alpha(dark ? 0xFF8EB8FF : 0xFF3A6FD8, dark ? 0.34f : 0.24f)
-                            : Theme.alpha(dark ? 0xFFB8A9FF : 0xFF7264B8, dark ? 0.34f : 0.24f));
+                            ? (dark ? 0xFF2B3B54 : 0xFFEAF2FF)
+                            : (dark ? 0xFF333333 : 0xFFF0F0F0));
                     canvas.drawRoundRect(r, Ui.dpF(getContext(), 4f), Ui.dpF(getContext(), 4f), p);
+                    if (i == 0) {
+                        p.setColor(dark ? 0xFF277AF7 : 0xFF3482FF);
+                        canvas.drawCircle(r.centerX(), r.centerY(), Ui.dpF(getContext(), 2.2f), p);
+                    }
                 }
 
-                // 底部悬浮柔光胶囊底栏 + 柔白浮片
-                float navW = w * 0.72f;
+                // 底部 Miuix GlassNavigationBar 悬浮玻璃胶囊 + 半透指示胶囊
+                float navW = w * 0.74f;
                 float navL = (w - navW) * 0.5f;
-                float navH = Ui.dpF(getContext(), 14f);
-                float navTop = h - navH - Ui.dpF(getContext(), 6f);
+                float navH = Ui.dpF(getContext(), 15f);
+                float navTop = h - navH - Ui.dpF(getContext(), 5f);
                 r.set(navL, navTop, navL + navW, navTop + navH);
-                p.setColor(dark ? Theme.alpha(0xFF283652, 0.76f) : Theme.alpha(Color.WHITE, 0.80f));
+                p.setColor(dark ? Theme.alpha(0xFF262626, 0.90f) : Theme.alpha(Color.WHITE, 0.92f));
                 canvas.drawRoundRect(r, navH / 2f, navH / 2f, p);
-                r.set(navL + Ui.dpF(getContext(), 3f), navTop + Ui.dpF(getContext(), 2.5f),
-                        navL + navW * 0.36f, navTop + navH - Ui.dpF(getContext(), 2.5f));
-                p.setColor(dark ? Theme.alpha(0xFF8EB8FF, 0.55f) : Color.WHITE);
+                p.setStyle(android.graphics.Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(1f, Ui.dpF(getContext(), 0.7f)));
+                p.setColor(Theme.alpha(Color.WHITE, dark ? 0.22f : 0.95f));
                 canvas.drawRoundRect(r, navH / 2f, navH / 2f, p);
+                p.setStyle(android.graphics.Paint.Style.FILL);
+                r.set(navL + Ui.dpF(getContext(), 2.5f), navTop + Ui.dpF(getContext(), 2f),
+                        navL + navW * 0.36f, navTop + navH - Ui.dpF(getContext(), 2f));
+                p.setColor(dark ? Theme.alpha(Color.WHITE, 0.14f) : Theme.alpha(Color.BLACK, 0.08f));
+                canvas.drawRoundRect(r, navH / 2f, navH / 2f, p);
+                p.setColor(dark ? 0xFF277AF7 : 0xFF3482FF);
+                canvas.drawCircle(r.centerX(), r.centerY(), Ui.dpF(getContext(), 2.3f), p);
             } else {
                 // Material 3 微缩预览：实色表面 + 扁平色调卡 + 贴底实色底栏
                 p.setShader(null);

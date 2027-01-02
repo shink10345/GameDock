@@ -837,16 +837,17 @@ public final class LibraryPage extends FrameLayout {
             boolean active = tag != null ? tag.equals(tagFilter)
                     : tagFilter.isEmpty() && filterMode == index;
             TextView chip = Ui.text(context, labels.get(i), 13f,
-                    active ? (theme.liquidGlass ? theme.primary : theme.onSecondaryContainer)
+                    active ? (theme.liquidGlass ? theme.onPrimary : theme.onSecondaryContainer)
                             : theme.onSurfaceVariant,
-                    Typeface.BOLD);
+                    (theme.liquidGlass && !active) ? Typeface.NORMAL : Typeface.BOLD);
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(Ui.dp(context, 14), Ui.dp(context, 7),
                     Ui.dp(context, 14), Ui.dp(context, 7));
             if (theme.liquidGlass) {
-                chip.setBackground(active
-                        ? com.dsh.gamedock.ui.theme.LiquidGlass.dropletDrawable(context, theme, M3E.SHAPE_FULL)
-                        : com.dsh.gamedock.ui.theme.LiquidGlass.pillDrawable(context, theme, M3E.SHAPE_FULL));
+                chip.setBackground(new com.dsh.gamedock.ui.theme.MiuixSquircle.SquircleDrawable(
+                        context,
+                        active ? theme.primary : theme.surfaceContainer,
+                        M3E.SHAPE_FULL));
             } else {
                 chip.setBackground(Ui.rounded(context,
                         active ? theme.secondaryContainer : theme.surfaceContainerHigh,

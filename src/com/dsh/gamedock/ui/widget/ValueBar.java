@@ -155,45 +155,20 @@ public final class ValueBar extends View {
         float fraction = (value - min) / (max - min);
 
         if (theme.liquidGlass) {
-            // 澎湃控制中心风格 14dp 通透柔光粗胶囊滑条
-            float pad = 4f * density;
-            float trackH = 14f * density;
+            // 官方 compose-miuix-ui/miuix Slider.kt 风格：纯净胶囊滑条（sliderBackground + primary 实心填充）
+            float pad = 2f * density;
+            float trackH = 22f * density;
             float r = trackH / 2f;
             rect.set(pad, cy - r, w - pad, cy + r);
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(theme.dark
-                    ? Theme.alpha(android.graphics.Color.BLACK, 0.32f)
-                    : Theme.alpha(0xFF7B90B4, 0.18f));
+            paint.setColor(theme.dark ? 0x26FFFFFF : 0x0F000000);
             canvas.drawRoundRect(rect, r, r, paint);
 
-            // 填充柔光胶囊进度（最小宽一个正圆，滑到最左依然圆润）
             float avail = Math.max(trackH, w - 2f * pad);
             float fillRight = pad + trackH + (avail - trackH) * fraction;
             rect.set(pad, cy - r, fillRight, cy + r);
             paint.setColor(theme.primary);
             canvas.drawRoundRect(rect, r, r, paint);
-
-            // 顶半边柔光漫射
-            paint.setColor(Theme.alpha(android.graphics.Color.WHITE, theme.dark ? 0.16f : 0.24f));
-            rect.set(pad + 1f * density, cy - r + 0.8f * density,
-                    fillRight - 1f * density, cy - 0.5f * density);
-            canvas.drawRoundRect(rect, r * 0.6f, r * 0.6f, paint);
-
-            // 末端珠光竖指示粒
-            float handleW = 2.6f * density;
-            float handleH = 6.5f * density;
-            float hx = fillRight - r;
-            paint.setColor(Theme.alpha(android.graphics.Color.WHITE, 0.92f));
-            rect.set(hx - handleW / 2f, cy - handleH / 2f, hx + handleW / 2f, cy + handleH / 2f);
-            canvas.drawRoundRect(rect, handleW / 2f, handleW / 2f, paint);
-
-            // 外槽极细底缘反光
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1f, 0.65f * density));
-            paint.setColor(Theme.alpha(android.graphics.Color.WHITE, theme.dark ? 0.10f : 0.55f));
-            rect.set(pad, cy - r, w - pad, cy + r);
-            canvas.drawRoundRect(rect, r, r, paint);
-            paint.setStyle(Paint.Style.FILL);
             return;
         }
 

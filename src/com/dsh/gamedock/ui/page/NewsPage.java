@@ -482,8 +482,8 @@ public final class NewsPage extends FrameLayout {
     }
 
     private static Drawable makeVerticalScrim(int surfaceColor, boolean topDown, boolean liquidGlass) {
-        int solid = Theme.alpha(surfaceColor, liquidGlass ? (topDown ? 0.78f : 0.44f) : 1f);
-        int mid = Theme.alpha(surfaceColor, liquidGlass ? (topDown ? 0.38f : 0.16f) : (topDown ? 0.92f : 0.58f));
+        int solid = Theme.alpha(surfaceColor, liquidGlass ? (topDown ? 0.90f : 0.48f) : 1f);
+        int mid = Theme.alpha(surfaceColor, liquidGlass ? (topDown ? 0.46f : 0.16f) : (topDown ? 0.92f : 0.58f));
         int clear = Theme.alpha(surfaceColor, 0f);
         GradientDrawable gd = new GradientDrawable(
                 topDown ? GradientDrawable.Orientation.TOP_BOTTOM
@@ -493,13 +493,14 @@ public final class NewsPage extends FrameLayout {
         return gd;
     }
 
-    /** 柔光玻璃模式下的顶部悬浮柔光胶囊（深层模糊 + 悬浮微阴影 + 点按柔光）。 */
+    /** Miuix 顶部悬浮玻璃胶囊（PuredThinGlass 20dp 实时模糊 + Small EdgeStroke BlendMode.PLUS 边缘光）。 */
     private static final class GlassPillFrame extends FrameLayout {
         private final com.dsh.gamedock.ui.theme.LiquidGlass.BackdropLens lens;
 
         GlassPillFrame(Context context, Theme theme, float radiusDp) {
             super(context);
-            this.lens = new com.dsh.gamedock.ui.theme.LiquidGlass.BackdropLens(this, theme, radiusDp);
+            this.lens = new com.dsh.gamedock.ui.theme.LiquidGlass.BackdropLens(
+                    this, theme, radiusDp, com.dsh.gamedock.ui.theme.LiquidGlass.Preset.SMALL_PILL);
             com.dsh.gamedock.ui.theme.LiquidGlass.applySoftElevation(this, theme, radiusDp, 3f);
             setWillNotDraw(false);
         }

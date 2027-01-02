@@ -350,9 +350,12 @@ public final class HeroCarousel extends FrameLayout {
         LinearLayout statsTray = Ui.row(context);
         statsTray.setGravity(Gravity.CENTER_VERTICAL);
         int trayBg = theme.liquidGlass
-                ? Theme.alpha(android.graphics.Color.WHITE, theme.dark ? 0.06f : 0.42f)
+                ? (theme.dark ? Theme.alpha(android.graphics.Color.WHITE, 0.06f) : 0xFFF5F5F5)
                 : Theme.alpha(theme.surfaceContainerLowest, theme.dark ? 0.45f : 0.62f);
-        statsTray.setBackground(Ui.rounded(context, trayBg, com.dsh.gamedock.ui.M3E.SHAPE_M));
+        statsTray.setBackground(theme.liquidGlass
+                ? new com.dsh.gamedock.ui.theme.MiuixSquircle.SquircleDrawable(
+                        context, trayBg, com.dsh.gamedock.ui.M3E.SHAPE_M)
+                : Ui.rounded(context, trayBg, com.dsh.gamedock.ui.M3E.SHAPE_M));
         statsTray.setPadding(Ui.dp(context, 8), Ui.dp(context, 10),
                 Ui.dp(context, 8), Ui.dp(context, 10));
         LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(

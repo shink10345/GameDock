@@ -137,10 +137,12 @@ public final class SegmentedControl extends FrameLayout {
 
     private void updateTextColors(boolean animate) {
         for (int i = 0; i < texts.length; i++) {
-            texts[i].setTextColor(i == selected ? selectedTextColor(theme) : theme.onSurfaceVariant);
-            texts[i].setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            boolean on = i == selected;
+            texts[i].setTextColor(on ? selectedTextColor(theme) : theme.onSurfaceVariant);
+            texts[i].setTypeface(Typeface.create("sans-serif",
+                    (theme.liquidGlass && !on) ? Typeface.NORMAL : Typeface.BOLD));
             texts[i].setBackgroundColor(Color.TRANSPARENT);
-            texts[i].setSelected(i == selected);
+            texts[i].setSelected(on);
         }
         moveIndicator(animate);
     }

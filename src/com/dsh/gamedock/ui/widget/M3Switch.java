@@ -63,10 +63,12 @@ public final class M3Switch extends View {
         animator.start();
     }
 
+    private boolean pressed;
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int w = Ui.dp(getContext(), theme.liquidGlass ? 50 : 52);
-        int h = Ui.dp(getContext(), theme.liquidGlass ? 30 : 32);
+        int w = Ui.dp(getContext(), theme.liquidGlass ? 49 : 52);
+        int h = Ui.dp(getContext(), theme.liquidGlass ? 28 : 32);
         setMeasuredDimension(resolveSize(w, widthMeasureSpec), resolveSize(h, heightMeasureSpec));
     }
 
@@ -77,33 +79,19 @@ public final class M3Switch extends View {
         float h = getHeight();
         float radius = h / 2f;
         if (theme.liquidGlass) {
-            int offTrack = theme.dark
-                    ? Theme.alpha(Color.WHITE, 0.16f)
-                    : Theme.alpha(0xFF7B90B4, 0.24f);
-            int onTrack = theme.primary;
+            // 官方 compose-miuix-ui/miuix Switch.kt 规格：49×28dp，20dp 纯白圆球，4dp 内边距，21dp 行程
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Theme.blend(offTrack, onTrack, progress));
+            paint.setColor(Theme.blend(theme.secondary, theme.primary, progress));
             rect.set(0, 0, w, h);
             canvas.drawRoundRect(rect, radius, radius, paint);
 
-            // 顶缘丝光与底缘极细柔光描边
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1f, Ui.dpF(getContext(), 0.7f)));
-            paint.setColor(Theme.alpha(Color.WHITE,
-                    progress > 0.5f ? 0.28f : (theme.dark ? 0.14f : 0.65f)));
-            float half = paint.getStrokeWidth() * 0.5f;
-            rect.set(half, half, w - half, h - half);
-            canvas.drawRoundRect(rect, radius - half, radius - half, paint);
-
-            // 澎湃柔光大珠光白球（无 M3 对勾，带极轻底部投影）
-            paint.setStyle(Paint.Style.FILL);
-            float inset = Ui.dpF(getContext(), 3f);
-            float thumbR = (h - inset * 2f) * 0.5f;
-            float cx = inset + thumbR + progress * (w - 2f * (inset + thumbR));
+            float inset = Ui.dpF(getContext(), 4f);
+            float baseR = Math.min(Ui.dpF(getContext(), 10f), (h - inset * 2f) * 0.5f);
+            float thumbR = baseR * (pressed ? 1.127f : 1f);
+            float travel = Math.max(0f, w - 2f * (inset + baseR));
+            float cx = inset + baseR + progress * travel;
             float cy = h * 0.5f;
-            paint.setColor(Theme.alpha(0xFF142038, theme.dark ? 0.34f : 0.16f));
-            canvas.drawCircle(cx, cy + Ui.dpF(getContext(), 1.1f), thumbR, paint);
-            paint.setColor(0xFFFDFEFF);
+            paint.setColor(theme.onPrimary);
             canvas.drawCircle(cx, cy, thumbR, paint);
             return;
         }
@@ -134,7 +122,16 @@ public final class M3Switch extends View {
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (!isEnabled()) return false;
-        if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            pressed = true;
+            if (theme.liquidGlass) invalidate();
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            pressed = false;
+            if (theme.liquidGlass) invalidate();
+        } else if (action == MotionEvent.ACTION_UP) {
+            pressed = false;
+            if (theme.liquidGlass) invalidate();
             if (event.getX() >= 0 && event.getX() <= getWidth()) {
                 performClick();
             }

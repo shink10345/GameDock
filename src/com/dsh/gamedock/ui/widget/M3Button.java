@@ -52,9 +52,11 @@ public final class M3Button extends FrameLayout {
         applyBackground();
         setClickable(true);
         setFocusable(true);
-        Ui.setRipple(this, iconColor, com.dsh.gamedock.ui.M3E.SHAPE_FULL);
-        setMinimumHeight(Ui.dp(context, 52));
-        setPadding(Ui.dp(context, 22), 0, Ui.dp(context, 22), 0);
+        Ui.setRipple(this, iconColor, theme.liquidGlass
+                ? com.dsh.gamedock.ui.M3E.SHAPE_L
+                : com.dsh.gamedock.ui.M3E.SHAPE_FULL);
+        setMinimumHeight(Ui.dp(context, theme.liquidGlass ? 48 : 52));
+        setPadding(Ui.dp(context, 20), 0, Ui.dp(context, 20), 0);
         setContentDescription(text);
         Ui.pressScale(this);
     }
@@ -66,7 +68,9 @@ public final class M3Button extends FrameLayout {
         label.setTextColor(c);
         if (icon != null) icon.setColorFilter(c);
         applyBackground();
-        Ui.setRipple(this, c, com.dsh.gamedock.ui.M3E.SHAPE_FULL);
+        Ui.setRipple(this, c, theme.liquidGlass
+                ? com.dsh.gamedock.ui.M3E.SHAPE_L
+                : com.dsh.gamedock.ui.M3E.SHAPE_FULL);
         return this;
     }
 
@@ -75,10 +79,11 @@ public final class M3Button extends FrameLayout {
             case FILLED:
                 return theme.onPrimary;
             case TONAL:
-                return theme.liquidGlass ? theme.primary : theme.onSecondaryContainer;
+                return theme.onSecondaryContainer;
             case DANGER:
                 return theme.onError;
             case OUTLINED:
+                return theme.liquidGlass ? theme.onSecondaryContainer : theme.primary;
             case TEXT:
             default:
                 return theme.primary;
@@ -86,8 +91,9 @@ public final class M3Button extends FrameLayout {
     }
 
     private void applyBackground() {
-        int r = com.dsh.gamedock.ui.M3E.SHAPE_FULL;
         if (theme.liquidGlass) {
+            // 官方 compose-miuix-ui/miuix Button.kt：16dp 超椭圆，primary / secondaryVariant 纯色
+            int r = com.dsh.gamedock.ui.M3E.SHAPE_L;
             switch (style) {
                 case FILLED:
                     setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.luminousButtonDrawable(
@@ -95,19 +101,15 @@ public final class M3Button extends FrameLayout {
                     com.dsh.gamedock.ui.theme.LiquidGlass.applyCardElevation(this, theme, r);
                     break;
                 case TONAL:
-                    setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.dropletDrawable(
-                            getContext(), theme, r));
-                    setElevation(0f);
+                case OUTLINED:
+                    setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.luminousButtonDrawable(
+                            getContext(), theme, theme.dark ? 0xFF434343 : 0xFFF0F0F0, r));
+                    com.dsh.gamedock.ui.theme.LiquidGlass.applyCardElevation(this, theme, r);
                     break;
                 case DANGER:
                     setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.luminousButtonDrawable(
                             getContext(), theme, theme.error, r));
                     com.dsh.gamedock.ui.theme.LiquidGlass.applyCardElevation(this, theme, r);
-                    break;
-                case OUTLINED:
-                    setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.pillDrawable(
-                            getContext(), theme, r));
-                    setElevation(0f);
                     break;
                 case TEXT:
                 default:
@@ -117,6 +119,7 @@ public final class M3Button extends FrameLayout {
             }
             return;
         }
+        int r = com.dsh.gamedock.ui.M3E.SHAPE_FULL;
         switch (style) {
             case FILLED:
                 setBackground(Ui.rounded(getContext(), theme.primary, r));
