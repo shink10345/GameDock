@@ -75,7 +75,7 @@ public final class M3Button extends FrameLayout {
             case FILLED:
                 return theme.onPrimary;
             case TONAL:
-                return theme.onSecondaryContainer;
+                return theme.liquidGlass ? theme.primary : theme.onSecondaryContainer;
             case DANGER:
                 return theme.onError;
             case OUTLINED:
@@ -87,6 +87,36 @@ public final class M3Button extends FrameLayout {
 
     private void applyBackground() {
         int r = com.dsh.gamedock.ui.M3E.SHAPE_FULL;
+        if (theme.liquidGlass) {
+            switch (style) {
+                case FILLED:
+                    setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.luminousButtonDrawable(
+                            getContext(), theme, theme.primary, r));
+                    com.dsh.gamedock.ui.theme.LiquidGlass.applyCardElevation(this, theme, r);
+                    break;
+                case TONAL:
+                    setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.dropletDrawable(
+                            getContext(), theme, r));
+                    setElevation(0f);
+                    break;
+                case DANGER:
+                    setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.luminousButtonDrawable(
+                            getContext(), theme, theme.error, r));
+                    com.dsh.gamedock.ui.theme.LiquidGlass.applyCardElevation(this, theme, r);
+                    break;
+                case OUTLINED:
+                    setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.pillDrawable(
+                            getContext(), theme, r));
+                    setElevation(0f);
+                    break;
+                case TEXT:
+                default:
+                    setBackgroundColor(Color.TRANSPARENT);
+                    setElevation(0f);
+                    break;
+            }
+            return;
+        }
         switch (style) {
             case FILLED:
                 setBackground(Ui.rounded(getContext(), theme.primary, r));

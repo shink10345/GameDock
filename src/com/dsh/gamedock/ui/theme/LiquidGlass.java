@@ -70,9 +70,31 @@ public final class LiquidGlass {
                 Math.min(0.22f, tintStrength), false, false);
     }
 
+    /** 带局部环境柔光晕的旗舰柔光玻璃卡片（如继续游玩头版卡、统计总览卡）。 */
+    public static Drawable auraCardDrawable(Context context, Theme theme, float radiusDp,
+                                            int auraColor, float cxFrac, float cyFrac) {
+        return new AuraGlassCardDrawable(context, theme, radiusDp, auraColor, cxFrac, cyFrac);
+    }
+
     /** 柔光玻璃胶囊（顶部悬浮按钮、筛选芯片与低版本底栏底色）。 */
     public static Drawable pillDrawable(Context context, Theme theme, float radiusDp) {
         return new GlassSurfaceDrawable(context, theme, radiusDp, 0, 0f, false, true);
+    }
+
+    /** 顶栏圆形柔光玻璃图标按钮背景（38dp 轻透磨砂圆片）。 */
+    public static Drawable circleButtonDrawable(Context context, Theme theme) {
+        return new GlassSurfaceDrawable(context, theme, 999f, 0, 0f, false, true);
+    }
+
+    /** 列表行 34dp 澎湃风格柔光玻璃圆角图标块（Squircle）。 */
+    public static Drawable iconTileDrawable(Context context, Theme theme, int accentColor) {
+        return new GlassSquircleDrawable(context, theme, accentColor);
+    }
+
+    /** 柔光玻璃主按钮：柔和顶光微渐变 + 羽化微描边。 */
+    public static Drawable luminousButtonDrawable(Context context, Theme theme,
+                                                  int fillColor, float radiusDp) {
+        return new LuminousButtonDrawable(context, theme, fillColor, radiusDp);
     }
 
     /** 柔光分段控件内凹磨砂轨道（比浮起选中块略暗/略收敛，浅色模式下对比度依然清晰）。 */
@@ -94,6 +116,17 @@ public final class LiquidGlass {
     public static Drawable dialogDrawable(Context context, Theme theme, float radiusDp) {
         return new GlassSurfaceDrawable(context, theme, radiusDp, theme.surfaceContainerHigh,
                 theme.dark ? 0.42f : 0.48f, false, false);
+    }
+
+    /** 为普通柔光卡片挂接极轻的 2.5dp 漂浮微阴影，赋予玻璃卡片轻盈的立体空间层次。 */
+    public static void applyCardElevation(View view, Theme theme, float radiusDp) {
+        if (view == null || theme == null) return;
+        view.setElevation(Ui.dpF(view.getContext(), 2.5f));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            int shadowBase = theme.dark ? Color.BLACK : 0xFF283A5E;
+            view.setOutlineAmbientShadowColor(Theme.alpha(shadowBase, theme.dark ? 0.28f : 0.06f));
+            view.setOutlineSpotShadowColor(Theme.alpha(shadowBase, theme.dark ? 0.34f : 0.08f));
+        }
     }
 
     /** 为悬浮柔光组件挂接柔和的圆角悬浮微阴影（避免黑重硬阴影，突出轻盈悬浮感）。 */
@@ -142,39 +175,39 @@ public final class LiquidGlass {
             if (w <= 0 || h <= 0 || (w == cachedW && h == cachedH)) return;
             cachedW = w;
             cachedH = h;
-            int top = theme.dark ? 0xFF111827 : 0xFFF6F9FF;
-            int mid = theme.dark ? 0xFF0E131D : 0xFFEDF2FA;
-            int bot = theme.dark ? 0xFF0A0F19 : 0xFFE6ECF8;
+            int top = theme.dark ? 0xFF101829 : 0xFFF2F6FF;
+            int mid = theme.dark ? 0xFF0C121E : 0xFFE9EFFA;
+            int bot = theme.dark ? 0xFF090E18 : 0xFFE2E9F7;
             basePaint.setShader(new LinearGradient(0f, 0f, 0f, h,
                     new int[]{top, mid, bot}, new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
 
             float maxD = Math.max(w, h);
-            // 1) 右上天青晨雾光带
-            int sky = theme.dark ? 0xFF3E75DF : 0xFF6CA6FF;
+            // 1) 右上天青晨雾极光
+            int sky = theme.dark ? 0xFF3B75E6 : 0xFF64A4FF;
             wash1Paint.setShader(new RadialGradient(w * 0.88f, h * 0.06f, maxD * 0.96f,
                     new int[]{
-                            Theme.alpha(sky, theme.dark ? 0.24f : 0.20f),
-                            Theme.alpha(sky, theme.dark ? 0.09f : 0.08f),
-                            Color.TRANSPARENT
-                    },
-                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
-
-            // 2) 中左浅紫罗兰柔雾光带，给界面增加温润呼吸感
-            int lavender = theme.dark ? 0xFF6E58C9 : 0xFFA896F8;
-            wash2Paint.setShader(new RadialGradient(w * 0.08f, h * 0.46f, maxD * 0.90f,
-                    new int[]{
-                            Theme.alpha(lavender, theme.dark ? 0.20f : 0.16f),
-                            Theme.alpha(lavender, theme.dark ? 0.07f : 0.06f),
+                            Theme.alpha(sky, theme.dark ? 0.30f : 0.25f),
+                            Theme.alpha(sky, theme.dark ? 0.12f : 0.10f),
                             Color.TRANSPARENT
                     },
                     new float[]{0f, 0.46f, 1f}, Shader.TileMode.CLAMP));
 
-            // 3) 右下微青珠光漫反射
-            int aqua = theme.dark ? 0xFF2E6E8A : 0xFF7CD6E8;
-            wash3Paint.setShader(new RadialGradient(w * 0.84f, h * 0.92f, maxD * 0.86f,
+            // 2) 中左紫罗兰柔雾极光，透出卡片层叠层次
+            int lavender = theme.dark ? 0xFF6D54D4 : 0xFFA48EFF;
+            wash2Paint.setShader(new RadialGradient(w * 0.06f, h * 0.45f, maxD * 0.90f,
                     new int[]{
-                            Theme.alpha(aqua, theme.dark ? 0.15f : 0.13f),
-                            Theme.alpha(aqua, theme.dark ? 0.05f : 0.05f),
+                            Theme.alpha(lavender, theme.dark ? 0.24f : 0.20f),
+                            Theme.alpha(lavender, theme.dark ? 0.09f : 0.08f),
+                            Color.TRANSPARENT
+                    },
+                    new float[]{0f, 0.46f, 1f}, Shader.TileMode.CLAMP));
+
+            // 3) 右下清透冰青漫反射
+            int aqua = theme.dark ? 0xFF287396 : 0xFF6CD4EA;
+            wash3Paint.setShader(new RadialGradient(w * 0.86f, h * 0.90f, maxD * 0.88f,
+                    new int[]{
+                            Theme.alpha(aqua, theme.dark ? 0.18f : 0.16f),
+                            Theme.alpha(aqua, theme.dark ? 0.07f : 0.06f),
                             Color.TRANSPARENT
                     },
                     new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
@@ -899,6 +932,306 @@ public final class LiquidGlass {
             } catch (Throwable ignored) {
                 return false;
             }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Layer 4: 柔光玻璃体系专属控件材质（环境光晕卡 / 图标玻璃方块 / 柔光主按钮 / 悬浮玻璃顶栏）
+    // ------------------------------------------------------------------
+
+    /** 带局部环境色柔光漫射的旗舰柔光卡片（如继续游玩卡片、统计总览卡片）。 */
+    private static final class AuraGlassCardDrawable extends Drawable {
+        private final Theme theme;
+        private final float radiusPx;
+        private final float strokePx;
+        private final int auraColor;
+        private final float cxFrac;
+        private final float cyFrac;
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint auraPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private int cachedW = -1;
+        private int cachedH = -1;
+
+        AuraGlassCardDrawable(Context context, Theme theme, float radiusDp,
+                              int auraColor, float cxFrac, float cyFrac) {
+            this.theme = theme;
+            this.radiusPx = Ui.dpF(context, radiusDp);
+            this.strokePx = Math.max(1f, Ui.dpF(context, 0.7f));
+            this.auraColor = auraColor != 0 ? auraColor : theme.primary;
+            this.cxFrac = cxFrac;
+            this.cyFrac = cyFrac;
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStrokeWidth(strokePx);
+        }
+
+        private void ensureShaders(int w, int h) {
+            if (w <= 0 || h <= 0 || (w == cachedW && h == cachedH)) return;
+            cachedW = w;
+            cachedH = h;
+            if (theme.dark) {
+                fillPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
+                        Theme.alpha(0xFF232E45, 0.64f), Theme.alpha(0xFF172033, 0.52f),
+                        Shader.TileMode.CLAMP));
+                rimPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
+                        new int[]{Theme.alpha(Color.WHITE, 0.16f), Theme.alpha(Color.WHITE, 0.05f), Color.TRANSPARENT},
+                        new float[]{0f, 0.42f, 1f}, Shader.TileMode.CLAMP));
+            } else {
+                fillPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
+                        Theme.alpha(Color.WHITE, 0.78f), Theme.alpha(0xFFF4F8FF, 0.66f),
+                        Shader.TileMode.CLAMP));
+                rimPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
+                        new int[]{Theme.alpha(Color.WHITE, 0.92f), Theme.alpha(Color.WHITE, 0.28f), Color.TRANSPARENT},
+                        new float[]{0f, 0.42f, 1f}, Shader.TileMode.CLAMP));
+            }
+            float r = Math.max(w, h) * 0.68f;
+            auraPaint.setShader(new RadialGradient(w * cxFrac, h * cyFrac, Math.max(1f, r),
+                    new int[]{
+                            Theme.alpha(auraColor, theme.dark ? 0.24f : 0.16f),
+                            Theme.alpha(auraColor, theme.dark ? 0.08f : 0.05f),
+                            Color.TRANSPARENT
+                    },
+                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            int w = b.width();
+            int h = b.height();
+            if (w <= 0 || h <= 0) return;
+            ensureShaders(w, h);
+            float r = Math.min(radiusPx, Math.min(w, h) * 0.5f);
+            float half = strokePx * 0.5f;
+            canvas.save();
+            canvas.translate(b.left, b.top);
+            rect.set(0f, 0f, w, h);
+            canvas.drawRoundRect(rect, r, r, fillPaint);
+            canvas.drawRoundRect(rect, r, r, auraPaint);
+            rect.set(half, half, w - half, h - half);
+            canvas.drawRoundRect(rect, Math.max(0f, r - half), Math.max(0f, r - half), rimPaint);
+            canvas.restore();
+        }
+
+        @Override
+        public void getOutline(Outline outline) {
+            Rect b = getBounds();
+            int w = b.width();
+            int h = b.height();
+            if (w <= 0 || h <= 0) {
+                outline.setEmpty();
+                return;
+            }
+            outline.setRoundRect(b, Math.min(radiusPx, Math.min(w, h) * 0.5f));
+            outline.setAlpha(0.92f);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            fillPaint.setAlpha(alpha);
+            auraPaint.setAlpha(alpha);
+            rimPaint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            fillPaint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /** 澎湃风格 34dp 柔光玻璃圆角图标容器（Squircle）：微透色彩底 + 顶部细光边。 */
+    private static final class GlassSquircleDrawable extends Drawable {
+        private final Theme theme;
+        private final int accentColor;
+        private final float radiusPx;
+        private final float strokePx;
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private int cachedH = -1;
+
+        GlassSquircleDrawable(Context context, Theme theme, int accentColor) {
+            this.theme = theme;
+            this.accentColor = accentColor != 0 ? accentColor : theme.primary;
+            this.radiusPx = Ui.dpF(context, com.dsh.gamedock.ui.M3E.SHAPE_M);
+            this.strokePx = Math.max(1f, Ui.dpF(context, 0.65f));
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStrokeWidth(strokePx);
+        }
+
+        private void ensureShaders(int h) {
+            if (h <= 0 || h == cachedH) return;
+            cachedH = h;
+            if (theme.dark) {
+                int top = Theme.blend(0xFF28344E, accentColor, 0.28f);
+                int bot = Theme.blend(0xFF1C2538, accentColor, 0.16f);
+                fillPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
+                        Theme.alpha(top, 0.72f), Theme.alpha(bot, 0.54f), Shader.TileMode.CLAMP));
+                rimPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
+                        Theme.alpha(Color.WHITE, 0.18f), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+            } else {
+                int top = Theme.blend(Color.WHITE, accentColor, 0.14f);
+                int bot = Theme.blend(0xFFEEF4FF, accentColor, 0.22f);
+                fillPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
+                        Theme.alpha(top, 0.90f), Theme.alpha(bot, 0.72f), Shader.TileMode.CLAMP));
+                rimPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
+                        Theme.alpha(Color.WHITE, 0.92f), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+            }
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            int w = b.width();
+            int h = b.height();
+            if (w <= 0 || h <= 0) return;
+            ensureShaders(h);
+            float r = Math.min(radiusPx, Math.min(w, h) * 0.5f);
+            float half = strokePx * 0.5f;
+            canvas.save();
+            canvas.translate(b.left, b.top);
+            rect.set(0f, 0f, w, h);
+            canvas.drawRoundRect(rect, r, r, fillPaint);
+            rect.set(half, half, w - half, h - half);
+            canvas.drawRoundRect(rect, Math.max(0f, r - half), Math.max(0f, r - half), rimPaint);
+            canvas.restore();
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            fillPaint.setAlpha(alpha);
+            rimPaint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            fillPaint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /** 柔光主按钮背景：上亮下沉微渐变 + 顶缘丝光边。 */
+    private static final class LuminousButtonDrawable extends Drawable {
+        private final int fillColor;
+        private final float radiusPx;
+        private final float strokePx;
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private int cachedH = -1;
+
+        LuminousButtonDrawable(Context context, Theme theme, int fillColor, float radiusDp) {
+            this.fillColor = fillColor;
+            this.radiusPx = Ui.dpF(context, radiusDp);
+            this.strokePx = Math.max(1f, Ui.dpF(context, 0.75f));
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStrokeWidth(strokePx);
+        }
+
+        private void ensureShaders(int h) {
+            if (h <= 0 || h == cachedH) return;
+            cachedH = h;
+            int top = Theme.blend(fillColor, Color.WHITE, 0.16f);
+            int bot = Theme.blend(fillColor, Color.BLACK, 0.06f);
+            fillPaint.setShader(new LinearGradient(0f, 0f, 0f, h, top, bot, Shader.TileMode.CLAMP));
+            rimPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
+                    Theme.alpha(Color.WHITE, 0.42f), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            int w = b.width();
+            int h = b.height();
+            if (w <= 0 || h <= 0) return;
+            ensureShaders(h);
+            float r = Math.min(radiusPx, Math.min(w, h) * 0.5f);
+            float half = strokePx * 0.5f;
+            canvas.save();
+            canvas.translate(b.left, b.top);
+            rect.set(0f, 0f, w, h);
+            canvas.drawRoundRect(rect, r, r, fillPaint);
+            rect.set(half, half, w - half, h - half);
+            canvas.drawRoundRect(rect, Math.max(0f, r - half), Math.max(0f, r - half), rimPaint);
+            canvas.restore();
+        }
+
+        @Override
+        public void getOutline(Outline outline) {
+            Rect b = getBounds();
+            int w = b.width();
+            int h = b.height();
+            if (w <= 0 || h <= 0) {
+                outline.setEmpty();
+                return;
+            }
+            outline.setRoundRect(b, Math.min(radiusPx, Math.min(w, h) * 0.5f));
+            outline.setAlpha(1f);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            fillPaint.setAlpha(alpha);
+            rimPaint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            fillPaint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /**
+     * 柔光玻璃悬浮顶栏岛（Floating Glass Header Island）：
+     * 实时捕获同级下方全屏滚动内容并渲染 32dp 深层奶油模糊 + AGSL 自适应雾度 + 轻盈微阴影，
+     * 与底部悬浮玻璃导航栏上下呼应，构成完整的柔光玻璃空间层级。
+     */
+    public static final class GlassHeaderDock extends android.widget.FrameLayout {
+        private final BackdropLens lens;
+
+        public GlassHeaderDock(Context context, Theme theme, float radiusDp) {
+            super(context);
+            this.lens = new BackdropLens(this, theme, radiusDp);
+            applySoftElevation(this, theme, radiusDp, 4f);
+            setWillNotDraw(false);
+        }
+
+        public void attachBackdrop(View source) {
+            lens.setSource(source);
+            invalidate();
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            lens.onAttachedToWindow();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            lens.onDetachedFromWindow();
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            lens.draw(canvas);
+            super.onDraw(canvas);
         }
     }
 }

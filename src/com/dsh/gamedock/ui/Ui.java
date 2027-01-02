@@ -75,15 +75,26 @@ public final class Ui {
     public static FrameLayout iconButton(Context context, Theme theme, int res, int sizeDp,
                                          int color, View.OnClickListener listener, int padDp) {
         FrameLayout box = new FrameLayout(context);
-        box.setPadding(dp(context, padDp), dp(context, padDp), dp(context, padDp), dp(context, padDp));
-        box.setMinimumWidth(dp(context, Math.max(44, sizeDp + padDp * 2)));
-        box.setMinimumHeight(dp(context, Math.max(44, sizeDp + padDp * 2)));
+        boolean glassCircle = theme != null && theme.liquidGlass && padDp >= 10;
+        if (glassCircle) {
+            int circlePad = Math.max(8, padDp - 2);
+            box.setPadding(dp(context, circlePad), dp(context, circlePad),
+                    dp(context, circlePad), dp(context, circlePad));
+            int dim = dp(context, 38);
+            box.setMinimumWidth(dim);
+            box.setMinimumHeight(dim);
+            box.setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.circleButtonDrawable(context, theme));
+        } else {
+            box.setPadding(dp(context, padDp), dp(context, padDp), dp(context, padDp), dp(context, padDp));
+            box.setMinimumWidth(dp(context, Math.max(44, sizeDp + padDp * 2)));
+            box.setMinimumHeight(dp(context, Math.max(44, sizeDp + padDp * 2)));
+        }
         ImageView iv = new ImageView(context);
         iv.setImageResource(res);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
         iv.setColorFilter(color);
-        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(context, sizeDp), dp(context, sizeDp),
-                Gravity.CENTER);
+        int iconPx = dp(context, glassCircle ? Math.min(sizeDp, 19) : sizeDp);
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(iconPx, iconPx, Gravity.CENTER);
         box.addView(iv, ilp);
         box.setForeground(circleRipple(theme, color));
         box.setClickable(true);
@@ -107,7 +118,7 @@ public final class Ui {
 
     /**
      * 区块卡片统一底色与圆角：Material 3 下为 surfaceContainerHigh 实心块，
-     * 液态玻璃主题下为半透明折射高光玻璃卡片。
+     * 柔光玻璃下为高透柔光磨砂玻璃卡片。
      */
     public static Drawable card(Context context, Theme theme) {
         if (theme != null && theme.liquidGlass) {
@@ -116,7 +127,16 @@ public final class Ui {
         return rounded(context, theme.surfaceContainerHigh, RADIUS_SECTION);
     }
 
-    /** 窗口/独立 Activity 根画布背景：液态玻璃下渲染流体环境光晕，默认下为实色 surface。 */
+    /** 为区块卡片一次性套用背景与柔光玻璃微悬浮阴影。 */
+    public static void applyCard(View view, Theme theme) {
+        if (view == null || theme == null) return;
+        view.setBackground(card(view.getContext(), theme));
+        if (theme.liquidGlass) {
+            com.dsh.gamedock.ui.theme.LiquidGlass.applyCardElevation(view, theme, RADIUS_SECTION);
+        }
+    }
+
+    /** 窗口/独立 Activity 根画布背景：柔光玻璃下渲染晨雾/星夜弥散画布，默认下为实色 surface。 */
     public static void applyWindowBackdrop(View view, Theme theme) {
         if (view == null || theme == null) return;
         if (theme.liquidGlass) {

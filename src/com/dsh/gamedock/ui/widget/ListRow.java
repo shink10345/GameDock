@@ -38,6 +38,7 @@ public final class ListRow extends LinearLayout {
     private TextView subtitleView;
     private TextView statusView;
     private ImageView iconView;
+    private FrameLayout iconTile;
     private int leadingCount;
 
     public ListRow(Context context, Theme theme) {
@@ -52,7 +53,7 @@ public final class ListRow extends LinearLayout {
     }
 
     public ListRow icon(int res) {
-        return icon(res, theme.onSurfaceVariant, ICON_DP);
+        return icon(res, theme.liquidGlass ? theme.primary : theme.onSurfaceVariant, ICON_DP);
     }
 
     public ListRow icon(int res, int color) {
@@ -61,6 +62,21 @@ public final class ListRow extends LinearLayout {
 
     public ListRow icon(int res, int color, int sizeDp) {
         if (res == 0) return this;
+        if (theme.liquidGlass) {
+            int tileTint = (color == theme.onSurfaceVariant || color == theme.onSurface)
+                    ? theme.primary : color;
+            int tileSize = Ui.dp(context, 34);
+            FrameLayout tile = new FrameLayout(context);
+            tile.setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.iconTileDrawable(
+                    context, theme, tileTint));
+            int innerDp = Math.min(sizeDp, 18);
+            iconView = Ui.icon(context, res, innerDp, tileTint);
+            tile.addView(iconView, new FrameLayout.LayoutParams(
+                    Ui.dp(context, innerDp), Ui.dp(context, innerDp), Gravity.CENTER));
+            iconTile = tile;
+            addLeading(tile, new LinearLayout.LayoutParams(tileSize, tileSize));
+            return this;
+        }
         iconView = Ui.icon(context, res, sizeDp, color);
         addLeading(iconView);
         return this;
@@ -69,7 +85,7 @@ public final class ListRow extends LinearLayout {
     /** 占位：与左侧图标等宽的透明空白，让「选中行有勾、未选中行没图标」的文字仍然左对齐。 */
     public ListRow iconSlot() {
         if (iconView != null) return this;
-        int size = Ui.dp(context, ICON_DP);
+        int size = Ui.dp(context, theme.liquidGlass ? 34 : ICON_DP);
         addLeading(new View(context), new LinearLayout.LayoutParams(size, size));
         return this;
     }
@@ -169,7 +185,10 @@ public final class ListRow extends LinearLayout {
     }
 
     public ListRow chevron() {
-        ImageView chevron = Ui.icon(context, Icons.of("chevron"), 18, theme.onSurfaceVariant);
+        int chevronColor = theme.liquidGlass
+                ? Theme.alpha(theme.onSurfaceVariant, 0.55f)
+                : theme.onSurfaceVariant;
+        ImageView chevron = Ui.icon(context, Icons.of("chevron"), 18, chevronColor);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 Ui.dp(context, 18), Ui.dp(context, 18));
         lp.leftMargin = Ui.dp(context, 4);
@@ -181,6 +200,10 @@ public final class ListRow extends LinearLayout {
     public ListRow accent(int color) {
         if (titleView != null) titleView.setTextColor(color);
         if (iconView != null) iconView.setColorFilter(color);
+        if (iconTile != null && theme.liquidGlass) {
+            iconTile.setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.iconTileDrawable(
+                    context, theme, color));
+        }
         if (statusView != null) statusView.setTextColor(color);
         return this;
     }

@@ -151,10 +151,54 @@ public final class ValueBar extends View {
         super.onDraw(canvas);
         float w = getWidth();
         float h = getHeight();
-        float pad = 10f * density;
-        float trackH = 4f * density;
         float cy = h / 2f;
         float fraction = (value - min) / (max - min);
+
+        if (theme.liquidGlass) {
+            // 澎湃控制中心风格 14dp 通透柔光粗胶囊滑条
+            float pad = 4f * density;
+            float trackH = 14f * density;
+            float r = trackH / 2f;
+            rect.set(pad, cy - r, w - pad, cy + r);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(theme.dark
+                    ? Theme.alpha(android.graphics.Color.BLACK, 0.32f)
+                    : Theme.alpha(0xFF7B90B4, 0.18f));
+            canvas.drawRoundRect(rect, r, r, paint);
+
+            // 填充柔光胶囊进度（最小宽一个正圆，滑到最左依然圆润）
+            float avail = Math.max(trackH, w - 2f * pad);
+            float fillRight = pad + trackH + (avail - trackH) * fraction;
+            rect.set(pad, cy - r, fillRight, cy + r);
+            paint.setColor(theme.primary);
+            canvas.drawRoundRect(rect, r, r, paint);
+
+            // 顶半边柔光漫射
+            paint.setColor(Theme.alpha(android.graphics.Color.WHITE, theme.dark ? 0.16f : 0.24f));
+            rect.set(pad + 1f * density, cy - r + 0.8f * density,
+                    fillRight - 1f * density, cy - 0.5f * density);
+            canvas.drawRoundRect(rect, r * 0.6f, r * 0.6f, paint);
+
+            // 末端珠光竖指示粒
+            float handleW = 2.6f * density;
+            float handleH = 6.5f * density;
+            float hx = fillRight - r;
+            paint.setColor(Theme.alpha(android.graphics.Color.WHITE, 0.92f));
+            rect.set(hx - handleW / 2f, cy - handleH / 2f, hx + handleW / 2f, cy + handleH / 2f);
+            canvas.drawRoundRect(rect, handleW / 2f, handleW / 2f, paint);
+
+            // 外槽极细底缘反光
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, 0.65f * density));
+            paint.setColor(Theme.alpha(android.graphics.Color.WHITE, theme.dark ? 0.10f : 0.55f));
+            rect.set(pad, cy - r, w - pad, cy + r);
+            canvas.drawRoundRect(rect, r, r, paint);
+            paint.setStyle(Paint.Style.FILL);
+            return;
+        }
+
+        float pad = 10f * density;
+        float trackH = 4f * density;
         float thumbR = 8f * density;
 
         rect.set(pad, cy - trackH / 2f, w - pad, cy + trackH / 2f);
@@ -194,7 +238,7 @@ public final class ValueBar extends View {
 
     private void update(float x) {
         stopAnimation();
-        float pad = 10f * density;
+        float pad = (theme.liquidGlass ? 11f : 10f) * density;
         float w = Math.max(1, getWidth() - 2 * pad);
         float fraction = Math.max(0f, Math.min(1f, (x - pad) / w));
         float next = snap(min + fraction * (max - min));

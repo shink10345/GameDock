@@ -65,8 +65,8 @@ public final class M3Switch extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int w = Ui.dp(getContext(), 52);
-        int h = Ui.dp(getContext(), 32);
+        int w = Ui.dp(getContext(), theme.liquidGlass ? 50 : 52);
+        int h = Ui.dp(getContext(), theme.liquidGlass ? 30 : 32);
         setMeasuredDimension(resolveSize(w, widthMeasureSpec), resolveSize(h, heightMeasureSpec));
     }
 
@@ -76,6 +76,37 @@ public final class M3Switch extends View {
         float w = getWidth();
         float h = getHeight();
         float radius = h / 2f;
+        if (theme.liquidGlass) {
+            int offTrack = theme.dark
+                    ? Theme.alpha(Color.WHITE, 0.16f)
+                    : Theme.alpha(0xFF7B90B4, 0.24f);
+            int onTrack = theme.primary;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Theme.blend(offTrack, onTrack, progress));
+            rect.set(0, 0, w, h);
+            canvas.drawRoundRect(rect, radius, radius, paint);
+
+            // 顶缘丝光与底缘极细柔光描边
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, Ui.dpF(getContext(), 0.7f)));
+            paint.setColor(Theme.alpha(Color.WHITE,
+                    progress > 0.5f ? 0.28f : (theme.dark ? 0.14f : 0.65f)));
+            float half = paint.getStrokeWidth() * 0.5f;
+            rect.set(half, half, w - half, h - half);
+            canvas.drawRoundRect(rect, radius - half, radius - half, paint);
+
+            // 澎湃柔光大珠光白球（无 M3 对勾，带极轻底部投影）
+            paint.setStyle(Paint.Style.FILL);
+            float inset = Ui.dpF(getContext(), 3f);
+            float thumbR = (h - inset * 2f) * 0.5f;
+            float cx = inset + thumbR + progress * (w - 2f * (inset + thumbR));
+            float cy = h * 0.5f;
+            paint.setColor(Theme.alpha(0xFF142038, theme.dark ? 0.34f : 0.16f));
+            canvas.drawCircle(cx, cy + Ui.dpF(getContext(), 1.1f), thumbR, paint);
+            paint.setColor(0xFFFDFEFF);
+            canvas.drawCircle(cx, cy, thumbR, paint);
+            return;
+        }
         int trackColor = Theme.blend(theme.surfaceContainerHighest, theme.primary, progress);
         paint.setColor(trackColor);
         rect.set(0, 0, w, h);

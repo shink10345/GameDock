@@ -198,19 +198,15 @@ public final class Theme {
         int mode = Prefs.get().themeMode();
         int colorSeed = Prefs.get().colorSeed();
         boolean dynamicPref = Prefs.get().dynamicColor();
-        boolean legacyGlass = Prefs.get().liquidGlass();
+        boolean liquid = Prefs.get().liquidGlass();
         ThemeColor preset = ThemeColor.of(colorSeed);
-        // 兼容旧版独立开关：如果之前开启了玻璃开关但配色不是 CRYSTAL，平滑迁移到独立的「柔光玻璃」色彩。
-        if (legacyGlass && (dynamicPref || !preset.isGlass())) {
-            Prefs.get().setDynamicColor(false);
-            Prefs.get().setColorSeed(ThemeColor.CRYSTAL.index());
-            dynamicPref = false;
-            colorSeed = ThemeColor.CRYSTAL.index();
-            preset = ThemeColor.CRYSTAL;
+        // 若旧版保存的 colorSeed 是 CRYSTAL 且已关闭玻璃主题，回退到默认品牌紫，保持 M3 色板纯净。
+        if (!liquid && preset.isGlass()) {
+            preset = ThemeColor.PURPLE;
+            colorSeed = preset.index();
         }
         boolean dark = isDarkMode(context, mode);
-        boolean dynamic = dynamicPref && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
-        boolean liquid = !dynamic && preset.isGlass();
+        boolean dynamic = !liquid && dynamicPref && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
         if (cached != null && cachedDark == dark && cachedDynamic == dynamic
                 && cachedLiquid == liquid
                 && cachedMode == mode && cachedColor == colorSeed) {

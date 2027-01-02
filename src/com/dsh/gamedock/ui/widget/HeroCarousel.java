@@ -219,14 +219,10 @@ public final class HeroCarousel extends FrameLayout {
         int tonal = com.dsh.gamedock.ui.theme.Tint.of(iconColors[0], theme);
         final android.graphics.drawable.Drawable cardBackground;
         if (theme.liquidGlass) {
-            if (style == 1 || style == 2) {
-                cardBackground = com.dsh.gamedock.ui.theme.LiquidGlass.cardDrawable(
-                        context, theme, Ui.RADIUS_SECTION);
-            } else {
-                cardBackground = com.dsh.gamedock.ui.theme.LiquidGlass.tintedCardDrawable(
-                        context, theme, Ui.RADIUS_SECTION, iconColors[0],
-                        style == 3 ? 0.24f : 0.34f);
-            }
+            int auraColor = (style == 1 || style == 2 || iconColors == null || iconColors.length == 0)
+                    ? theme.primary : iconColors[0];
+            cardBackground = com.dsh.gamedock.ui.theme.LiquidGlass.auraCardDrawable(
+                    context, theme, Ui.RADIUS_SECTION, auraColor, 0.16f, 0.24f);
         } else if (style == 1) {
             cardBackground = Ui.rounded(context, theme.surfaceContainerHigh, Ui.RADIUS_SECTION);
         } else if (style == 2) {
@@ -254,6 +250,9 @@ public final class HeroCarousel extends FrameLayout {
 
         FrameLayout card = new FrameLayout(context);
         card.setBackground(cardBackground);
+        if (theme.liquidGlass) {
+            com.dsh.gamedock.ui.theme.LiquidGlass.applyCardElevation(card, theme, Ui.RADIUS_SECTION);
+        }
         card.setClipToOutline(true);
         card.setClickable(true);
         card.setFocusable(true);
@@ -400,7 +399,10 @@ public final class HeroCarousel extends FrameLayout {
 
         LinearLayout cta = Ui.row(context);
         cta.setGravity(Gravity.CENTER_VERTICAL);
-        cta.setBackground(Ui.rounded(context, ctaBg, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        cta.setBackground(theme.liquidGlass
+                ? com.dsh.gamedock.ui.theme.LiquidGlass.luminousButtonDrawable(
+                        context, theme, ctaBg, com.dsh.gamedock.ui.M3E.SHAPE_FULL)
+                : Ui.rounded(context, ctaBg, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
         cta.setPadding(Ui.dp(context, 16), Ui.dp(context, 8),
                 Ui.dp(context, 18), Ui.dp(context, 8));
         cta.setClickable(true);

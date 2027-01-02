@@ -1216,10 +1216,10 @@ public final class MainActivity extends Activity implements Host {
 
     @Override
     public void switchIconColor(boolean monet, int colorIndex, float centerX, float centerY) {
-        // 图标已固定为应用主图，不再随配色变化；这里只切换界面配色（选中「柔光玻璃」独立色彩时自动启用柔光材质）。
+        // 图标已固定为应用主图，不再随配色变化；这里切换 Material 3 配色。
         Prefs.get().setDynamicColor(monet);
         Prefs.get().setColorSeed(colorIndex);
-        Prefs.get().setLiquidGlass(!monet && com.dsh.gamedock.ui.theme.ThemeColor.of(colorIndex).isGlass());
+        Prefs.get().setLiquidGlass(false);
         Theme.invalidate();
         onThemeChanged();
     }

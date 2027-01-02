@@ -105,6 +105,10 @@ public final class StatsPage extends FrameLayout {
     private final java.util.Map<String, Integer> flipBefore = new java.util.HashMap<>();
     private final java.util.Map<String, Integer> flipAfter = new java.util.HashMap<>();
     private android.animation.ValueAnimator totalAnimator;
+    private final LinearLayout header;
+    private com.dsh.gamedock.ui.theme.LiquidGlass.GlassHeaderDock glassHeaderDock;
+    private int topInset;
+    private int bottomInset;
 
     public StatsPage(Context context, Host host) {
         super(context);
@@ -112,12 +116,12 @@ public final class StatsPage extends FrameLayout {
         this.theme = host.theme();
         setBackgroundColor(theme.liquidGlass ? android.graphics.Color.TRANSPARENT : theme.surface);
 
-        LinearLayout root = Ui.column(context);
-        addView(root, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        LinearLayout header = Ui.column(context);
-        Ui.applyHeaderSurface(header, theme);
-        header.setPadding(Ui.dp(context, 20), Ui.dp(context, 12), Ui.dp(context, 20), Ui.dp(context, 10));
+        header = Ui.column(context);
+        if (!theme.liquidGlass) header.setBackgroundColor(theme.surface);
+        header.setPadding(Ui.dp(context, theme.liquidGlass ? 16 : 20),
+                Ui.dp(context, 12),
+                Ui.dp(context, theme.liquidGlass ? 14 : 20),
+                Ui.dp(context, theme.liquidGlass ? 12 : 10));
         TextView title = Ui.text(context, "统计",
                 com.dsh.gamedock.ui.M3E.HEADLINE_LARGE, theme.onSurface, Typeface.BOLD);
         LinearLayout titleRow = Ui.row(context);
@@ -138,7 +142,10 @@ public final class StatsPage extends FrameLayout {
         View record = Ui.iconButton(context, theme, Icons.of("timer"), 22,
                 theme.onSurfaceVariant, v -> host.openRecordSettings());
         record.setContentDescription("记录设置");
-        titleRow.addView(record);
+        LinearLayout.LayoutParams recLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (theme.liquidGlass) recLp.leftMargin = Ui.dp(context, 6);
+        titleRow.addView(record, recLp);
         header.addView(titleRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -149,25 +156,51 @@ public final class StatsPage extends FrameLayout {
                 });
         LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 44));
-        segLp.topMargin = Ui.dp(context, 14);
+        segLp.topMargin = Ui.dp(context, theme.liquidGlass ? 10 : 14);
         header.addView(segmented, segLp);
-        root.addView(header, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         scroll = new ScrollView(context);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
-        root.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         content = Ui.column(context);
         content.setPadding(Ui.dp(context, 16), Ui.dp(context, 4), Ui.dp(context, 16), Ui.dp(context, 28));
         scroll.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        if (theme.liquidGlass) {
+            addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+            glassHeaderDock = new com.dsh.gamedock.ui.theme.LiquidGlass.GlassHeaderDock(
+                    context, theme, Ui.RADIUS_SECTION);
+            glassHeaderDock.addView(header, new LayoutParams(
+                    LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            glassHeaderDock.attachBackdrop(scroll);
+            LayoutParams dockLp = new LayoutParams(
+                    LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP);
+            dockLp.leftMargin = Ui.dp(context, 12);
+            dockLp.rightMargin = Ui.dp(context, 12);
+            dockLp.topMargin = Ui.dp(context, 6);
+            addView(glassHeaderDock, dockLp);
+            glassHeaderDock.addOnLayoutChangeListener(
+                    (v, l, t, r, b, ol, ot, or, ob) -> syncGlassContentPadding());
+        } else {
+            LinearLayout root = Ui.column(context);
+            addView(root, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+            root.addView(header, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            root.addView(scroll, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        }
+
         // 总计卡片置顶：首屏第一眼直接看到核心游玩时长，报告入口紧随其后。
         LinearLayout summary = Ui.column(context);
-        summary.setBackground(Ui.card(context, theme));
+        if (theme.liquidGlass) {
+            summary.setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.auraCardDrawable(
+                    context, theme, Ui.RADIUS_SECTION, theme.primary, 0.88f, 0.16f));
+            com.dsh.gamedock.ui.theme.LiquidGlass.applyCardElevation(summary, theme, Ui.RADIUS_SECTION);
+        } else {
+            summary.setBackground(Ui.card(context, theme));
+        }
         summary.setPadding(Ui.dp(context, 20), Ui.dp(context, 20), Ui.dp(context, 20), Ui.dp(context, 18));
         TextView label = Ui.text(context, "总游玩时长",
                 com.dsh.gamedock.ui.M3E.LABEL_MEDIUM, theme.onSurfaceVariant, Typeface.NORMAL);
@@ -201,7 +234,7 @@ public final class StatsPage extends FrameLayout {
         launchText = (TextView) launchCol.getChildAt(1);
         miniRow.addView(launchCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         View colDivider = new View(context);
-        colDivider.setBackgroundColor(Theme.alpha(theme.outlineVariant, 0.6f));
+        colDivider.setBackgroundColor(Theme.alpha(theme.outlineVariant, theme.liquidGlass ? 0.28f : 0.6f));
         LinearLayout.LayoutParams cdlp = new LinearLayout.LayoutParams(
                 Math.max(1, Ui.dp(context, 0.5f)), Ui.dp(context, 30));
         cdlp.leftMargin = Ui.dp(context, 6);
@@ -213,9 +246,12 @@ public final class StatsPage extends FrameLayout {
         miniRow.addView(avgCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         topText = Ui.text(context, "", com.dsh.gamedock.ui.M3E.LABEL_MEDIUM,
-                theme.onSecondaryContainer, Typeface.BOLD);
-        topText.setBackground(Ui.rounded(context, Theme.alpha(theme.secondaryContainer, 0.7f),
-                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+                theme.liquidGlass ? theme.primary : theme.onSecondaryContainer, Typeface.BOLD);
+        topText.setBackground(theme.liquidGlass
+                ? com.dsh.gamedock.ui.theme.LiquidGlass.pillDrawable(
+                        context, theme, com.dsh.gamedock.ui.M3E.SHAPE_FULL)
+                : Ui.rounded(context, Theme.alpha(theme.secondaryContainer, 0.7f),
+                        com.dsh.gamedock.ui.M3E.SHAPE_FULL));
         topText.setPadding(Ui.dp(context, 12), Ui.dp(context, 6),
                 Ui.dp(context, 12), Ui.dp(context, 6));
         LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(
@@ -247,7 +283,7 @@ public final class StatsPage extends FrameLayout {
         // 报告入口
         LinearLayout reportCard = Ui.row(context);
         reportCard.setGravity(Gravity.CENTER_VERTICAL);
-        reportCard.setBackground(Ui.card(context, theme));
+        Ui.applyCard(reportCard, theme);
         reportCard.setPadding(Ui.dp(context, 16), Ui.dp(context, 14),
                 Ui.dp(context, 16), Ui.dp(context, 14));
         reportCard.setClickable(true);
@@ -255,7 +291,17 @@ public final class StatsPage extends FrameLayout {
         reportCard.setContentDescription("打开报告");
         Ui.setRipple(reportCard, theme, Ui.RADIUS_SECTION);
         Ui.pressScale(reportCard);
-        reportCard.addView(Ui.icon(context, Icons.of("calendar"), 22, theme.primary));
+        if (theme.liquidGlass) {
+            int tileSz = Ui.dp(context, 34);
+            FrameLayout iconTile = new FrameLayout(context);
+            iconTile.setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.iconTileDrawable(
+                    context, theme, theme.primary));
+            iconTile.addView(Ui.icon(context, Icons.of("calendar"), 18, theme.primary),
+                    new FrameLayout.LayoutParams(Ui.dp(context, 18), Ui.dp(context, 18), Gravity.CENTER));
+            reportCard.addView(iconTile, new LinearLayout.LayoutParams(tileSz, tileSz));
+        } else {
+            reportCard.addView(Ui.icon(context, Icons.of("calendar"), 22, theme.primary));
+        }
         LinearLayout reportTexts = Ui.column(context);
         reportTexts.setPadding(Ui.dp(context, 12), 0, 0, 0);
         reportTexts.addView(Ui.text(context, "报告", com.dsh.gamedock.ui.M3E.TITLE_MEDIUM, theme.onSurface, Typeface.BOLD));
@@ -263,7 +309,8 @@ public final class StatsPage extends FrameLayout {
                 11f, theme.onSurfaceVariant, Typeface.NORMAL));
         reportCard.addView(reportTexts, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        reportCard.addView(Ui.icon(context, Icons.of("chevron"), 18, theme.onSurfaceVariant));
+        reportCard.addView(Ui.icon(context, Icons.of("chevron"), 18,
+                theme.liquidGlass ? Theme.alpha(theme.onSurfaceVariant, 0.55f) : theme.onSurfaceVariant));
         reportCard.setOnClickListener(v -> host.openReport());
         LinearLayout.LayoutParams reportLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -272,7 +319,7 @@ public final class StatsPage extends FrameLayout {
 
         // 洞察卡片
         insightCard = Ui.column(context);
-        insightCard.setBackground(Ui.card(context, theme));
+        Ui.applyCard(insightCard, theme);
         insightCard.setPadding(Ui.dp(context, 18), Ui.dp(context, 18),
                 Ui.dp(context, 18), Ui.dp(context, 16));
         LinearLayout.LayoutParams iclp = new LinearLayout.LayoutParams(
@@ -396,7 +443,7 @@ public final class StatsPage extends FrameLayout {
 
         // 分布卡片
         chartCard = Ui.column(context);
-        chartCard.setBackground(Ui.card(context, theme));
+        Ui.applyCard(chartCard, theme);
         chartCard.setPadding(Ui.dp(context, 16), Ui.dp(context, 16), Ui.dp(context, 16), Ui.dp(context, 14));
         LinearLayout.LayoutParams cclp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -408,13 +455,17 @@ public final class StatsPage extends FrameLayout {
         chartHead.addView(chartTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         chartCaption = Ui.text(context, "过去 7 天", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
         chartHead.addView(chartCaption);
-        monthToggle = Ui.text(context, "年度热力", 11.5f, theme.onSecondaryContainer, Typeface.BOLD);
+        monthToggle = Ui.text(context, "年度热力", 11.5f,
+                theme.liquidGlass ? theme.primary : theme.onSecondaryContainer, Typeface.BOLD);
         monthToggle.setPadding(Ui.dp(context, 10), Ui.dp(context, 5), Ui.dp(context, 10), Ui.dp(context, 5));
-        monthToggle.setBackground(Ui.rounded(context, theme.secondaryContainer,
-                com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        monthToggle.setBackground(theme.liquidGlass
+                ? com.dsh.gamedock.ui.theme.LiquidGlass.pillDrawable(
+                        context, theme, com.dsh.gamedock.ui.M3E.SHAPE_FULL)
+                : Ui.rounded(context, theme.secondaryContainer,
+                        com.dsh.gamedock.ui.M3E.SHAPE_FULL));
         monthToggle.setClickable(true);
         monthToggle.setFocusable(true);
-        Ui.setRipple(monthToggle, theme.onSecondaryContainer, com.dsh.gamedock.ui.M3E.SHAPE_FULL);
+        Ui.setRipple(monthToggle, theme, com.dsh.gamedock.ui.M3E.SHAPE_FULL);
         Ui.pressScale(monthToggle);
         monthToggle.setOnClickListener(v -> toggleMonthly());
         LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(
@@ -522,7 +573,7 @@ public final class StatsPage extends FrameLayout {
 
         // 列表卡片
         listCard = Ui.column(context);
-        listCard.setBackground(Ui.card(context, theme));
+        Ui.applyCard(listCard, theme);
         listCard.setPadding(Ui.dp(context, 8), Ui.dp(context, 16), Ui.dp(context, 8), Ui.dp(context, 8));
         LinearLayout.LayoutParams lclp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -732,7 +783,7 @@ public final class StatsPage extends FrameLayout {
     private View buildEmpty(Context context) {
         LinearLayout card = Ui.column(context);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setBackground(Ui.card(context, theme));
+        Ui.applyCard(card, theme);
         card.setPadding(Ui.dp(context, 20), Ui.dp(context, 28), Ui.dp(context, 20), Ui.dp(context, 20));
         card.addView(Ui.icon(context, Icons.of("stats"), 40, theme.onSurfaceVariant));
         TextView title = Ui.text(context, "还没有可统计的数据", 17f, theme.onSurface, Typeface.BOLD);
@@ -787,8 +838,30 @@ public final class StatsPage extends FrameLayout {
         realExecutor.shutdownNow();
     }
 
+    private void syncGlassContentPadding() {
+        if (glassHeaderDock == null || content == null) return;
+        int dockH = glassHeaderDock.getHeight();
+        int topPad = dockH > 0
+                ? (topInset + Ui.dp(getContext(), 6) + dockH + Ui.dp(getContext(), 10))
+                : (topInset + Ui.dp(getContext(), 148));
+        int bottomPad = bottomInset + Ui.dp(getContext(), 28);
+        int side = Ui.dp(getContext(), 16);
+        if (Math.abs(content.getPaddingTop() - topPad) > 2
+                || content.getPaddingBottom() != bottomPad) {
+            content.setPadding(side, topPad, side, bottomPad);
+        }
+    }
+
     public void setInsets(int top, int bottom) {
-        View header = ((LinearLayout) getChildAt(0)).getChildAt(0);
+        topInset = top;
+        bottomInset = bottom;
+        if (glassHeaderDock != null) {
+            LayoutParams lp = (LayoutParams) glassHeaderDock.getLayoutParams();
+            lp.topMargin = top + Ui.dp(getContext(), 6);
+            glassHeaderDock.setLayoutParams(lp);
+            syncGlassContentPadding();
+            return;
+        }
         header.setPadding(Ui.dp(getContext(), 20), top + Ui.dp(getContext(), 14),
                 Ui.dp(getContext(), 20), Ui.dp(getContext(), 10));
         content.setPadding(Ui.dp(getContext(), 16), Ui.dp(getContext(), 4),

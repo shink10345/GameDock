@@ -341,6 +341,7 @@ public final class GameCard extends FrameLayout {
                 setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.tintedCardDrawable(
                         getContext(), theme, radius, accent, tint == 3 ? 0.24f : 0.34f));
             }
+            com.dsh.gamedock.ui.theme.LiquidGlass.applyCardElevation(this, theme, radius);
             updateTextColors();
             return;
         }
