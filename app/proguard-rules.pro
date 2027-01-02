@@ -1,0 +1,5 @@
+-keep class com.dsh.gamedock.** { *; }
+-dontwarn top.yukonga.miuix.**
+-dontwarn androidx.**
+-dontwarn kotlin.**
+-dontwarn kotlinx.**

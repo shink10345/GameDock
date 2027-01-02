@@ -198,16 +198,10 @@ public final class Theme {
     public static synchronized Theme get(Context context) {
         int mode = Prefs.get().themeMode();
         int colorSeed = Prefs.get().colorSeed();
-        boolean dynamicPref = Prefs.get().dynamicColor();
-        boolean liquid = Prefs.get().liquidGlass();
-        ThemeColor preset = ThemeColor.of(colorSeed);
-        // 若旧版保存的 colorSeed 是 CRYSTAL 且已关闭玻璃主题，回退到默认品牌紫，保持 M3 色板纯净。
-        if (!liquid && preset.isGlass()) {
-            preset = ThemeColor.PURPLE;
-            colorSeed = preset.index();
-        }
+        boolean liquid = true;
+        ThemeColor preset = ThemeColor.CRYSTAL;
         boolean dark = isDarkMode(context, mode);
-        boolean dynamic = !liquid && dynamicPref && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
+        boolean dynamic = false;
         if (cached != null && cachedDark == dark && cachedDynamic == dynamic
                 && cachedLiquid == liquid
                 && cachedMode == mode && cachedColor == colorSeed) {

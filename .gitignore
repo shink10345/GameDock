@@ -12,3 +12,10 @@ DSH-GameDock
 
 # 签名私钥，禁止入库
 gamedock.keystore
+
+# Gradle 构建产物与本地 SDK 配置
+.gradle/
+.kotlin/
+app/build/
+local.properties
+
