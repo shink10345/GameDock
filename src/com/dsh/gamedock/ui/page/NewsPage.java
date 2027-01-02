@@ -1,6 +1,7 @@
 package com.dsh.gamedock.ui.page;
 
 import android.animation.ValueAnimator;
+import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -10,6 +11,7 @@ import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -42,7 +44,7 @@ import com.dsh.gamedock.ui.widget.A11y;
 import com.dsh.gamedock.ui.widget.ListRow;
 import com.dsh.gamedock.ui.widget.M3Button;
 import com.dsh.gamedock.ui.widget.M3Dialog;
-import com.dsh.gamedock.ui.widget.M3Switch;
+import com.dsh.gamedock.ui.widget.NewsImageViewer;
 import com.dsh.gamedock.ui.widget.Sheet;
 import com.dsh.gamedock.ui.widget.Skeleton;
 import com.dsh.gamedock.util.AppIcons;
@@ -59,11 +61,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 沉浸式资讯页：顶部悬浮圆形按钮与渐隐遮罩 + 左图标右正文扁平时间线 +
- * 文上图下（单图 16:9 / 多图横滑 / 无图自然省略）+ 外接 AI 摘要整理。
+ * 沉浸式资讯页：顶部悬浮控制栏 + 横向一键筛选芯片（全部 / 未读 / 各游戏）+
+ * 左图标右正文扁平时间线 + 视频简介展示 + 紧凑缩略图（点开全屏放大查看）。
  *
- * <p>同时作为主界面底栏「资讯」独立 Tab 页，以及从游戏详情页/通知打开的
- * {@code NewsActivity} 内容容器，确保各入口体验一致。</p>
+ * <p>同时作为主界面底栏「资讯」Tab 页与独立 {@code NewsActivity} 容器。</p>
  */
 public final class NewsPage extends FrameLayout {
 
@@ -71,8 +72,12 @@ public final class NewsPage extends FrameLayout {
     private static final long REFRESH_COOLDOWN_MS = 8000L;
     private static final int UNREAD_DOT_COLOR = 0xFFE5484D;
     private static final float COVER_FOCUS_Y = 0.42f;
-    private static final Typeface TYPEFACE_MEDIUM =
-            Typeface.create("sans-serif-medium", Typeface.NORMAL);
+
+    /** 单图缩略图尺寸（16:9 克制占位）与多图横滑缩略图尺寸。 */
+    private static final int SINGLE_THUMB_W_DP = 196;
+    private static final int SINGLE_THUMB_H_DP = 112;
+    private static final int MULTI_THUMB_W_DP = 132;
+    private static final int MULTI_THUMB_H_DP = 98;
 
     private final Context ctx;
     private final Theme theme;
@@ -82,11 +87,14 @@ public final class NewsPage extends FrameLayout {
     private final ScrollView scroll;
     private LinearLayout list;
     private final View topScrim;
-    private final FrameLayout topBar;
+    private final LinearLayout topOverlay;
     private final FrameLayout centerPill;
     private final View centerUnreadDot;
     private final TextView centerLabel;
-    private final View filterBadgeDot;
+    private final ImageView refreshIcon;
+    private final LinearLayout chipsBar;
+    private final List<TextView> chipViews = new ArrayList<>();
+    private final List<String> chipKeys = new ArrayList<>();
     private final View bottomScrim;
     private View snackView;
 
@@ -142,8 +150,8 @@ public final class NewsPage extends FrameLayout {
     private final SimpleDateFormat fmtShortDate = new SimpleDateFormat("MM-dd", Locale.CHINA);
 
     /**
-     * @param initialGame 非空时默认按该游戏筛选（从详情页进入）
-     * @param backAction  非空时左上角按钮显示返回箭头并触发此回调；为 null 时显示菜单图标（主底栏 Tab 模式）
+     * @param initialGame 非空时默认选中该游戏（如从详情页进入）
+     * @param backAction  非空时左上角按钮显示返回箭头；为 null 时显示菜单图标（主底栏 Tab 模式）
      */
     public NewsPage(Context context, Theme theme, String initialGame, Runnable backAction) {
         super(context);
@@ -155,7 +163,7 @@ public final class NewsPage extends FrameLayout {
 
         setBackgroundColor(theme.surface);
 
-        // 0. 全屏沉浸式滚动信息流（滚到顶部平滑融入渐隐遮罩，滚到底部平滑融入底栏）
+        // 0. 全屏沉浸式滚动信息流
         scroll = new ScrollView(ctx);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
@@ -166,17 +174,21 @@ public final class NewsPage extends FrameLayout {
         list = Ui.column(ctx);
         scroll.addView(list, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        // 1. 顶部渐隐遮罩（适配浅色/深色主题底色，不挡点击）
+        // 1. 顶部渐隐遮罩（覆盖悬浮控制行 + 筛选芯片行）
         topScrim = new View(ctx);
         topScrim.setBackground(makeVerticalScrim(theme.surface, true));
         topScrim.setClickable(false);
         topScrim.setFocusable(false);
         A11y.decorative(topScrim);
-        addView(topScrim, new LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(ctx, 84), Gravity.TOP));
+        addView(topScrim, new LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(ctx, 118), Gravity.TOP));
 
-        // 2. 顶部悬浮控制栏：左上圆形按钮 + 居中胶囊 + 右上筛选圆形按钮
-        topBar = new FrameLayout(ctx);
-        addView(topBar, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP));
+        // 2. 顶部悬浮层：第一行（左菜单/返回 + 居中状态胶囊 + 右刷新），第二行（横向一键筛选芯片）
+        topOverlay = Ui.column(ctx);
+        addView(topOverlay, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP));
+
+        FrameLayout topRow = new FrameLayout(ctx);
+        topOverlay.addView(topRow, new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, Ui.dp(ctx, 50)));
 
         FrameLayout leftBtn = makeFloatingCircleButton(
                 backAction != null ? Icons.of("back") : Icons.of("menu"),
@@ -185,74 +197,71 @@ public final class NewsPage extends FrameLayout {
                     if (backAction != null) backAction.run();
                     else openMenuSheet();
                 });
-        LayoutParams leftLp = new LayoutParams(Ui.dp(ctx, 42), Ui.dp(ctx, 42),
-                Gravity.TOP | Gravity.START);
+        LayoutParams leftLp = new LayoutParams(Ui.dp(ctx, 40), Ui.dp(ctx, 40),
+                Gravity.CENTER_VERTICAL | Gravity.START);
         leftLp.leftMargin = Ui.dp(ctx, 16);
-        leftLp.topMargin = Ui.dp(ctx, 8);
-        topBar.addView(leftBtn, leftLp);
+        topRow.addView(leftBtn, leftLp);
 
-        // 居中悬浮状态/快捷切换胶囊
+        // 居中悬浮状态胶囊：点击平滑回顶，平时显示「资讯」与未读数或实时状态
         centerPill = new FrameLayout(ctx);
         centerPill.setBackground(floatingSurfaceDrawable(M3E.SHAPE_FULL));
-        centerPill.setElevation(Ui.dp(ctx, 3));
+        centerPill.setElevation(Ui.dp(ctx, 2));
         centerPill.setClipToOutline(true);
         Ui.setRipple(centerPill, theme, M3E.SHAPE_FULL);
         centerPill.setClickable(true);
         centerPill.setFocusable(true);
         Ui.pressScale(centerPill);
-        centerPill.setOnClickListener(v -> onCenterPillTap());
-        centerPill.setOnLongClickListener(v -> {
-            scrollToTop();
-            return true;
-        });
+        centerPill.setOnClickListener(v -> scrollToTop());
 
         LinearLayout pillInner = Ui.row(ctx);
         pillInner.setGravity(Gravity.CENTER_VERTICAL);
-        pillInner.setPadding(Ui.dp(ctx, 14), Ui.dp(ctx, 8), Ui.dp(ctx, 14), Ui.dp(ctx, 8));
+        pillInner.setPadding(Ui.dp(ctx, 14), Ui.dp(ctx, 6), Ui.dp(ctx, 14), Ui.dp(ctx, 6));
 
         centerUnreadDot = new View(ctx);
         centerUnreadDot.setBackground(Ui.rounded(ctx, UNREAD_DOT_COLOR, M3E.SHAPE_FULL));
         centerUnreadDot.setVisibility(GONE);
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(
                 Ui.dp(ctx, 7), Ui.dp(ctx, 7));
-        dotLp.rightMargin = Ui.dp(ctx, 7);
+        dotLp.rightMargin = Ui.dp(ctx, 6);
         pillInner.addView(centerUnreadDot, dotLp);
 
         centerLabel = Ui.text(ctx, fixedGame.isEmpty() ? "资讯" : fixedGame,
                 13f, theme.onSurface, Typeface.BOLD);
         centerLabel.setSingleLine(true);
-        centerLabel.setMaxWidth(Ui.dp(ctx, 196));
+        centerLabel.setMaxWidth(Ui.dp(ctx, 180));
         pillInner.addView(centerLabel);
 
         centerPill.addView(pillInner, new LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-        LayoutParams centerLp = new LayoutParams(
-                LayoutParams.WRAP_CONTENT, Ui.dp(ctx, 36),
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        centerLp.topMargin = Ui.dp(ctx, 11);
-        topBar.addView(centerPill, centerLp);
+        topRow.addView(centerPill, new LayoutParams(
+                LayoutParams.WRAP_CONTENT, Ui.dp(ctx, 34), Gravity.CENTER));
 
-        // 右上筛选悬浮圆形按钮（带激活小圆点）
-        FrameLayout rightWrap = new FrameLayout(ctx);
+        // 右上角一键刷新（独立单游戏模式长按可开菜单）
         FrameLayout rightBtn = makeFloatingCircleButton(
-                Icons.of("tune"), "筛选与整理", v -> openFilterSheet());
-        rightWrap.addView(rightBtn, new LayoutParams(Ui.dp(ctx, 42), Ui.dp(ctx, 42), Gravity.CENTER));
+                Icons.of("refresh"), "刷新资讯", v -> refreshOnline());
+        if (backAction != null) {
+            rightBtn.setOnLongClickListener(v -> {
+                openMenuSheet();
+                return true;
+            });
+        }
+        refreshIcon = (ImageView) rightBtn.getChildAt(0);
+        LayoutParams rightLp = new LayoutParams(Ui.dp(ctx, 40), Ui.dp(ctx, 40),
+                Gravity.CENTER_VERTICAL | Gravity.END);
+        rightLp.rightMargin = Ui.dp(ctx, 16);
+        topRow.addView(rightBtn, rightLp);
 
-        filterBadgeDot = new View(ctx);
-        filterBadgeDot.setBackground(Ui.roundedStroke(ctx, theme.primary,
-                M3E.SHAPE_FULL, theme.surface, 1.5f));
-        filterBadgeDot.setVisibility(GONE);
-        LayoutParams badgeLp = new LayoutParams(Ui.dp(ctx, 10), Ui.dp(ctx, 10),
-                Gravity.TOP | Gravity.END);
-        badgeLp.topMargin = Ui.dp(ctx, 2);
-        badgeLp.rightMargin = Ui.dp(ctx, 2);
-        rightWrap.addView(filterBadgeDot, badgeLp);
-
-        LayoutParams rightLp = new LayoutParams(Ui.dp(ctx, 44), Ui.dp(ctx, 44),
-                Gravity.TOP | Gravity.END);
-        rightLp.rightMargin = Ui.dp(ctx, 15);
-        rightLp.topMargin = Ui.dp(ctx, 7);
-        topBar.addView(rightWrap, rightLp);
+        // 第二行：顶栏直接放横向游戏筛选芯片（全部 / 未读 / 各游戏）
+        HorizontalScrollView chipScroll = new HorizontalScrollView(ctx);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        chipScroll.setOverScrollMode(OVER_SCROLL_NEVER);
+        chipScroll.setClipToPadding(false);
+        chipScroll.setPadding(Ui.dp(ctx, 16), Ui.dp(ctx, 4), Ui.dp(ctx, 16), Ui.dp(ctx, 6));
+        chipsBar = Ui.row(ctx);
+        chipsBar.setGravity(Gravity.CENTER_VERTICAL);
+        chipScroll.addView(chipsBar, new LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        topOverlay.addView(chipScroll, matchWrap());
 
         // 3. 底部轻微渐隐遮罩
         bottomScrim = new View(ctx);
@@ -284,14 +293,14 @@ public final class NewsPage extends FrameLayout {
     }
 
     private void applyPadding() {
-        int topHeader = insetTop + Ui.dp(ctx, 64);
+        int topHeader = insetTop + Ui.dp(ctx, 98);
         if (list != null) {
             list.setPadding(0, topHeader, 0, insetBottom + Ui.dp(ctx, 20));
         }
-        topBar.setPadding(0, insetTop, 0, 0);
+        topOverlay.setPadding(0, insetTop + Ui.dp(ctx, 4), 0, 0);
         LayoutParams scrimLp = (LayoutParams) topScrim.getLayoutParams();
         if (scrimLp != null) {
-            scrimLp.height = insetTop + Ui.dp(ctx, 84);
+            scrimLp.height = insetTop + Ui.dp(ctx, 118);
             topScrim.setLayoutParams(scrimLp);
         }
         LayoutParams bScrimLp = (LayoutParams) bottomScrim.getLayoutParams();
@@ -301,22 +310,25 @@ public final class NewsPage extends FrameLayout {
         }
     }
 
-    /** 页面切到前台时调用（底栏切到资讯 Tab 或独立页打开）。 */
+    /** 页面切到前台时调用：错峰启动后台抓取与 B 站视频简介补全，避免与切页动画抢帧。 */
     public void onShown() {
         if (disposed) return;
         if (!shownOnce) {
             shownOnce = true;
             postDelayed(() -> {
-                if (!disposed) NewsFetcher.maybeRefresh(ctx);
-            }, 350);
+                if (!disposed) {
+                    NewsFetcher.maybeRefresh(ctx);
+                    NewsFetcher.backfillDescriptionsAsync(ctx);
+                }
+            }, 380);
             postDelayed(() -> {
                 if (!disposed) maybePromptBiliLogin();
-            }, 650);
+            }, 720);
         }
         onResumeCheck();
     }
 
-    /** 从外部返回或重新切入时检查数据与筛选同步。 */
+    /** 从设置页或外部应用返回时同步数据与 AI 开关状态。 */
     public void onResumeCheck() {
         if (disposed) return;
         boolean aiNow = Prefs.get().aiEnabled();
@@ -328,6 +340,7 @@ public final class NewsPage extends FrameLayout {
         if (filterDirtyOnResume) {
             filterDirtyOnResume = false;
             if (unreadOnly && lastUnreadTotal <= 0) unreadOnly = false;
+            updateChips();
             applyFilter();
         }
         if (list != null && !firstRender) {
@@ -341,7 +354,8 @@ public final class NewsPage extends FrameLayout {
                 }
             });
         }
-        scheduleVisibleLoad();
+        // 错峰调度首屏缩略图，避免切 Tab 过渡第一帧与图片解码竞争。
+        postDelayed(this::scheduleVisibleLoad, Motion.duration(160));
     }
 
     public int scrollY() {
@@ -414,24 +428,24 @@ public final class NewsPage extends FrameLayout {
         if (!prefs.biliCookie().isEmpty() || prefs.biliPrompted()) return;
         prefs.setBiliPrompted(true);
         new M3Dialog(ctx, theme, "登录 B 站账号？",
-                "登录后资讯抓取不会被匿名风控限制，部分游戏的内容和封面也能正常加载。不登录也能正常使用。",
+                "登录后资讯抓取不会被匿名风控限制，部分游戏的内容、视频简介和封面也能正常加载。不登录也能正常使用。",
                 "以后再说", "去登录", () -> BiliLoginActivity.open(ctx)).show();
     }
 
     // ------------------------------------------------------------------
-    // 顶部悬浮控件交互
+    // 顶部悬浮控件 & 横向筛选芯片
     // ------------------------------------------------------------------
 
     private Drawable floatingSurfaceDrawable(float radiusDp) {
-        int bg = Theme.alpha(theme.surfaceContainerHigh, theme.dark ? 0.90f : 0.94f);
-        int stroke = Theme.alpha(theme.outlineVariant, theme.dark ? 0.45f : 0.65f);
+        int bg = Theme.alpha(theme.surfaceContainerHigh, theme.dark ? 0.90f : 0.95f);
+        int stroke = Theme.alpha(theme.outlineVariant, theme.dark ? 0.42f : 0.65f);
         return Ui.roundedStroke(ctx, bg, radiusDp, stroke, 0.5f);
     }
 
     private FrameLayout makeFloatingCircleButton(int iconRes, String desc, OnClickListener listener) {
         FrameLayout box = new FrameLayout(ctx);
         box.setBackground(floatingSurfaceDrawable(M3E.SHAPE_FULL));
-        box.setElevation(Ui.dp(ctx, 3));
+        box.setElevation(Ui.dp(ctx, 2));
         box.setClipToOutline(true);
         box.setForeground(Ui.circleRipple(theme, theme.onSurface));
         box.setClickable(true);
@@ -450,7 +464,7 @@ public final class NewsPage extends FrameLayout {
 
     private static Drawable makeVerticalScrim(int surfaceColor, boolean topDown) {
         int solid = Theme.alpha(surfaceColor, 1f);
-        int mid = Theme.alpha(surfaceColor, topDown ? 0.86f : 0.58f);
+        int mid = Theme.alpha(surfaceColor, topDown ? 0.92f : 0.58f);
         int clear = Theme.alpha(surfaceColor, 0f);
         GradientDrawable gd = new GradientDrawable(
                 topDown ? GradientDrawable.Orientation.TOP_BOTTOM
@@ -460,22 +474,103 @@ public final class NewsPage extends FrameLayout {
         return gd;
     }
 
-    private void onCenterPillTap() {
-        if (scroll != null && scroll.getScrollY() > Ui.dp(ctx, 120)) {
-            scrollToTop();
-            return;
+    private void buildChips(LinkedHashSet<String> gameSet) {
+        lastGameSet.clear();
+        lastGameSet.addAll(gameSet);
+        List<String> keys = new ArrayList<>();
+        keys.add("ALL");
+        keys.add("UNREAD");
+        for (String g : gameSet) {
+            keys.add("G:" + g);
         }
-        if (unreadOnly) {
-            unreadOnly = false;
-            animateFilter = true;
-            applyFilter();
-        } else if (lastUnreadTotal > 0) {
-            unreadOnly = true;
-            animateFilter = true;
-            applyFilter();
-        } else {
-            refreshOnline();
+        if (!keys.equals(chipKeys)) {
+            chipKeys.clear();
+            chipKeys.addAll(keys);
+            chipViews.clear();
+            chipsBar.removeAllViews();
+            for (int i = 0; i < keys.size(); i++) {
+                TextView chip = makeTopChip(keys.get(i));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        LayoutParams.WRAP_CONTENT, Ui.dp(ctx, 32));
+                if (i > 0) lp.leftMargin = Ui.dp(ctx, 8);
+                chipsBar.addView(chip, lp);
+                chipViews.add(chip);
+            }
         }
+        updateChips();
+    }
+
+    private TextView makeTopChip(final String key) {
+        TextView chip = Ui.text(ctx, "", 12.5f, theme.onSurfaceVariant, Typeface.BOLD);
+        chip.setSingleLine(true);
+        chip.setGravity(Gravity.CENTER);
+        chip.setPadding(Ui.dp(ctx, 13), 0, Ui.dp(ctx, 13), 0);
+        chip.setClickable(true);
+        chip.setFocusable(true);
+        chip.setOnClickListener(v -> {
+            if ("ALL".equals(key)) {
+                selectedGame = "";
+                unreadOnly = false;
+            } else if ("UNREAD".equals(key)) {
+                if (!unreadOnly && lastUnreadTotal <= 0) return;
+                unreadOnly = !unreadOnly;
+            } else if (key.startsWith("G:")) {
+                String g = key.substring(2);
+                selectedGame = g.equals(selectedGame) ? "" : g;
+            }
+            animateFilter = true;
+            updateChips();
+            applyFilter();
+        });
+        Ui.pressScale(chip);
+        return chip;
+    }
+
+    private void updateChips() {
+        for (int i = 0; i < chipKeys.size() && i < chipViews.size(); i++) {
+            String key = chipKeys.get(i);
+            TextView tv = chipViews.get(i);
+            boolean active;
+            boolean enabled = true;
+            String label;
+            if ("ALL".equals(key)) {
+                label = "全部";
+                active = selectedGame.isEmpty() && !unreadOnly;
+            } else if ("UNREAD".equals(key)) {
+                label = lastUnreadTotal > 0 ? "未读 " + lastUnreadTotal : "未读";
+                active = unreadOnly;
+                enabled = unreadOnly || lastUnreadTotal > 0;
+            } else {
+                String g = key.substring(2);
+                label = shortGameChipName(g);
+                active = g.equals(selectedGame);
+            }
+            tv.setText(label);
+            tv.setEnabled(enabled);
+            tv.setAlpha(enabled ? 1f : 0.42f);
+            tv.setSelected(active);
+            if (active) {
+                tv.setTextColor(theme.onPrimary);
+                tv.setBackground(Ui.rounded(ctx, theme.primary, M3E.SHAPE_FULL));
+                Ui.setRipple(tv, theme.onPrimary, M3E.SHAPE_FULL);
+            } else {
+                tv.setTextColor(theme.onSurfaceVariant);
+                tv.setBackground(floatingSurfaceDrawable(M3E.SHAPE_FULL));
+                Ui.setRipple(tv, theme, M3E.SHAPE_FULL);
+            }
+        }
+    }
+
+    /** 顶栏芯片名适当精简（如「明日方舟：终末地」显示「终末地」），不占满一整排。 */
+    private static String shortGameChipName(String game) {
+        if (game == null) return "";
+        int colon = game.indexOf('：');
+        if (colon < 0) colon = game.indexOf(':');
+        if (colon > 0 && colon + 1 < game.length()) {
+            String tail = game.substring(colon + 1).trim();
+            if (tail.length() >= 2 && tail.length() <= 6) return tail;
+        }
+        return game;
     }
 
     private void updateCenterPill() {
@@ -485,19 +580,14 @@ public final class NewsPage extends FrameLayout {
             centerLabel.setText(flashStatus);
             return;
         }
-        String base = selectedGame.isEmpty() ? "资讯" : selectedGame;
-        if (unreadOnly) {
-            centerUnreadDot.setVisibility(VISIBLE);
-            centerLabel.setText(base + " · 未读 " + lastUnreadTotal);
-        } else if (lastUnreadTotal > 0) {
+        String base = selectedGame.isEmpty() ? "资讯" : shortGameChipName(selectedGame);
+        if (lastUnreadTotal > 0) {
             centerUnreadDot.setVisibility(VISIBLE);
             centerLabel.setText(base + " · " + lastUnreadTotal);
         } else {
             centerUnreadDot.setVisibility(GONE);
             centerLabel.setText(base);
         }
-        boolean filterActive = unreadOnly || (!selectedGame.isEmpty() && !selectedGame.equals(fixedGame));
-        filterBadgeDot.setVisibility(filterActive ? VISIBLE : GONE);
     }
 
     private void flashCenter(String text, long durationMs) {
@@ -510,39 +600,28 @@ public final class NewsPage extends FrameLayout {
     }
 
     // ------------------------------------------------------------------
-    // 菜单与筛选面板
+    // 精简菜单（零重复 AI 入口）与条目详情面板
     // ------------------------------------------------------------------
 
     private void openMenuSheet() {
         Sheet sheet = new Sheet(ctx, theme, "资讯");
         LinearLayout content = sheet.content();
 
-        ListRow refreshRow = new ListRow(ctx, theme)
-                .icon(Icons.of("refresh"), theme.onSurface)
-                .title("刷新资讯")
-                .subtitle(refreshing ? "正在抓取官方公告与账号动态…" : "立即拉取官网与 B 站官方动态")
-                .clickable(() -> {
-                    sheet.dismiss();
-                    refreshOnline();
-                });
-        content.addView(refreshRow, matchWrap());
-        content.addView(Ui.divider(ctx, theme));
-
+        // 仅在用户已经开启并配置好外接 AI 接口时才显示「AI 整理资讯」，不反复推销。
         boolean aiReady = Prefs.get().aiEnabled() && NewsAiSummarizer.isConfigured();
-        String aiSub = aiBusy ? "正在通过外接接口整理摘要…"
-                : (aiReady ? "模型：" + Prefs.get().aiModel() + " · 整理未摘要条目"
-                : "前往设置填写 OpenAI 兼容接口与 API Key");
-        ListRow aiRow = new ListRow(ctx, theme)
-                .icon(Icons.of("sparkle"), theme.primary)
-                .title(aiReady ? "AI 整理资讯" : "配置外接 AI 整理")
-                .subtitle(aiSub)
-                .clickable(() -> {
-                    sheet.dismiss();
-                    if (aiReady) runAiSummarize(false);
-                    else openSettings();
-                });
-        content.addView(aiRow, matchWrap());
-        content.addView(Ui.divider(ctx, theme));
+        if (aiReady) {
+            ListRow aiRow = new ListRow(ctx, theme)
+                    .icon(Icons.of("sparkle"), theme.primary)
+                    .title("AI 整理资讯")
+                    .subtitle(aiBusy ? "正在通过外接接口整理摘要…"
+                            : "使用 " + Prefs.get().aiModel() + " 整理未摘要条目")
+                    .clickable(() -> {
+                        sheet.dismiss();
+                        runAiSummarize(false);
+                    });
+            content.addView(aiRow, matchWrap());
+            content.addView(Ui.divider(ctx, theme));
+        }
 
         String readSub = lastUnreadTotal > 0
                 ? "将 " + lastUnreadTotal + " 条未读标为已读"
@@ -561,124 +640,17 @@ public final class NewsPage extends FrameLayout {
 
         ListRow settingsRow = new ListRow(ctx, theme)
                 .icon(Icons.of("settings"), theme.onSurface)
-                .title("资讯与 AI 接口设置")
-                .subtitle("外接 AI 模型、通知与默认打开渠道")
+                .title("资讯设置")
+                .subtitle("通知、默认渠道、外接 AI 接口与 B 站登录")
                 .chevron()
                 .clickable(() -> {
                     sheet.dismiss();
-                    openSettings();
+                    // 等底栏面板退场过渡开始后再拉起设置页，避免两套动画撞在一起发涩。
+                    postDelayed(this::openSettings, Motion.duration(110));
                 });
         content.addView(settingsRow, matchWrap());
 
-        if (Prefs.get().biliCookie().isEmpty()) {
-            content.addView(Ui.divider(ctx, theme));
-            ListRow biliRow = new ListRow(ctx, theme)
-                    .icon(Icons.of("verified"), theme.onSurfaceVariant)
-                    .title("登录 B 站账号")
-                    .subtitle("解除匿名抓取风控，补全封面与动态")
-                    .chevron()
-                    .clickable(() -> {
-                        sheet.dismiss();
-                        BiliLoginActivity.open(ctx);
-                    });
-            content.addView(biliRow, matchWrap());
-        }
-
         sheet.show();
-    }
-
-    private void openFilterSheet() {
-        Sheet sheet = new Sheet(ctx, theme, "筛选与整理");
-        LinearLayout content = sheet.content();
-
-        // 只看未读开关
-        LinearLayout unreadRow = Ui.row(ctx);
-        unreadRow.setGravity(Gravity.CENTER_VERTICAL);
-        unreadRow.setPadding(Ui.dp(ctx, 4), Ui.dp(ctx, 8), Ui.dp(ctx, 4), Ui.dp(ctx, 10));
-        LinearLayout uCol = Ui.column(ctx);
-        uCol.addView(Ui.text(ctx, "只看未读", 14f, theme.onSurface, Typeface.BOLD));
-        uCol.addView(Ui.text(ctx, lastUnreadTotal > 0 ? "当前 " + lastUnreadTotal + " 条未读" : "暂无未读资讯",
-                11.5f, theme.onSurfaceVariant, Typeface.NORMAL));
-        unreadRow.addView(uCol, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
-        M3Switch unreadSw = new M3Switch(ctx, theme, unreadOnly);
-        unreadSw.setOnCheckedChange(checked -> {
-            if (checked && lastUnreadTotal <= 0) {
-                unreadSw.setChecked(false, false);
-                showSnack("当前没有未读资讯", null, null);
-                return;
-            }
-            unreadOnly = checked;
-            animateFilter = true;
-            applyFilter();
-        });
-        unreadRow.addView(unreadSw, new LinearLayout.LayoutParams(Ui.dp(ctx, 44), Ui.dp(ctx, 26)));
-        content.addView(unreadRow, matchWrap());
-        content.addView(Ui.divider(ctx, theme));
-
-        // AI 整理快捷入口
-        boolean aiReady = Prefs.get().aiEnabled() && NewsAiSummarizer.isConfigured();
-        ListRow aiRow = new ListRow(ctx, theme)
-                .icon(Icons.of("sparkle"), theme.primary)
-                .title(aiReady ? "AI 整理未摘要资讯" : "配置外接 AI 整理")
-                .subtitle(aiReady ? "批量提炼短标题与核心摘要（" + Prefs.get().aiModel() + "）"
-                        : "接入 DeepSeek / OpenAI / 硅基流动 / 自定义接口")
-                .clickable(() -> {
-                    sheet.dismiss();
-                    if (aiReady) runAiSummarize(false);
-                    else openSettings();
-                });
-        content.addView(aiRow, matchWrap());
-        content.addView(Ui.divider(ctx, theme));
-
-        // 游戏筛选列表
-        TextView gameHeader = Ui.text(ctx, "按游戏筛选", 12f, theme.onSurfaceVariant, Typeface.BOLD);
-        LinearLayout.LayoutParams ghlp = matchWrap();
-        ghlp.topMargin = Ui.dp(ctx, 10);
-        ghlp.bottomMargin = Ui.dp(ctx, 4);
-        ghlp.leftMargin = Ui.dp(ctx, 4);
-        content.addView(gameHeader, ghlp);
-
-        addGameFilterRow(content, "全部游戏", selectedGame.isEmpty(), sheet);
-        for (String game : lastGameSet) {
-            addGameFilterRow(content, game, game.equals(selectedGame), sheet);
-        }
-
-        // 独立模式（左上角是返回时）在筛选面板底部补一个「全部标已读 / 资讯设置」入口
-        if (backAction != null) {
-            content.addView(Ui.divider(ctx, theme));
-            ListRow moreRead = new ListRow(ctx, theme)
-                    .icon(Icons.of("check"), theme.onSurface)
-                    .title("全部标为已读")
-                    .clickable(() -> {
-                        sheet.dismiss();
-                        confirmMarkAllRead();
-                    });
-            content.addView(moreRead, matchWrap());
-            ListRow moreSet = new ListRow(ctx, theme)
-                    .icon(Icons.of("settings"), theme.onSurface)
-                    .title("资讯与 AI 接口设置")
-                    .chevron()
-                    .clickable(() -> {
-                        sheet.dismiss();
-                        openSettings();
-                    });
-            content.addView(moreSet, matchWrap());
-        }
-
-        sheet.show();
-    }
-
-    private void addGameFilterRow(LinearLayout content, String label, boolean active, Sheet sheet) {
-        ListRow row = new ListRow(ctx, theme)
-                .title(label)
-                .clickable(() -> {
-                    selectedGame = "全部游戏".equals(label) ? "" : label;
-                    animateFilter = true;
-                    applyFilter();
-                    sheet.dismiss();
-                });
-        if (active) row.status("当前", theme.primary);
-        content.addView(row, matchWrap());
     }
 
     private void openItemActionSheet(EntryHolder holder) {
@@ -686,13 +658,30 @@ public final class NewsPage extends FrameLayout {
         Sheet sheet = new Sheet(ctx, theme, holder.group.game);
         LinearLayout content = sheet.content();
 
-        TextView fullTitle = Ui.text(ctx, holder.group.title, 13.5f, theme.onSurface, Typeface.BOLD);
+        TextView fullTitle = Ui.text(ctx, holder.group.title, 14f, theme.onSurface, Typeface.BOLD);
         fullTitle.setLineSpacing(Ui.dp(ctx, 2), 1f);
         LinearLayout.LayoutParams tlp = matchWrap();
-        tlp.bottomMargin = Ui.dp(ctx, 8);
+        tlp.bottomMargin = Ui.dp(ctx, 6);
         tlp.leftMargin = Ui.dp(ctx, 4);
         tlp.rightMargin = Ui.dp(ctx, 4);
         content.addView(fullTitle, tlp);
+
+        // 展示完整视频简介 / AI 摘要，便于在应用内直接读完长简介。
+        String fullDesc = !holder.displaySummary.isEmpty()
+                ? holder.displaySummary : rawSummaryOf(holder.group);
+        if (!fullDesc.isEmpty()) {
+            ScrollView descScroll = new ScrollView(ctx);
+            descScroll.setVerticalScrollBarEnabled(false);
+            TextView descTv = Ui.text(ctx, fullDesc, 13f, theme.onSurfaceVariant, Typeface.NORMAL);
+            descTv.setLineSpacing(Ui.dp(ctx, 3), 1f);
+            descTv.setPadding(Ui.dp(ctx, 4), Ui.dp(ctx, 2), Ui.dp(ctx, 4), Ui.dp(ctx, 8));
+            descScroll.addView(descTv, matchWrap());
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            dlp.bottomMargin = Ui.dp(ctx, 6);
+            content.addView(descScroll, dlp);
+            content.addView(Ui.divider(ctx, theme));
+        }
 
         if (primary != null && primary.url != null && !primary.url.isEmpty()) {
             content.addView(new ListRow(ctx, theme)
@@ -701,22 +690,21 @@ public final class NewsPage extends FrameLayout {
                     .subtitle(holder.group.sources)
                     .clickable(() -> {
                         sheet.dismiss();
-                        openGroup(holder);
+                        postDelayed(() -> openGroup(holder), Motion.duration(90));
                     }), matchWrap());
             content.addView(Ui.divider(ctx, theme));
         }
 
-        boolean aiReady = Prefs.get().aiEnabled() && NewsAiSummarizer.isConfigured();
-        content.addView(new ListRow(ctx, theme)
-                .icon(Icons.of("sparkle"), theme.primary)
-                .title(holder.hasAi ? "用 AI 重新整理这条" : "用 AI 整理这条")
-                .subtitle(aiReady ? "调用 " + Prefs.get().aiModel() + " 提炼标题与摘要" : "前往配置外接 AI 接口")
-                .clickable(() -> {
-                    sheet.dismiss();
-                    if (aiReady) runSingleAiSummarize(holder.group);
-                    else openSettings();
-                }), matchWrap());
-        content.addView(Ui.divider(ctx, theme));
+        if (Prefs.get().aiEnabled() && NewsAiSummarizer.isConfigured()) {
+            content.addView(new ListRow(ctx, theme)
+                    .icon(Icons.of("sparkle"), theme.primary)
+                    .title(holder.hasAi ? "AI 重新整理这条" : "AI 整理这条")
+                    .clickable(() -> {
+                        sheet.dismiss();
+                        runSingleAiSummarize(holder.group);
+                    }), matchWrap());
+            content.addView(Ui.divider(ctx, theme));
+        }
 
         content.addView(new ListRow(ctx, theme)
                 .icon(Icons.of("check"), theme.onSurface)
@@ -753,12 +741,12 @@ public final class NewsPage extends FrameLayout {
 
     private void openSettings() {
         Intent intent = new Intent(ctx, NewsSettingsActivity.class);
-        if (!(ctx instanceof android.app.Activity)) {
+        if (!(ctx instanceof Activity)) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         }
         ctx.startActivity(intent);
-        if (ctx instanceof android.app.Activity) {
-            ((android.app.Activity) ctx).overridePendingTransition(0, 0);
+        if (ctx instanceof Activity) {
+            ((Activity) ctx).overridePendingTransition(0, 0);
         }
     }
 
@@ -839,8 +827,6 @@ public final class NewsPage extends FrameLayout {
         for (String configured : NewsFetcher.configuredGames()) {
             if (configured != null && !configured.isEmpty()) gameSet.add(configured);
         }
-        lastGameSet.clear();
-        lastGameSet.addAll(gameSet);
 
         int unreadTotal = 0;
         for (NewsDigest.Group g : groups) {
@@ -849,6 +835,7 @@ public final class NewsPage extends FrameLayout {
         lastUnreadTotal = unreadTotal;
         lastUnreadCount = rawUnread;
         if (unreadOnly && unreadTotal == 0) unreadOnly = false;
+        buildChips(gameSet);
 
         holders.clear();
         headerViews.clear();
@@ -916,13 +903,13 @@ public final class NewsPage extends FrameLayout {
 
     private View dayHeader(String label, boolean first) {
         TextView tv = Ui.text(ctx, label, 12f, theme.onSurfaceVariant, Typeface.BOLD);
-        tv.setPadding(Ui.dp(ctx, 16), Ui.dp(ctx, first ? 4 : 14), Ui.dp(ctx, 16), Ui.dp(ctx, 4));
+        tv.setPadding(Ui.dp(ctx, 16), Ui.dp(ctx, first ? 2 : 14), Ui.dp(ctx, 16), Ui.dp(ctx, 4));
         tv.setIncludeFontPadding(false);
         return tv;
     }
 
     // ------------------------------------------------------------------
-    // 扁平时间线单条构建（左图标 + 右标题/摘要/下置媒体/底部元信息 + 细分割线）
+    // 扁平时间线单条构建（紧凑缩略图 + 点击放大 + 视频简介）
     // ------------------------------------------------------------------
 
     private int titleColor(boolean unread) {
@@ -955,13 +942,13 @@ public final class NewsPage extends FrameLayout {
 
         LinearLayout row = Ui.row(ctx);
         row.setGravity(Gravity.TOP);
-        row.setPadding(Ui.dp(ctx, 16), Ui.dp(ctx, 14), Ui.dp(ctx, 16), Ui.dp(ctx, 14));
+        row.setPadding(Ui.dp(ctx, 16), Ui.dp(ctx, 13), Ui.dp(ctx, 16), Ui.dp(ctx, 13));
         row.setClickable(true);
         row.setFocusable(true);
         Ui.setRipple(row, theme, 0);
         container.addView(row, matchWrap());
 
-        // 左栏：38dp 圆形游戏图标（或首字主题色徽标）
+        // 左栏：38dp 圆角游戏图标
         View avatar = buildGameAvatar(group);
         LinearLayout.LayoutParams avatarLp = new LinearLayout.LayoutParams(
                 Ui.dp(ctx, 38), Ui.dp(ctx, 38));
@@ -973,10 +960,11 @@ public final class NewsPage extends FrameLayout {
         LinearLayout rightCol = Ui.column(ctx);
         row.addView(rightCol, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
 
-        final EntryHolder holder = new EntryHolder(container, group, headerIdx, unread, hasAi, mediaUrls);
+        final EntryHolder holder = new EntryHolder(
+                container, group, headerIdx, unread, hasAi, displayTitle, displaySummary, mediaUrls);
 
         // 1. 粗体标题
-        TextView titleView = Ui.text(ctx, displayTitle, 16f, titleColor(unread), Typeface.BOLD);
+        TextView titleView = Ui.text(ctx, displayTitle, 15.5f, titleColor(unread), Typeface.BOLD);
         titleView.setLineSpacing(0f, 1.3f);
         titleView.setIncludeFontPadding(false);
         titleView.setMaxLines(2);
@@ -984,10 +972,10 @@ public final class NewsPage extends FrameLayout {
         rightCol.addView(titleView, matchWrap());
         holder.titleView = titleView;
 
-        // 2. 摘要正文（最多 4 行，有真实摘要或 AI 摘要时显示，无摘要不留空）
+        // 2. 视频简介 / 摘要正文（最多 4 行，保留自然换行）
         if (!displaySummary.isEmpty()) {
-            TextView summaryView = Ui.text(ctx, displaySummary, 14f, bodyColor(unread), Typeface.NORMAL);
-            summaryView.setLineSpacing(0f, 1.42f);
+            TextView summaryView = Ui.text(ctx, displaySummary, 13.5f, bodyColor(unread), Typeface.NORMAL);
+            summaryView.setLineSpacing(0f, 1.4f);
             summaryView.setIncludeFontPadding(false);
             summaryView.setMaxLines(4);
             summaryView.setEllipsize(TextUtils.TruncateAt.END);
@@ -997,16 +985,16 @@ public final class NewsPage extends FrameLayout {
             holder.summaryView = summaryView;
         }
 
-        // 3. 配图区（位于文字下方：单图 16:9 / 多图横向滑动 / 无图省略）
+        // 3. 紧凑缩略图区（点击缩略图平滑全屏放大，不抢占过多纵向空间）
         if (!mediaUrls.isEmpty()) {
-            buildMediaSection(rightCol, holder, mediaUrls);
+            buildThumbnailSection(rightCol, holder, mediaUrls);
         }
 
-        // 4. 底部元信息行（左：来源 + 游戏名 + AI 标识；右：相对时间 + 未读点 + ⓘ 菜单）
+        // 4. 底部元信息行
         LinearLayout footer = Ui.row(ctx);
         footer.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams flp = matchWrap();
-        flp.topMargin = Ui.dp(ctx, 10);
+        flp.topMargin = Ui.dp(ctx, 9);
 
         for (int i = 0; i < sources.size(); i++) {
             TextView badge = buildSourcePill(sources.get(i));
@@ -1018,7 +1006,7 @@ public final class NewsPage extends FrameLayout {
 
         TextView gameTv = Ui.text(ctx, group.game, 12f, metaColor(unread), Typeface.NORMAL);
         gameTv.setSingleLine(true);
-        gameTv.setMaxWidth(Ui.dp(ctx, 120));
+        gameTv.setMaxWidth(Ui.dp(ctx, 118));
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         glp.leftMargin = sources.isEmpty() ? 0 : Ui.dp(ctx, 8);
@@ -1028,8 +1016,7 @@ public final class NewsPage extends FrameLayout {
         if (hasAi) {
             LinearLayout aiTag = Ui.row(ctx);
             aiTag.setGravity(Gravity.CENTER_VERTICAL);
-            ImageView spk = Ui.icon(ctx, Icons.of("sparkle"), 12, theme.primary);
-            aiTag.addView(spk);
+            aiTag.addView(Ui.icon(ctx, Icons.of("sparkle"), 12, theme.primary));
             TextView aiTv = Ui.text(ctx, "AI", 11f, theme.primary, Typeface.BOLD);
             LinearLayout.LayoutParams atlp = new LinearLayout.LayoutParams(
                     LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
@@ -1037,14 +1024,13 @@ public final class NewsPage extends FrameLayout {
             aiTag.addView(aiTv, atlp);
             LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(
                     LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            tagLp.leftMargin = Ui.dp(ctx, 8);
+            tagLp.leftMargin = Ui.dp(ctx, 7);
             footer.addView(aiTag, tagLp);
         }
 
         footer.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
 
-        String relTime = relativeTime(group.publishedAt);
-        TextView timeView = Ui.text(ctx, relTime, 12f, metaColor(unread), Typeface.NORMAL);
+        TextView timeView = Ui.text(ctx, relativeTime(group.publishedAt), 12f, metaColor(unread), Typeface.NORMAL);
         timeView.setSingleLine(true);
         footer.addView(timeView);
         holder.timeView = timeView;
@@ -1061,7 +1047,7 @@ public final class NewsPage extends FrameLayout {
         FrameLayout infoBtn = Ui.iconButton(ctx, theme, Icons.of("info"), 16,
                 Theme.alpha(theme.onSurfaceVariant, 0.72f),
                 v -> openItemActionSheet(holder), 6);
-        infoBtn.setContentDescription("条目操作");
+        infoBtn.setContentDescription("查看简介与操作");
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(ctx, 28), Ui.dp(ctx, 28));
         ilp.leftMargin = Ui.dp(ctx, 4);
         footer.addView(infoBtn, ilp);
@@ -1073,7 +1059,6 @@ public final class NewsPage extends FrameLayout {
         div.setBackgroundColor(Theme.alpha(theme.outlineVariant, theme.dark ? 0.32f : 0.55f));
         container.addView(div, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(ctx, 0.5f))));
-        holder.divider = div;
 
         row.setOnClickListener(v -> openGroup(holder));
         row.setOnLongClickListener(v -> {
@@ -1118,28 +1103,36 @@ public final class NewsPage extends FrameLayout {
         return tv;
     }
 
-    private void buildMediaSection(LinearLayout rightCol, EntryHolder holder, List<String> urls) {
+    private void buildThumbnailSection(LinearLayout rightCol, EntryHolder holder, List<String> urls) {
         int strokeColor = Theme.alpha(theme.outlineVariant, theme.dark ? 0.35f : 0.60f);
         if (urls.size() == 1) {
-            Skeleton.AspectFrame frame = new Skeleton.AspectFrame(ctx, 16, 9);
-            frame.setBackground(Ui.roundedStroke(ctx, theme.surfaceContainerLow,
-                    M3E.SHAPE_M, strokeColor, 0.5f));
-            frame.setClipToOutline(true);
+            FrameLayout thumb = new FrameLayout(ctx);
+            thumb.setBackground(Ui.roundedStroke(ctx, theme.surfaceContainerLow,
+                    M3E.SHAPE_S, strokeColor, 0.5f));
+            thumb.setClipToOutline(true);
+            thumb.setClickable(true);
+            thumb.setFocusable(true);
+            thumb.setContentDescription("点击放大预览图片");
+            Ui.setRipple(thumb, theme, M3E.SHAPE_S);
+            Ui.pressScale(thumb);
 
             View ph = Skeleton.block(ctx, theme, 0);
-            frame.addView(ph, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+            thumb.addView(ph, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
             TopFocusCoverView iv = new TopFocusCoverView(ctx, COVER_FOCUS_Y);
             iv.setAlpha(0f);
             A11y.decorative(iv);
-            frame.addView(iv, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+            thumb.addView(iv, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-            LinearLayout.LayoutParams mlp = matchWrap();
-            mlp.topMargin = Ui.dp(ctx, 10);
-            rightCol.addView(frame, mlp);
+            thumb.setOnClickListener(v -> openImageLightbox(holder, 0, iv, false));
 
-            holder.mediaRoot = frame;
-            holder.slots.add(new MediaSlot(urls.get(0), frame, ph, iv, false));
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                    Ui.dp(ctx, SINGLE_THUMB_W_DP), Ui.dp(ctx, SINGLE_THUMB_H_DP));
+            mlp.topMargin = Ui.dp(ctx, 9);
+            rightCol.addView(thumb, mlp);
+
+            holder.mediaRoot = thumb;
+            holder.slots.add(new MediaSlot(urls.get(0), thumb, ph, iv, false));
         } else {
             HorizontalScrollView hsv = new HorizontalScrollView(ctx);
             hsv.setHorizontalScrollBarEnabled(false);
@@ -1147,13 +1140,19 @@ public final class NewsPage extends FrameLayout {
             hsv.setClipToPadding(false);
 
             LinearLayout strip = Ui.row(ctx);
-            int tileW = Ui.dp(ctx, 196);
-            int tileH = Ui.dp(ctx, 160);
+            int tileW = Ui.dp(ctx, MULTI_THUMB_W_DP);
+            int tileH = Ui.dp(ctx, MULTI_THUMB_H_DP);
             for (int i = 0; i < urls.size(); i++) {
+                final int idx = i;
                 FrameLayout tile = new FrameLayout(ctx);
                 tile.setBackground(Ui.roundedStroke(ctx, theme.surfaceContainerLow,
-                        M3E.SHAPE_M, strokeColor, 0.5f));
+                        M3E.SHAPE_S, strokeColor, 0.5f));
                 tile.setClipToOutline(true);
+                tile.setClickable(true);
+                tile.setFocusable(true);
+                tile.setContentDescription("点击放大预览图片");
+                Ui.setRipple(tile, theme, M3E.SHAPE_S);
+                Ui.pressScale(tile);
 
                 View ph = Skeleton.block(ctx, theme, 0);
                 tile.addView(ph, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
@@ -1163,18 +1162,41 @@ public final class NewsPage extends FrameLayout {
                 A11y.decorative(iv);
                 tile.addView(iv, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
+                tile.setOnClickListener(v -> openImageLightbox(holder, idx, iv, true));
+
                 LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(tileW, tileH);
-                if (i > 0) tlp.leftMargin = Ui.dp(ctx, 10);
+                if (i > 0) tlp.leftMargin = Ui.dp(ctx, 8);
                 strip.addView(tile, tlp);
                 holder.slots.add(new MediaSlot(urls.get(i), tile, ph, iv, true));
             }
             hsv.addView(strip, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
             LinearLayout.LayoutParams mlp = matchWrap();
-            mlp.topMargin = Ui.dp(ctx, 10);
+            mlp.topMargin = Ui.dp(ctx, 9);
             rightCol.addView(hsv, mlp);
             holder.mediaRoot = hsv;
         }
+    }
+
+    private void openImageLightbox(EntryHolder holder, int clickedSlotIndex,
+                                   ImageView thumbView, boolean allowSquare) {
+        List<String> validUrls = new ArrayList<>();
+        int mappedIndex = 0;
+        for (int i = 0; i < holder.slots.size(); i++) {
+            MediaSlot s = holder.slots.get(i);
+            if (s.state == MediaSlot.FAILED) continue;
+            if (i == clickedSlotIndex) mappedIndex = validUrls.size();
+            validUrls.add(s.url);
+        }
+        if (validUrls.isEmpty()) return;
+        Bitmap preview = null;
+        Drawable d = thumbView.getDrawable();
+        if (d instanceof BitmapDrawable) {
+            Bitmap b = ((BitmapDrawable) d).getBitmap();
+            if (b != null && !b.isRecycled()) preview = b;
+        }
+        NewsImageViewer.show(ctx, theme, validUrls, mappedIndex, preview, allowSquare,
+                holder.displayTitle, () -> openGroup(holder));
     }
 
     private void openGroup(EntryHolder holder) {
@@ -1189,6 +1211,7 @@ public final class NewsPage extends FrameLayout {
             lastUnreadTotal = Math.max(0, lastUnreadTotal - 1);
             lastUnreadCount = Math.max(0, lastUnreadCount - newlyRead);
             holder.animateMarkRead();
+            updateChips();
             updateCenterPill();
             if (unreadOnly) filterDirtyOnResume = true;
         }
@@ -1218,6 +1241,7 @@ public final class NewsPage extends FrameLayout {
             lastUnreadCount += ids.size();
             holder.animateMarkUnread();
         }
+        updateChips();
         updateCenterPill();
         io.execute(() -> {
             Db db = Db.get(ctx);
@@ -1240,7 +1264,6 @@ public final class NewsPage extends FrameLayout {
         int animIndex = 0;
         int[] visible = new int[headerViews.size()];
         int visibleCount = 0;
-        int unreadVisible = 0;
         for (EntryHolder h : holders) {
             boolean wasVisible = h.container.getVisibility() == VISIBLE;
             boolean show = (selectedGame.isEmpty() || selectedGame.equals(h.group.game))
@@ -1262,7 +1285,6 @@ public final class NewsPage extends FrameLayout {
                 }
                 if (h.headerIdx >= 0 && h.headerIdx < visible.length) visible[h.headerIdx]++;
                 visibleCount++;
-                if (h.unread) unreadVisible++;
             } else {
                 h.container.animate().cancel();
                 h.container.setVisibility(GONE);
@@ -1275,7 +1297,7 @@ public final class NewsPage extends FrameLayout {
         if (filterEmptyBox != null) {
             boolean none = visibleCount == 0;
             emptyFilterMain.setText(unreadOnly ? "没有未读资讯" : "这个筛选下没有资讯");
-            emptyFilterSub.setText(unreadOnly ? "点上方胶囊切回「全部」" : "点击右上角切换其它游戏");
+            emptyFilterSub.setText(unreadOnly ? "点上方「全部」看看历史资讯" : "点上方芯片切换其它游戏");
             filterEmptyBox.setVisibility(none ? VISIBLE : GONE);
         }
         updateCenterPill();
@@ -1336,6 +1358,7 @@ public final class NewsPage extends FrameLayout {
                     unreadOnly = false;
                     animateFilter = true;
                 }
+                updateChips();
                 applyFilter();
                 showSnack("已将 " + prevUnreadTotal + " 条标为已读", "撤销",
                         () -> undoMarkAllRead(dbUnreadIds, expectedGen, affected,
@@ -1372,6 +1395,7 @@ public final class NewsPage extends FrameLayout {
                     unreadOnly = true;
                     animateFilter = true;
                 }
+                updateChips();
                 applyFilter();
                 showSnack("已撤销", null, null);
             });
@@ -1387,6 +1411,12 @@ public final class NewsPage extends FrameLayout {
         refreshing = true;
         lastRefreshAt = now;
         NewsImages.clearFailures();
+        if (refreshIcon != null) {
+            refreshIcon.animate().rotationBy(360f)
+                    .setDuration(Motion.duration(720))
+                    .setInterpolator(Motion.STANDARD)
+                    .start();
+        }
         flashCenter("正在刷新…", 0L);
         new Thread(() -> {
             int added = 0;
@@ -1446,19 +1476,13 @@ public final class NewsPage extends FrameLayout {
     }
 
     // ------------------------------------------------------------------
-    // 媒体懒加载调度（可视区优先 + 上下各一屏预取 + 超出释放）
+    // 缩略图懒加载调度
     // ------------------------------------------------------------------
 
     private void scheduleVisibleLoad() {
         if (disposed || scroll == null || visibleCheckPosted) return;
         visibleCheckPosted = true;
         scroll.post(visibleCheckTask);
-    }
-
-    private int singleMediaWidthPx() {
-        int w = getWidth();
-        if (w <= 0) w = ctx.getResources().getDisplayMetrics().widthPixels;
-        return Math.max(Ui.dp(ctx, 220), w - Ui.dp(ctx, 82));
     }
 
     private void updateVisibleMedia() {
@@ -1474,8 +1498,8 @@ public final class NewsPage extends FrameLayout {
         int loadBottom = scrollY + viewportH * 2;
         int releaseTop = scrollY - (viewportH * 5) / 2;
         int releaseBottom = scrollY + (viewportH * 7) / 2;
-        int singleW = singleMediaWidthPx();
-        int tileW = Ui.dp(ctx, 196);
+        int singleW = Ui.dp(ctx, SINGLE_THUMB_W_DP);
+        int tileW = Ui.dp(ctx, MULTI_THUMB_W_DP);
 
         List<EntryHolder> preload = null;
         for (EntryHolder h : holders) {
@@ -1519,7 +1543,7 @@ public final class NewsPage extends FrameLayout {
         for (int i = 0; i < 4; i++) {
             LinearLayout row = Ui.row(ctx);
             row.setGravity(Gravity.TOP);
-            row.setPadding(Ui.dp(ctx, 16), Ui.dp(ctx, 16), Ui.dp(ctx, 16), Ui.dp(ctx, 16));
+            row.setPadding(Ui.dp(ctx, 16), Ui.dp(ctx, 14), Ui.dp(ctx, 16), Ui.dp(ctx, 14));
 
             LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(
                     Ui.dp(ctx, 38), Ui.dp(ctx, 38));
@@ -1527,18 +1551,17 @@ public final class NewsPage extends FrameLayout {
             row.addView(Skeleton.block(ctx, theme, M3E.SHAPE_S), avLp);
 
             LinearLayout col = Ui.column(ctx);
-            col.addView(skelLine(0.86f, 16, 0));
-            col.addView(skelLine(0.95f, 13, 8));
-            col.addView(skelLine(0.72f, 13, 6));
+            col.addView(skelLine(0.86f, 15, 0));
+            col.addView(skelLine(0.95f, 12, 8));
+            col.addView(skelLine(0.72f, 12, 5));
             if (i % 2 == 0) {
-                FrameLayout cover = Skeleton.cover16x9(ctx, theme);
-                cover.setBackground(Ui.rounded(ctx, theme.surfaceContainerHigh, M3E.SHAPE_M));
-                cover.setClipToOutline(true);
-                LinearLayout.LayoutParams clp = matchWrap();
-                clp.topMargin = Ui.dp(ctx, 10);
-                col.addView(cover, clp);
+                View thumb = Skeleton.block(ctx, theme, M3E.SHAPE_S);
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                        Ui.dp(ctx, SINGLE_THUMB_W_DP), Ui.dp(ctx, SINGLE_THUMB_H_DP));
+                tlp.topMargin = Ui.dp(ctx, 9);
+                col.addView(thumb, tlp);
             }
-            col.addView(skelLine(0.38f, 11, 10));
+            col.addView(skelLine(0.38f, 11, 9));
             row.addView(col, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
             container.addView(row, matchWrap());
 
@@ -1583,8 +1606,8 @@ public final class NewsPage extends FrameLayout {
         mlp.topMargin = Ui.dp(ctx, 14);
         box.addView(main, mlp);
 
-        String sub = onlyUnread ? "点击顶部胶囊切回「全部」查看历史资讯。"
-                : "联网后会自动收集官网公告与官方账号动态，也可接入外接 AI 整理摘要。";
+        String sub = onlyUnread ? "点上方「全部」查看历史资讯。"
+                : "联网后会自动收集官网公告与官方账号动态。";
         TextView subTv = Ui.text(ctx, sub, 12.5f, theme.onSurfaceVariant, Typeface.NORMAL);
         subTv.setGravity(Gravity.CENTER);
         subTv.setLineSpacing(Ui.dp(ctx, 3), 1f);
@@ -1735,7 +1758,6 @@ public final class NewsPage extends FrameLayout {
         return "";
     }
 
-    /** 仅收集当前资讯（或同事件聚合条目）自身且未进入失败冷却的配图地址，不硬凑无关图片。 */
     private List<String> mediaUrlsOf(NewsDigest.Group group) {
         List<String> out = new ArrayList<>();
         NewsItem preferred = group.primary(Prefs.get().newsOpenBili());
@@ -1967,6 +1989,8 @@ public final class NewsPage extends FrameLayout {
         final NewsDigest.Group group;
         final int headerIdx;
         final boolean hasAi;
+        final String displayTitle;
+        final String displaySummary;
         boolean unread;
 
         TextView titleView;
@@ -1974,19 +1998,21 @@ public final class NewsPage extends FrameLayout {
         TextView gameView;
         TextView timeView;
         View unreadDot;
-        View divider;
         View mediaRoot;
         final List<MediaSlot> slots = new ArrayList<>();
         ValueAnimator titleAnim;
         ValueAnimator bodyAnim;
 
         EntryHolder(View container, NewsDigest.Group group, int headerIdx,
-                    boolean unread, boolean hasAi, List<String> urls) {
+                    boolean unread, boolean hasAi, String displayTitle,
+                    String displaySummary, List<String> urls) {
             this.container = container;
             this.group = group;
             this.headerIdx = headerIdx;
             this.unread = unread;
             this.hasAi = hasAi;
+            this.displayTitle = displayTitle;
+            this.displaySummary = displaySummary;
         }
 
         boolean hasMedia() {

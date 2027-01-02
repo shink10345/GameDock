@@ -181,16 +181,20 @@
         <activity
             android:name=".ui.NewsActivity"
             android:exported="false"
-            android:theme="@style/Theme.GameDock" />
+            android:enableOnBackInvokedCallback="false"
+            android:theme="@style/Theme.GameDock.Detail" />
 
         <activity
             android:name=".ui.NewsWebActivity"
             android:exported="false"
-            android:theme="@style/Theme.GameDock" />
+            android:enableOnBackInvokedCallback="false"
+            android:theme="@style/Theme.GameDock.Detail" />
 
         <activity
             android:name=".ui.NewsSettingsActivity"
             android:exported="false"
+            android:enableOnBackInvokedCallback="false"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.GameDock.Detail" />
 
         <service

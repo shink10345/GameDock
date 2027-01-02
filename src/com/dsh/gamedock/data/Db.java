@@ -1742,6 +1742,36 @@ public final class Db extends SQLiteOpenHelper {
         getWritableDatabase().execSQL("UPDATE news SET ai_title='', ai_summary=''");
     }
 
+    /** 查找最近缺少简介的 B 站视频（按 bvid 去重，返回 {bvid, title}）。 */
+    public java.util.List<String[]> recentBiliWithoutSummary(int limit) {
+        java.util.ArrayList<String[]> out = new java.util.ArrayList<>();
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id, title FROM news WHERE id LIKE 'bili:%' AND summary=''"
+                        + " ORDER BY published_at DESC LIMIT ?",
+                new String[]{String.valueOf(Math.max(1, limit * 3))})) {
+            while (c.moveToNext() && out.size() < limit) {
+                String id = c.getString(0);
+                if (id == null || !id.startsWith("bili:")) continue;
+                int at = id.indexOf('@');
+                String bvid = at > 5 ? id.substring(5, at) : id.substring(5);
+                if (bvid.isEmpty() || !seen.add(bvid)) continue;
+                String title = c.getString(1);
+                out.add(new String[]{bvid, title == null ? "" : title});
+            }
+        }
+        return out;
+    }
+
+    /** 按 bvid 回填视频简介（同时更新同视频关联的官服/B 服多条记录）。 */
+    public synchronized void updateNewsSummaryForBvid(String bvid, String summary) {
+        if (bvid == null || bvid.isEmpty() || summary == null || summary.isEmpty()) return;
+        android.content.ContentValues cv = new android.content.ContentValues();
+        cv.put("summary", summary);
+        getWritableDatabase().update("news", cv, "id=? OR id LIKE ?",
+                new String[]{"bili:" + bvid, "bili:" + bvid + "@%"});
+    }
+
     public int unreadNews() {
         return unreadNewsCount();
     }

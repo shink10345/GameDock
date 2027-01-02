@@ -143,7 +143,7 @@ public final class SettingsPage extends FrameLayout {
         LinearLayout titles = Ui.column(context);
         headerTitle = Ui.text(context, "设置",
                 com.dsh.gamedock.ui.M3E.HEADLINE_LARGE, theme.onSurface, Typeface.BOLD);
-        headerSubtitle = Ui.text(context, "外观、记录与资讯", 12f,
+        headerSubtitle = Ui.text(context, "外观、记录与数据", 12f,
                 theme.onSurfaceVariant, Typeface.NORMAL);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -230,7 +230,7 @@ public final class SettingsPage extends FrameLayout {
         parent.addView(card, menuLp);
         int[] icons = {Icons.of("timer"), Icons.of("dark"), Icons.of("download"),
                 Icons.of("upload"), Icons.of("info")};
-        // 重要级：外观（最常改）/ 记录（核心功能）/ 资讯推送（高频入口）
+        // 重要级：外观（最常改）/ 记录（核心功能）；资讯已独立到底栏
         int[] primary = {1, 0};
         boolean first = true;
         for (int index : primary) {
@@ -239,10 +239,6 @@ public final class SettingsPage extends FrameLayout {
             statusRow(card, icons[index], PAGE_TITLES[index], PAGE_SUBS[index], "", true,
                     () -> showPage(index));
         }
-        addDivider(card);
-        RowRef newsRow = statusRow(card, Icons.of("bell"), "资讯推送",
-                "官网公告与官方账号动态", "", true, host::openNews);
-        newsUnreadStatus = newsRow.status;
 
         LinearLayout more = Ui.column(getContext());
         more.setBackground(Ui.card(getContext(), theme));
@@ -301,7 +297,7 @@ public final class SettingsPage extends FrameLayout {
         if (index >= 0) buildSection(index);
         headerTitle.setText(index < 0 ? "设置" : PAGE_TITLES[index]);
         headerTitle.setTextSize(com.dsh.gamedock.ui.M3E.HEADLINE_LARGE);
-        headerSubtitle.setText(index < 0 ? "外观、记录与资讯" : PAGE_SUBS[index]);
+        headerSubtitle.setText(index < 0 ? "外观、记录与数据" : PAGE_SUBS[index]);
         backButton.setVisibility(index < 0 ? View.GONE : View.VISIBLE);
         View target = index < 0 ? menuScroll : sectionScrolls[index];
         for (int i = 0; i < PAGE_COUNT; i++) {

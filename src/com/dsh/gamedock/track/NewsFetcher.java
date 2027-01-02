@@ -265,6 +265,7 @@ public final class NewsFetcher {
                 NewsAiSummarizer.summarizePendingAsync(context.getApplicationContext(), 8);
             }
         }
+        backfillDescriptionsAsync(context);
         if (notify) {
             // 只把「真正新增」的条目交给通知；不再用整批抓取结果兜底，
             // 否则旧公告会被当成新消息推出去。notifyNew 里还会再过滤成一天内的。
@@ -537,17 +538,107 @@ public final class NewsFetcher {
         return out;
     }
 
-    /** 清洗摘要：去 HTML 标签、折叠换行空白、过滤占位符与复读标题。 */
+    private static final java.util.concurrent.atomic.AtomicBoolean BACKFILLING =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    private static final java.util.Set<String> BACKFILL_TRIED =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+
+    /**
+     * 后台补抓 B 站视频简介：对库里近期还没简介的 B 站视频调用 view?bvid= 接口
+     * 拉取视频下方完整简介并持久化，已抓过或无简介的同会话不重复请求。
+     */
+    public static void backfillDescriptionsAsync(Context context) {
+        if (context == null || !Prefs.get().newsEnabled()) return;
+        if (!BACKFILLING.compareAndSet(false, true)) return;
+        final Context app = context.getApplicationContext();
+        new Thread(() -> {
+            try {
+                Db db = Db.get(app);
+                List<String[]> missing = db.recentBiliWithoutSummary(12);
+                int updated = 0;
+                for (String[] pair : missing) {
+                    String bvid = pair[0];
+                    String title = pair[1];
+                    if (!BACKFILL_TRIED.add(bvid)) continue;
+                    String desc = fetchBiliVideoDesc(bvid, title);
+                    if (!desc.isEmpty()) {
+                        db.updateNewsSummaryForBvid(bvid, desc);
+                        updated++;
+                    }
+                    try {
+                        Thread.sleep(320);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+                if (updated > 0) {
+                    try {
+                        app.sendBroadcast(new android.content.Intent(
+                                "com.dsh.gamedock.action.NEWS_UPDATED")
+                                .setPackage(app.getPackageName()));
+                    } catch (Throwable ignored) {
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                BACKFILLING.set(false);
+            }
+        }, "news-desc-backfill").start();
+    }
+
+    /** 调用 B 站视频详情公开接口读取视频下方完整简介（data.desc / desc_v2）。 */
+    private static String fetchBiliVideoDesc(String bvid, String title) {
+        String json = httpGet("https://api.bilibili.com/x/web-interface/view?bvid=" + bvid, cookie());
+        if (json == null || !json.trim().startsWith("{")) return "";
+        try {
+            org.json.JSONObject root = new org.json.JSONObject(json);
+            if (root.optInt("code", -1) != 0) return "";
+            org.json.JSONObject data = root.optJSONObject("data");
+            if (data == null) return "";
+            String desc = data.optString("desc", "");
+            if (desc.trim().isEmpty()) {
+                org.json.JSONArray v2 = data.optJSONArray("desc_v2");
+                if (v2 != null && v2.length() > 0) {
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < v2.length(); i++) {
+                        org.json.JSONObject seg = v2.optJSONObject(i);
+                        if (seg == null) continue;
+                        String raw = seg.optString("raw_text", "");
+                        if (!raw.isEmpty()) {
+                            if (sb.length() > 0) sb.append('\n');
+                            sb.append(raw);
+                        }
+                    }
+                    desc = sb.toString();
+                }
+            }
+            return cleanSummary(desc, title);
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    /** 清洗摘要/视频简介：去 HTML 标签、保留自然换行、过滤占位符与复读标题。 */
     private static String cleanSummary(String raw, String title) {
         if (raw == null) return "";
-        String value = raw.replaceAll("<[^>]+>", " ")
-                .replace('\r', ' ').replace('\n', ' ').replace('\t', ' ')
-                .replaceAll("\\s+", " ").trim();
+        String stripped = raw.replaceAll("<[^>]+>", " ")
+                .replace("\r\n", "\n").replace('\r', '\n').replace('\t', ' ');
+        String[] lines = stripped.split("\n");
+        StringBuilder sb = new StringBuilder();
+        for (String line : lines) {
+            String trimmed = line.replaceAll("[ \\u00A0]+", " ").trim();
+            if (trimmed.isEmpty()) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(trimmed);
+            if (sb.length() > 460) break;
+        }
+        String value = sb.toString().trim();
         if (value.isEmpty() || "-".equals(value) || "暂无简介".equals(value) || "无".equals(value)) {
             return "";
         }
         if (title != null && value.equals(title.trim())) return "";
-        return value.length() > 160 ? value.substring(0, 160) + "…" : value;
+        return value.length() > 420 ? value.substring(0, 420) + "…" : value;
     }
 
     /** 已配置资讯来源的游戏名（资讯页筛选 chips 用，即使暂时没抓到内容）。 */

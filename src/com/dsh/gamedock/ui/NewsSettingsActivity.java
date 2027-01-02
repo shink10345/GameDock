@@ -28,6 +28,7 @@ import com.dsh.gamedock.ui.widget.SegmentedControl;
 public final class NewsSettingsActivity extends Activity {
 
     private Theme theme;
+    private FrameLayout sceneRoot;
     private LinearLayout bar;
     private EditText baseUrlInput;
     private EditText apiKeyInput;
@@ -37,6 +38,7 @@ public final class NewsSettingsActivity extends Activity {
     private M3Button testBtn;
     private boolean keyVisible;
     private boolean testing;
+    private boolean closing;
     private volatile boolean destroyed;
 
     @Override
@@ -44,13 +46,20 @@ public final class NewsSettingsActivity extends Activity {
         super.onCreate(savedInstanceState);
         theme = Theme.get(this);
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(theme.surface);
+        root.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         setContentView(root);
         Ui.edgeToEdge(this, theme);
 
+        sceneRoot = new FrameLayout(this);
+        sceneRoot.setBackgroundColor(theme.surface);
+        sceneRoot.setAlpha(0f);
+        sceneRoot.setScaleX(0.985f);
+        sceneRoot.setScaleY(0.985f);
+        root.addView(sceneRoot, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         LinearLayout column = Ui.column(this);
-        column.setBackgroundColor(theme.surface);
-        root.addView(column, new FrameLayout.LayoutParams(
+        sceneRoot.addView(column, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         bar = Ui.row(this);
@@ -98,6 +107,17 @@ public final class NewsSettingsActivity extends Activity {
         openRow.addView(openSeg, new LinearLayout.LayoutParams(
                 Ui.dp(this, 150), Ui.dp(this, 44)));
         basicCard.addView(openRow);
+        basicCard.addView(Ui.divider(this, theme));
+
+        boolean biliLoggedIn = !Prefs.get().biliCookie().isEmpty();
+        com.dsh.gamedock.ui.widget.ListRow biliRow = new com.dsh.gamedock.ui.widget.ListRow(this, theme)
+                .icon(Icons.of("verified"), biliLoggedIn ? theme.primary : theme.onSurfaceVariant)
+                .title(biliLoggedIn ? "B 站账号已登录" : "登录 B 站账号")
+                .subtitle(biliLoggedIn ? "抓取不受匿名风控限制，点击可重新登录" : "解除匿名风控，补全视频简介与封面")
+                .chevron()
+                .clickable(() -> BiliLoginActivity.open(this));
+        basicCard.addView(biliRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         content.addView(basicCard, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -252,11 +272,9 @@ public final class NewsSettingsActivity extends Activity {
                     Ui.dp(this, 20), bottom + Ui.dp(this, 28));
         });
 
-        column.setAlpha(0f);
-        column.setTranslationY(0f);
-        column.animate().alpha(1f).translationY(0f)
+        sceneRoot.animate().alpha(1f).scaleX(1f).scaleY(1f)
                 .setDuration(Motion.duration(220))
-                .setInterpolator(Motion.STANDARD).start();
+                .setInterpolator(Motion.EMPHASIZED).start();
     }
 
     @Override
@@ -411,8 +429,32 @@ public final class NewsSettingsActivity extends Activity {
 
     private void closePage() {
         saveAiConfig(false);
-        finish();
-        overridePendingTransition(0, 0);
+        if (closing || sceneRoot == null) {
+            finish();
+            overridePendingTransition(0, 0);
+            return;
+        }
+        closing = true;
+        long outMs = Motion.duration(170);
+        if (outMs <= 0) {
+            finish();
+            overridePendingTransition(0, 0);
+            return;
+        }
+        sceneRoot.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            finish();
+            overridePendingTransition(0, 0);
+        }, outMs + 60);
+        sceneRoot.animate().cancel();
+        sceneRoot.animate().alpha(0f).scaleX(0.985f).scaleY(0.985f)
+                .setDuration(outMs)
+                .setInterpolator(Motion.STANDARD)
+                .withEndAction(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    finish();
+                    overridePendingTransition(0, 0);
+                }).start();
     }
 
     @Override

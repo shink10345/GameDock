@@ -28,8 +28,10 @@ public final class NewsWebActivity extends Activity {
     private static final String EXTRA_URL = "url";
 
     private Theme theme;
+    private FrameLayout sceneRoot;
     private WebView web;
     private String url;
+    private boolean closing;
 
     public static void open(Context context, String game, String title, String url) {
         Intent intent = new Intent(context, NewsWebActivity.class)
@@ -40,6 +42,9 @@ public final class NewsWebActivity extends Activity {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         }
         context.startActivity(intent);
+        if (context instanceof Activity) {
+            ((Activity) context).overridePendingTransition(0, 0);
+        }
     }
 
     private static boolean isHttpUrl(String raw) {
@@ -62,12 +67,20 @@ public final class NewsWebActivity extends Activity {
 
     private void build(String game, String title) {
         FrameLayout window = new FrameLayout(this);
-        window.setBackgroundColor(theme.surface);
+        window.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         setContentView(window);
         Ui.edgeToEdge(this, theme);
 
+        sceneRoot = new FrameLayout(this);
+        sceneRoot.setBackgroundColor(theme.surface);
+        sceneRoot.setAlpha(0f);
+        sceneRoot.setScaleX(0.985f);
+        sceneRoot.setScaleY(0.985f);
+        window.addView(sceneRoot, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         LinearLayout root = Ui.column(this);
-        window.addView(root, new FrameLayout.LayoutParams(
+        sceneRoot.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         FrameLayout bar = new FrameLayout(this);
@@ -75,7 +88,7 @@ public final class NewsWebActivity extends Activity {
         root.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56)));
 
-        View back = Ui.iconButton(this, theme, Icons.of("back"), 22, theme.onSurface, v -> finish());
+        View back = Ui.iconButton(this, theme, Icons.of("back"), 22, theme.onSurface, v -> closePage());
         FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(
                 Ui.dp(this, 44), Ui.dp(this, 44), Gravity.START | Gravity.CENTER_VERTICAL);
         backLp.leftMargin = Ui.dp(this, 8);
@@ -138,10 +151,44 @@ public final class NewsWebActivity extends Activity {
         root.addView(web, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        Ui.listenInsets(root, (top, bottom) -> {
+        Ui.listenInsets(window, (top, bottom) -> {
             bar.setPadding(0, top, 0, 0);
             bar.getLayoutParams().height = Ui.dp(this, 56) + top;
         });
+
+        sceneRoot.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(Motion.duration(220))
+                .setInterpolator(Motion.EMPHASIZED)
+                .start();
+    }
+
+    private void closePage() {
+        if (closing || sceneRoot == null) {
+            finish();
+            overridePendingTransition(0, 0);
+            return;
+        }
+        closing = true;
+        long outMs = Motion.duration(170);
+        if (outMs <= 0) {
+            finish();
+            overridePendingTransition(0, 0);
+            return;
+        }
+        sceneRoot.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            finish();
+            overridePendingTransition(0, 0);
+        }, outMs + 60);
+        sceneRoot.animate().cancel();
+        sceneRoot.animate().alpha(0f).scaleX(0.985f).scaleY(0.985f)
+                .setDuration(outMs)
+                .setInterpolator(Motion.STANDARD)
+                .withEndAction(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    finish();
+                    overridePendingTransition(0, 0);
+                }).start();
     }
 
     @Override
@@ -150,7 +197,7 @@ public final class NewsWebActivity extends Activity {
             web.goBack();
             return;
         }
-        super.onBackPressed();
+        closePage();
     }
 
     @Override
