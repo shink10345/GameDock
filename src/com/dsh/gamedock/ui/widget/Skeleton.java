@@ -16,10 +16,15 @@ public final class Skeleton {
     private Skeleton() {
     }
 
-    /** 固定 16:9 宽高比的容器：加载前后高度锁定，避免图片到达时列表跳版。 */
-    public static final class Aspect16x9 extends FrameLayout {
-        public Aspect16x9(Context context) {
+    /** 固定宽高比的容器：加载前后高度锁定，避免图片到达时列表跳版。 */
+    public static final class AspectFrame extends FrameLayout {
+        private final int widthRatio;
+        private final int heightRatio;
+
+        public AspectFrame(Context context, int widthRatio, int heightRatio) {
             super(context);
+            this.widthRatio = Math.max(1, widthRatio);
+            this.heightRatio = Math.max(1, heightRatio);
         }
 
         @Override
@@ -29,7 +34,7 @@ public final class Skeleton {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec);
                 return;
             }
-            int h = Math.round(w * 9f / 16f);
+            int h = Math.round(w * (float) heightRatio / widthRatio);
             super.onMeasure(
                     MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
@@ -44,9 +49,9 @@ public final class Skeleton {
         return v;
     }
 
-    /** 16:9 封面骨架占位框，与真实大图卡片同构。 */
-    public static FrameLayout cover16x9(Context context, Theme theme) {
-        Aspect16x9 box = new Aspect16x9(context);
+    /** 21:9 封面骨架占位框，与资讯动态流大图卡同构。 */
+    public static FrameLayout cover21x9(Context context, Theme theme) {
+        AspectFrame box = new AspectFrame(context, 21, 9);
         box.addView(block(context, theme, 0), new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         return box;

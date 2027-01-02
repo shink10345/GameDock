@@ -410,7 +410,8 @@ public final class NewsImages {
             int outH = bounds.outHeight;
             if (outW < MIN_VALID_IMAGE_PX || outH < MIN_VALID_IMAGE_PX) return null;
 
-            int targetHeightPx = Math.max(1, Math.round(targetWidthPx * 9f / 16f));
+            // 降采样目标与 21:9 封面图位对齐；磁盘缓存键不变，旧缓存原图直接按新比例解码裁切。
+            int targetHeightPx = Math.max(1, Math.round(targetWidthPx * 9f / 21f));
             int sample = 1;
             while ((outW / (sample * 2)) >= targetWidthPx
                     && (outH / (sample * 2)) >= targetHeightPx) {

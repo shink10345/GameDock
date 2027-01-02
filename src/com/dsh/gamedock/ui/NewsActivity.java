@@ -5,7 +5,9 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Matrix;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -39,8 +41,8 @@ import java.util.Locale;
 /**
  * 游戏资讯页：官网公告 + 官方账号动态。
  *
- * <p>信息流结构：顶栏（标题/未读统计/刷新/设置）→ 游戏与未读筛选 → 按日期分组的大图动态流卡片。
- * 有封面时展示 16:9 大图 + 来源徽标 + 未读红点；无封面或图片加载失败时退回紧凑文字卡。
+ * <p>信息流结构：顶栏（标题/未读统计/刷新/设置）→ 游戏与未读筛选 → 按日期分组的 21:9 大图动态流卡片。
+ * 有封面时展示 21:9 偏上焦点裁切大图 + 来源徽标 + 未读红点；无封面或图片加载失败时退回紧凑文字卡。
  * 封面图片按可视区间（可视区 + 上下各约一屏）懒加载，避免 300 条全量拉取与内存堆积。</p>
  */
 public final class NewsActivity extends Activity {
@@ -50,10 +52,15 @@ public final class NewsActivity extends Activity {
     private static final int PAGE_LIMIT = 300;
     /** 手动刷新的冷却时间：连点不会重复抓取。 */
     private static final long REFRESH_COOLDOWN_MS = 8000L;
-    /** 封面叠加层配色：深色半透明底 + 白色徽标字 + 鲜红未读点，亮/暗封面下均清晰可读。 */
-    private static final int OVERLAY_BADGE_BG = 0xB312141A;
-    private static final int OVERLAY_BADGE_STROKE = 0x2EFFFFFF;
+    /** 封面叠加层配色：55% 黑底 + 白色徽标字 + 鲜红未读点，亮/暗封面下均压得住。 */
+    private static final int OVERLAY_BADGE_BG = 0x8C000000;
+    private static final int OVERLAY_BADGE_STROKE = 0x24FFFFFF;
+    private static final int DARK_CARD_STROKE = 0x14FFFFFF;
     private static final int UNREAD_DOT_COLOR = 0xFFE5484D;
+    /** 21:9 封面垂直裁切焦点：取原图上部约 38% 处为中心，避免切掉 B 站封面人物头顶与顶部大字。 */
+    private static final float COVER_FOCUS_Y = 0.38f;
+    private static final Typeface TYPEFACE_MEDIUM =
+            Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
     private Theme theme;
     private LinearLayout list;
@@ -259,7 +266,7 @@ public final class NewsActivity extends Activity {
         // 筛选行固定在顶栏下，不随列表滚走。
         // 游戏筛选铺开成多行（自动换行），游戏再多也不用横向滑动。
         chipsRow = new com.dsh.gamedock.ui.widget.FlowLayout(this);
-        chipsRow.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), Ui.dp(this, 8));
+        chipsRow.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 6));
         root.addView(chipsRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -271,7 +278,7 @@ public final class NewsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         list = Ui.column(this);
-        list.setPadding(Ui.dp(this, 20), Ui.dp(this, 2), Ui.dp(this, 20), Ui.dp(this, 32));
+        list.setPadding(Ui.dp(this, 16), Ui.dp(this, 0), Ui.dp(this, 16), Ui.dp(this, 28));
         scroll.addView(list, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -279,8 +286,8 @@ public final class NewsActivity extends Activity {
             bar.setPadding(Ui.dp(this, 8), top, Ui.dp(this, 8), 0);
             bar.getLayoutParams().height = Ui.dp(this, 56) + top;
             bar.requestLayout();
-            list.setPadding(Ui.dp(this, 20), Ui.dp(this, 2), Ui.dp(this, 20),
-                    bottom + Ui.dp(this, 32));
+            list.setPadding(Ui.dp(this, 16), Ui.dp(this, 0), Ui.dp(this, 16),
+                    bottom + Ui.dp(this, 28));
         });
     }
 
@@ -336,7 +343,7 @@ public final class NewsActivity extends Activity {
                     if (p != null && !p.isEmpty()) pkgs.add(p);
                 }
             }
-            com.dsh.gamedock.util.AppIcons.prefetch(this, pkgs, Ui.dp(this, 18));
+            com.dsh.gamedock.util.AppIcons.prefetch(this, pkgs, Ui.dp(this, 16));
             runOnUiThread(() -> {
                 if (destroyed || isFinishing() || token != renderToken) return;
                 applyRender(all, groups, rawUnread);
@@ -432,7 +439,8 @@ public final class NewsActivity extends Activity {
         int entered = 0;
         for (NewsDigest.Group group : groups) {
             String day = dayLabel(group.publishedAt);
-            if (!day.equals(lastDay)) {
+            boolean newDay = !day.equals(lastDay);
+            if (newDay) {
                 View header = dayHeader(day);
                 list.addView(header);
                 headerViews.add(header);
@@ -440,7 +448,8 @@ public final class NewsActivity extends Activity {
             }
             LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            cardLp.topMargin = Ui.dp(this, 12);
+            // 日期分组头上下已自带 8dp 间距，组内首张卡不再叠加 topMargin；同组后续卡间距 12dp。
+            cardLp.topMargin = newDay ? 0 : Ui.dp(this, 12);
             int cardIndex = cardHolders.size();
             CardHolder holder = newsCard(group, cardIndex);
             View card = holder.wrap;
@@ -525,12 +534,21 @@ public final class NewsActivity extends Activity {
         int[] visible = new int[headerViews.size()];
         int visibleCount = 0;
         int unreadVisible = 0;
+        int cardGap = Ui.dp(this, 12);
         for (int i = 0; i < cardViews.size(); i++) {
             View card = cardViews.get(i);
             boolean wasVisible = card.getVisibility() == View.VISIBLE;
             boolean show = (selectedGame.isEmpty() || selectedGame.equals(cardGames.get(i)))
                     && (!unreadOnly || cardUnreadList.get(i));
             if (show) {
+                int headerIdx = cardHeaderIdx.get(i);
+                // 动态对齐组内首张可见卡的顶部间距，避免筛选隐藏原首卡后在日期头下留出双倍空隙。
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) card.getLayoutParams();
+                int wantTop = visible[headerIdx] == 0 ? 0 : cardGap;
+                if (lp != null && lp.topMargin != wantTop) {
+                    lp.topMargin = wantTop;
+                    card.setLayoutParams(lp);
+                }
                 card.setVisibility(View.VISIBLE);
                 if (animate && !wasVisible && animIndex < 10) {
                     // 只对新出现的前 10 张做淡入，不做纵向位移：整体都是新内容时全量动画会掉帧。
@@ -548,7 +566,7 @@ public final class NewsActivity extends Activity {
                     card.setAlpha(1f);
                     card.setTranslationY(0f);
                 }
-                visible[cardHeaderIdx.get(i)]++;
+                visible[headerIdx]++;
                 visibleCount++;
                 if (cardUnreadList.get(i)) unreadVisible++;
             } else {
@@ -711,8 +729,19 @@ public final class NewsActivity extends Activity {
 
     private View dayHeader(String label) {
         TextView tv = Ui.text(this, label, 12f, theme.primary, Typeface.BOLD);
-        tv.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
+        // 分组头上下各 8dp，下面首张卡片不额外加 topMargin。
+        tv.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        tv.setIncludeFontPadding(false);
         return tv;
+    }
+
+    /** 资讯卡片底色：20dp（M3E large）圆角；深色下加 1dp 约 8% 白色细描边明确边界。 */
+    private Drawable newsCardBackground() {
+        if (theme.dark) {
+            return Ui.roundedStroke(this, theme.surfaceContainerHigh,
+                    M3E.SHAPE_L, DARK_CARD_STROKE, 1f);
+        }
+        return Ui.rounded(this, theme.surfaceContainerHigh, M3E.SHAPE_L);
     }
 
     private CardHolder newsCard(NewsDigest.Group group, final int cardIndex) {
@@ -723,9 +752,9 @@ public final class NewsActivity extends Activity {
         final String timeText = cardTime(group.publishedAt);
 
         FrameLayout wrap = new FrameLayout(this);
-        wrap.setBackground(Ui.card(this, theme));
+        wrap.setBackground(newsCardBackground());
         wrap.setClipToOutline(true);
-        Ui.setRipple(wrap, theme, Ui.RADIUS_SECTION);
+        Ui.setRipple(wrap, theme, M3E.SHAPE_L);
         wrap.setClickable(true);
         wrap.setFocusable(true);
         Ui.pressScale(wrap);
@@ -737,13 +766,12 @@ public final class NewsActivity extends Activity {
         final CardHolder holder = new CardHolder(wrap, group, coverUrl, unread, !initialCover, timeText);
 
         if (initialCover) {
-            Skeleton.Aspect16x9 coverBox = new Skeleton.Aspect16x9(this);
+            Skeleton.AspectFrame coverBox = new Skeleton.AspectFrame(this, 21, 9);
             View placeholder = Skeleton.block(this, theme, 0);
             coverBox.addView(placeholder, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            ImageView coverImage = new ImageView(this);
-            coverImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            ImageView coverImage = new TopFocusCoverView(this, COVER_FOCUS_Y);
             coverImage.setAlpha(0f);
             A11y.decorative(coverImage);
             coverBox.addView(coverImage, new FrameLayout.LayoutParams(
@@ -761,18 +789,19 @@ public final class NewsActivity extends Activity {
                 FrameLayout.LayoutParams overlayLp = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                         Gravity.TOP | Gravity.START);
-                overlayLp.leftMargin = Ui.dp(this, 12);
-                overlayLp.topMargin = Ui.dp(this, 12);
+                overlayLp.leftMargin = Ui.dp(this, 10);
+                overlayLp.topMargin = Ui.dp(this, 10);
                 coverBox.addView(badgeRow, overlayLp);
             }
 
+            // 未读红点：8dp 核心红点 + 1.5dp 卡片底色描边（总外径 11dp），亮/暗封面均不融色。
             View redDot = new View(this);
             redDot.setBackground(Ui.roundedStroke(this, UNREAD_DOT_COLOR,
-                    M3E.SHAPE_FULL, 0xFFFFFFFF, 1.5f));
+                    M3E.SHAPE_FULL, theme.surfaceContainerHigh, 1.5f));
             A11y.decorative(redDot);
             redDot.setVisibility(unread ? View.VISIBLE : View.GONE);
             FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(
-                    Ui.dp(this, 10), Ui.dp(this, 10), Gravity.TOP | Gravity.END);
+                    Ui.dp(this, 11), Ui.dp(this, 11), Gravity.TOP | Gravity.END);
             dotLp.topMargin = Ui.dp(this, 12);
             dotLp.rightMargin = Ui.dp(this, 12);
             coverBox.addView(redDot, dotLp);
@@ -794,7 +823,7 @@ public final class NewsActivity extends Activity {
         meta.setGravity(Gravity.CENTER_VERTICAL);
         String pkg = group.items.isEmpty() ? "" : group.items.get(0).pkg;
         if (pkg != null && !pkg.isEmpty()) {
-            Bitmap icon = com.dsh.gamedock.util.AppIcons.load(this, pkg, Ui.dp(this, 18));
+            Bitmap icon = com.dsh.gamedock.util.AppIcons.load(this, pkg, Ui.dp(this, 16));
             if (icon != null) {
                 ImageView iconView = new ImageView(this);
                 iconView.setImageBitmap(icon);
@@ -802,19 +831,20 @@ public final class NewsActivity extends Activity {
                 android.graphics.drawable.GradientDrawable mask =
                         new android.graphics.drawable.GradientDrawable();
                 mask.setColor(0x00000000);
-                mask.setCornerRadius(Ui.dpF(this, 5));
+                mask.setCornerRadius(Ui.dpF(this, 4));
                 iconView.setBackground(mask);
                 iconView.setClipToOutline(true);
                 A11y.decorative(iconView);
                 LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
-                        Ui.dp(this, 18), Ui.dp(this, 18));
-                ilp.rightMargin = Ui.dp(this, 7);
+                        Ui.dp(this, 16), Ui.dp(this, 16));
+                ilp.rightMargin = Ui.dp(this, 6);
                 meta.addView(iconView, ilp);
             }
         }
 
-        TextView gameView = Ui.text(this, group.game, 12.5f, theme.onSurfaceVariant, Typeface.BOLD);
+        TextView gameView = Ui.text(this, group.game, 12f, theme.onSurfaceVariant, Typeface.NORMAL);
         gameView.setSingleLine(true);
+        gameView.setIncludeFontPadding(false);
         gameView.setEllipsize(TextUtils.TruncateAt.END);
         meta.addView(gameView);
         holder.gameView = gameView;
@@ -832,11 +862,13 @@ public final class NewsActivity extends Activity {
 
         TextView timeView = Ui.text(this, "", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
         timeView.setSingleLine(true);
+        timeView.setIncludeFontPadding(false);
         meta.addView(timeView);
         holder.metaTime = timeView;
 
         TextView metaUnread = Ui.text(this, " · 未读", 12f, theme.primary, Typeface.BOLD);
         metaUnread.setSingleLine(true);
+        metaUnread.setIncludeFontPadding(false);
         meta.addView(metaUnread);
         holder.metaUnreadText = metaUnread;
 
@@ -850,15 +882,17 @@ public final class NewsActivity extends Activity {
         body.addView(meta, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 标题：16sp 粗体最多 2 行；不写死卡片高度，预留后续摘要扩展位。
-        TextView title = Ui.text(this, group.title, 16f,
-                unread ? theme.onSurface : theme.onSurfaceVariant, Typeface.BOLD);
-        title.setLineSpacing(Ui.dp(this, 2), 1f);
+        // 标题：15sp Medium、1.35 行高、最多 2 行；关掉多余字体内边距，单行不留大空底。
+        TextView title = Ui.text(this, group.title, 15f,
+                unread ? theme.onSurface : theme.onSurfaceVariant, Typeface.NORMAL);
+        title.setTypeface(TYPEFACE_MEDIUM);
+        title.setLineSpacing(0f, 1.35f);
+        title.setIncludeFontPadding(false);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = Ui.dp(this, 7);
+        tlp.topMargin = Ui.dp(this, 4);
         body.addView(title, tlp);
         holder.titleView = title;
 
@@ -901,10 +935,11 @@ public final class NewsActivity extends Activity {
         return holder;
     }
 
-    /** 封面左上角叠加来源徽标：半透明深色底 + 微描边，保证任意明暗封面下都清晰可读。 */
+    /** 封面左上角叠加来源徽标：55% 黑底 + 白字 11sp，亮封面下也能稳定压住。 */
     private TextView overlaySourceBadge(String source) {
-        TextView tv = Ui.text(this, source, 10.5f, 0xFFFFFFFF, Typeface.BOLD);
-        tv.setPadding(Ui.dp(this, 9), Ui.dp(this, 3.5f), Ui.dp(this, 9), Ui.dp(this, 3.5f));
+        TextView tv = Ui.text(this, source, 11f, 0xFFFFFFFF, Typeface.BOLD);
+        tv.setIncludeFontPadding(false);
+        tv.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3));
         tv.setBackground(Ui.roundedStroke(this, OVERLAY_BADGE_BG,
                 M3E.SHAPE_FULL, OVERLAY_BADGE_STROKE, 0.5f));
         return tv;
@@ -965,7 +1000,7 @@ public final class NewsActivity extends Activity {
     private int coverWidthPx() {
         int w = list != null ? list.getWidth() - list.getPaddingLeft() - list.getPaddingRight() : 0;
         if (w <= 0) {
-            w = getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 40);
+            w = getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 32);
         }
         return Math.max(Ui.dp(this, 240), w);
     }
@@ -1026,6 +1061,62 @@ public final class NewsActivity extends Activity {
         cardHolders.clear();
     }
 
+    /**
+     * 偏上焦点的等比铺满封面图：
+     * 横向居中、纵向以原图上部约 38% 为中心裁切（16:9 图裁成 21:9 时贴顶不切头/不切顶字，只裁底部）。
+     */
+    private static final class TopFocusCoverView extends ImageView {
+        private final float focusY;
+        private final Matrix drawMatrix = new Matrix();
+
+        TopFocusCoverView(Context context, float focusY) {
+            super(context);
+            this.focusY = focusY;
+            setScaleType(ScaleType.MATRIX);
+        }
+
+        @Override
+        public void setImageDrawable(Drawable drawable) {
+            super.setImageDrawable(drawable);
+            updateCropMatrix();
+        }
+
+        @Override
+        public void setImageBitmap(Bitmap bm) {
+            super.setImageBitmap(bm);
+            updateCropMatrix();
+        }
+
+        @Override
+        protected boolean setFrame(int l, int t, int r, int b) {
+            boolean changed = super.setFrame(l, t, r, b);
+            updateCropMatrix();
+            return changed;
+        }
+
+        private void updateCropMatrix() {
+            Drawable d = getDrawable();
+            if (d == null) return;
+            int vw = getWidth() - getPaddingLeft() - getPaddingRight();
+            int vh = getHeight() - getPaddingTop() - getPaddingBottom();
+            int dw = d.getIntrinsicWidth();
+            int dh = d.getIntrinsicHeight();
+            if (vw <= 0 || vh <= 0 || dw <= 0 || dh <= 0) return;
+
+            float scale = Math.max((float) vw / dw, (float) vh / dh);
+            float scaledW = dw * scale;
+            float scaledH = dh * scale;
+            float dx = (vw - scaledW) * 0.5f;
+            float rawDy = vh * 0.5f - scaledH * focusY;
+            float dy = Math.max(vh - scaledH, Math.min(0f, rawDy));
+
+            drawMatrix.reset();
+            drawMatrix.setScale(scale, scale);
+            drawMatrix.postTranslate(dx, dy);
+            setImageMatrix(drawMatrix);
+        }
+    }
+
     private final class CardHolder {
         private static final int LOAD_IDLE = 0;
         private static final int LOAD_LOADING = 1;
@@ -1073,19 +1164,21 @@ public final class NewsActivity extends Activity {
 
         void applyModeStyle() {
             if (compactMode) {
-                body.setPadding(Ui.dp(NewsActivity.this, 16), Ui.dp(NewsActivity.this, 12),
-                        Ui.dp(NewsActivity.this, 16), Ui.dp(NewsActivity.this, 13));
-                gameView.setTextSize(13.5f);
+                body.setPadding(Ui.dp(NewsActivity.this, 14), Ui.dp(NewsActivity.this, 11),
+                        Ui.dp(NewsActivity.this, 14), Ui.dp(NewsActivity.this, 12));
+                gameView.setTextSize(12.5f);
+                gameView.setTypeface(TYPEFACE_MEDIUM);
                 gameView.setTextColor(theme.primary);
                 inlineBadges.setVisibility(View.VISIBLE);
-                metaTime.setTextSize(10.5f);
+                metaTime.setTextSize(11f);
                 metaTime.setText(timeText.isEmpty() ? "" : "  " + timeText);
                 metaUnreadText.setVisibility(View.GONE);
                 inlineUnreadBadge.setVisibility(unread ? View.VISIBLE : View.GONE);
             } else {
-                body.setPadding(Ui.dp(NewsActivity.this, 16), Ui.dp(NewsActivity.this, 12),
-                        Ui.dp(NewsActivity.this, 16), Ui.dp(NewsActivity.this, 15));
-                gameView.setTextSize(12.5f);
+                body.setPadding(Ui.dp(NewsActivity.this, 14), Ui.dp(NewsActivity.this, 10),
+                        Ui.dp(NewsActivity.this, 14), Ui.dp(NewsActivity.this, 12));
+                gameView.setTextSize(12f);
+                gameView.setTypeface(Typeface.DEFAULT);
                 gameView.setTextColor(theme.onSurfaceVariant);
                 inlineBadges.setVisibility(View.GONE);
                 metaTime.setTextSize(12f);
@@ -1270,47 +1363,49 @@ public final class NewsActivity extends Activity {
     // 空态 / 加载态
     // ------------------------------------------------------------------
 
-    /** 资讯骨架屏：带 16:9 封面图位、元信息条与两行标题占位，与真实大图卡同构。 */
+    /** 资讯骨架屏：21:9 封面图位 + 紧凑元信息与标题占位，与真实卡同构同高。 */
     private void renderSkeleton() {
         LinearLayout container = Ui.column(this);
         for (int i = 0; i < 3; i++) {
             LinearLayout card = Ui.column(this);
-            card.setBackground(Ui.card(this, theme));
+            card.setBackground(newsCardBackground());
             card.setClipToOutline(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = Ui.dp(this, 12);
+            lp.topMargin = Ui.dp(this, i == 0 ? 8 : 12);
             container.addView(card, lp);
 
-            card.addView(Skeleton.cover16x9(this, theme), new LinearLayout.LayoutParams(
+            card.addView(Skeleton.cover21x9(this, theme), new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             LinearLayout body = Ui.column(this);
-            body.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 15));
+            body.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 12));
             card.addView(body, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             LinearLayout metaRow = Ui.row(this);
             metaRow.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
-                    Ui.dp(this, 18), Ui.dp(this, 18));
-            iconLp.rightMargin = Ui.dp(this, 7);
-            metaRow.addView(Skeleton.block(this, theme, 5), iconLp);
-            metaRow.addView(metaLine(0.38f, 10), new LinearLayout.LayoutParams(
+                    Ui.dp(this, 16), Ui.dp(this, 16));
+            iconLp.rightMargin = Ui.dp(this, 6);
+            metaRow.addView(Skeleton.block(this, theme, 4), iconLp);
+            metaRow.addView(metaLine(0.36f, 10), new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             body.addView(metaRow, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            body.addView(fullLine(15, 10));
-            LinearLayout line2 = Ui.row(this);
-            LinearLayout.LayoutParams l2Wrap = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            l2Wrap.topMargin = Ui.dp(this, 8);
-            line2.addView(Skeleton.block(this, theme, 6), new LinearLayout.LayoutParams(
-                    0, Ui.dp(this, 15), 0.68f));
-            line2.addView(new View(this), new LinearLayout.LayoutParams(
-                    0, Ui.dp(this, 15), 0.32f));
-            body.addView(line2, l2Wrap);
+            body.addView(fullLine(15, 6));
+            if (i % 2 == 1) {
+                LinearLayout line2 = Ui.row(this);
+                LinearLayout.LayoutParams l2Wrap = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                l2Wrap.topMargin = Ui.dp(this, 6);
+                line2.addView(Skeleton.block(this, theme, 6), new LinearLayout.LayoutParams(
+                        0, Ui.dp(this, 15), 0.65f));
+                line2.addView(new View(this), new LinearLayout.LayoutParams(
+                        0, Ui.dp(this, 15), 0.35f));
+                body.addView(line2, l2Wrap);
+            }
         }
         list.addView(container, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
