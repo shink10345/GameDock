@@ -584,12 +584,13 @@ public final class StatsPage extends FrameLayout {
 
     private int lengthColor(int index) {
         switch (index) {
+            // 三段都取主色、按时长由浅到深：原来 5–30 分和 30 分+ 接近灰色，只有一段时看不出占比。
             case 0:
-                return theme.primary;
+                return Theme.alpha(theme.primary, 0.38f);
             case 1:
-                return Theme.blend(theme.primary, theme.surfaceVariant, 0.45f);
+                return Theme.alpha(theme.primary, 0.68f);
             default:
-                return theme.surfaceVariant;
+                return theme.primary;
         }
     }
 
@@ -654,7 +655,7 @@ public final class StatsPage extends FrameLayout {
             seg.setBackground(Ui.rounded(getContext(), lengthColor(i), 4));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, count));
-            if (i > 0) lp.leftMargin = Ui.dp(getContext(), 2);
+            if (lengthBar.getChildCount() > 0) lp.leftMargin = Ui.dp(getContext(), 2);
             lengthBar.addView(seg, lp);
         }
     }
@@ -929,7 +930,7 @@ public final class StatsPage extends FrameLayout {
         }
 
         streakText.setText(stats.currentStreak + " 天");
-        longestText.setText(stats.longestSessionMs <= 0 ? "—" : TimeText.precise(stats.longestSessionMs));
+        longestText.setText(stats.longestSessionMs <= 0 ? "—" : TimeText.brief(stats.longestSessionMs));
         sessionsText.setText(stats.sessions + " 次");
         // 本期 / 上期两条横条：长度按较大值归一，数值精确到秒。
         long previous = stats.previousTotalMs;
@@ -978,7 +979,8 @@ public final class StatsPage extends FrameLayout {
             signature.append(stat.game.pkg).append(':').append(stat.totalMs)
                     .append(':').append(stat.launches).append(';');
         }
-        signature.append('|').append(stats.totalMs);
+        signature.append('|').append(stats.totalMs).append('|').append(stats.launches)
+                .append('|').append(sortMode);
         boolean changed = !signature.toString().equals(listSignature);
         if (changed) {
             listSignature = signature.toString();
@@ -997,11 +999,11 @@ public final class StatsPage extends FrameLayout {
                 flipAfter.put(stat.game.pkg, i);
                 StatRow row = rowCache.get(stat.game.pkg);
                 if (row == null) {
-                    row = new StatRow(getContext(), theme, stat, stats.totalMs, rank,
+                    row = new StatRow(getContext(), theme, stat, stats.totalMs, stats.launches, rank,
                             () -> host.openDetail(stat.game));
                     rowCache.put(stat.game.pkg, row);
                 } else {
-                    row.update(stat, stats.totalMs, rank);
+                    row.update(stat, stats.totalMs, stats.launches, rank);
                     row.setOnClickListener(v -> host.openDetail(stat.game));
                 }
                 listContainer.addView(row, new LinearLayout.LayoutParams(

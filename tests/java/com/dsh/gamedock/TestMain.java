@@ -353,6 +353,11 @@ public final class TestMain {
         eq(TimeText.duration(2 * 3_600_000L + 5 * 60_000L), "2 小时 5 分", "duration(2h5m)");
         eq(TimeText.precise(0), "—", "precise(0)");
         eq(TimeText.precise(90_000), "1 分钟 30 秒", "precise(90s)");
+        eq(TimeText.brief(0), "—", "brief(0)");
+        eq(TimeText.brief(45_000), "45 秒", "brief(45s)");
+        eq(TimeText.brief(16 * 60_000L + 22_000L), "16 分钟", "brief(16m22s)");
+        eq(TimeText.brief(2 * 3_600_000L), "2 小时", "brief(2h)");
+        eq(TimeText.brief(39 * 3_600_000L + 50 * 60_000L + 53_000L), "39 小时 50 分", "brief(39h50m53s)");
         eq(TimeText.steam(0), "0 小时", "steam(0)");
         eq(TimeText.steam(60_000), "0.1 小时", "steam 最小下限 0.1");
         eq(TimeText.steam(66 * 60_000L), "1.1 小时", "steam(66m)");

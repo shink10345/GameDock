@@ -66,6 +66,17 @@ public final class TimeText {
         return s + " 秒";
     }
 
+    /** 简要时长（到分钟）：`X 小时 Y 分` / `Y 分钟` / `S 秒`，空值 `—`。大号数字和窄列用。 */
+    public static String brief(long ms) {
+        if (ms <= 0) return "—";
+        long total = Math.max(1, ms / 1000);
+        long h = total / 3600;
+        long m = (total % 3600) / 60;
+        if (h > 0) return m > 0 ? h + " 小时 " + m + " 分" : h + " 小时";
+        if (m > 0) return m + " 分钟";
+        return total + " 秒";
+    }
+
     /** Steam 风格：统一按小时显示，保留一位小数（65 分钟 → 1.1 小时）。 */
     public static String steam(long ms) {
         if (ms <= 0) return "0 小时";

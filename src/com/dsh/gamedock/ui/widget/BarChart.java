@@ -190,6 +190,12 @@ public final class BarChart extends View {
             float valueH = max <= 0 ? 0 : (float) values[i] / max * plotH * anim;
             float barTop = plotBottom - valueH;
             boolean isSelected = i == selected;
+            // 淡色满高底轨：只有一两天有数据时，其余天也能看出“有一格、是空的”。
+            int barColor = paint.getColor();
+            paint.setColor(Theme.alpha(theme.onSurface, theme.dark ? 0.05f : 0.045f));
+            rect.set(cx - barWidth / 2f, plotTop, cx + barWidth / 2f, plotBottom);
+            canvas.drawRoundRect(rect, radius, radius, paint);
+            paint.setColor(barColor);
             // 热力对比：数值越高越接近主色，最高柱实心；低值用半透明主色，
             // 颜色全部取自当前主题（浅色/深色/莫奈取色都会跟着变）。
             float ratio = max <= 0 ? 0f : (float) values[i] / max;

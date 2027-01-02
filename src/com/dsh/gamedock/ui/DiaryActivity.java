@@ -368,15 +368,12 @@ public final class DiaryActivity extends Activity {
 
         Game game = data.game;
         subtitle.setText(game.title);
-        TextView name = Ui.text(this, game.title, 28f, theme.onSurface, Typeface.BOLD);
-        name.setMaxLines(2);
-        content.addView(name);
-
+        // 游戏名已在顶栏副标题里，正文不再重复一个大标题。
         TextView desc = Ui.text(this, "把每一次游玩，留成以后能回看的故事。",
                 13f, theme.onSurfaceVariant, Typeface.NORMAL);
         LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        descLp.topMargin = Ui.dp(this, 6);
+        descLp.topMargin = Ui.dp(this, 2);
         content.addView(desc, descLp);
 
         LinearLayout stats = Ui.row(this);
@@ -655,8 +652,8 @@ public final class DiaryActivity extends Activity {
             bodyLp.topMargin = Ui.dp(this, 9);
             card.addView(body, bodyLp);
         } else if (editingStart != session.start) {
-            TextView empty = Ui.text(this, "这一局还没有留下文字。", 13f,
-                    theme.onSurfaceVariant, Typeface.NORMAL);
+            TextView empty = Ui.text(this, "还没有留下文字", 12.5f,
+                    Theme.alpha(theme.onSurfaceVariant, 0.75f), Typeface.NORMAL);
             LinearLayout.LayoutParams emptyLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             emptyLp.topMargin = Ui.dp(this, 9);
@@ -674,7 +671,11 @@ public final class DiaryActivity extends Activity {
             LinearLayout actions = Ui.row(this);
             actions.setGravity(Gravity.END);
             if (entry == null) {
-                actions.addView(pillButton("写一句", true, v -> openEditor(session.start)));
+                // 空记录只留安静的文字按钮，避免一屏全是实心按钮。
+                TextView write = pillButton("写一句", false, v -> openEditor(session.start));
+                write.setBackground(null);
+                Ui.setRipple(write, theme, M3E.SHAPE_FULL);
+                actions.addView(write);
             } else {
                 actions.addView(pillButton("删除", false, v -> confirmDelete(session)));
                 View gap = new View(this);
@@ -834,14 +835,14 @@ public final class DiaryActivity extends Activity {
 
     private TextView pillButton(String text, boolean filled, View.OnClickListener listener) {
         TextView button = Ui.text(this, text, 13f,
-                filled ? theme.onPrimaryContainer : theme.primary, Typeface.BOLD);
+                filled ? theme.onPrimary : theme.primary, Typeface.BOLD);
         button.setGravity(Gravity.CENTER);
         button.setSingleLine(true);
         button.setMinHeight(Ui.dp(this, 40));
         button.setPadding(Ui.dp(this, 16), Ui.dp(this, 8),
                 Ui.dp(this, 16), Ui.dp(this, 8));
         button.setBackground(Ui.rounded(this,
-                filled ? theme.primaryContainer : theme.surfaceContainerLow,
+                filled ? theme.primary : theme.surfaceContainerLow,
                 M3E.SHAPE_FULL));
         button.setClickable(true);
         button.setFocusable(true);

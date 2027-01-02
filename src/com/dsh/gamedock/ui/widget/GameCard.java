@@ -389,6 +389,7 @@ public final class GameCard extends FrameLayout {
         }
         if (titleView != null) titleView.setTextColor(onCardTitle);
         if (infoView != null) infoView.setTextColor(onCardMuted);
+        if (infoView != null && game != null) updateInfo();
         if (starView != null) starView.setColorFilter(onCardAccent);
         if (pinView != null) pinView.setColorFilter(onCardAccent);
         if (durationView != null) updateDuration();
@@ -478,6 +479,12 @@ public final class GameCard extends FrameLayout {
     private void updateInfo() {
         if (infoView == null) return;
         String text = game.versionName.isEmpty() ? "" : "v" + game.versionName;
+        boolean update = game.hasStoreUpdate();
+        // 可更新信息固定放在版本行（v1.5.0 → v1.6.0），第二行只表达“上次游玩”，含义不再变来变去。
+        if (update) text = (text.isEmpty() ? "" : text + " → ") + "v" + game.availableVersion;
+        int muted = onCardMuted == 0 ? theme.onSurfaceVariant : onCardMuted;
+        int accent = onCardAccent == 0 ? theme.primary : onCardAccent;
+        infoView.setTextColor(update ? accent : muted);
         infoView.setText(text);
         infoView.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
     }
@@ -487,7 +494,7 @@ public final class GameCard extends FrameLayout {
         if (durationView == null) return;
         int accent = onCardAccent == 0 ? theme.primary : onCardAccent;
         int muted = onCardMuted == 0 ? theme.onSurfaceVariant : onCardMuted;
-        durationView.setText(totalMs > 0 ? TimeText.steam(totalMs) : "—");
+        durationView.setText(totalMs > 0 ? (totalMs < 3_600_000L ? TimeText.brief(totalMs) : TimeText.steam(totalMs)) : "未游玩");
         durationView.setTextColor(totalMs > 0 ? accent : muted);
     }
 
@@ -544,9 +551,6 @@ public final class GameCard extends FrameLayout {
             metaColor = theme.success;
         } else if (com.dsh.gamedock.data.Prefs.get().isNoTrack(game.pkg)) {
             meta = "不计时";
-        } else if (game.hasStoreUpdate()) {
-            meta = "可更新 · v" + game.availableVersion;
-            metaColor = theme.primary;
         } else if (game.hasPendingUpdate()) {
             meta = "已更新" + (game.versionName.isEmpty() ? "" : " · v" + game.versionName);
             metaColor = theme.success;
@@ -554,7 +558,7 @@ public final class GameCard extends FrameLayout {
             meta = "无法启动";
             metaColor = theme.error;
         } else if (game.lastPlayed <= 0) {
-            meta = "尚未游玩";
+            meta = ""; // 时长行已显示“未游玩”，这里不再重复
         } else {
             meta = "上次 " + TimeText.relative(game.lastPlayed, now);
         }

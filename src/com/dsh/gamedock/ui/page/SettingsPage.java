@@ -228,7 +228,7 @@ public final class SettingsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         menuLp.topMargin = Ui.dp(getContext(), 12);
         parent.addView(card, menuLp);
-        int[] icons = {Icons.of("bolt"), Icons.of("tune"), Icons.of("download"),
+        int[] icons = {Icons.of("timer"), Icons.of("dark"), Icons.of("download"),
                 Icons.of("upload"), Icons.of("info")};
         // 重要级：外观（最常改）/ 记录（核心功能）/ 资讯推送（高频入口）
         int[] primary = {1, 0};
@@ -447,14 +447,24 @@ public final class SettingsPage extends FrameLayout {
         themeBlock.addView(themeSegmented, segLp);
         card.addView(themeBlock, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        addDivider(card);
 
-        RowRef usage = statusRow(card, Icons.of("bolt"), "使用情况访问", null,
+        // 权限单独成组，不与主题混在一张卡里。
+        LinearLayout perm = Ui.column(context);
+        perm.setBackground(Ui.card(context, theme));
+        perm.setPadding(Ui.dp(context, 6), Ui.dp(context, 4),
+                Ui.dp(context, 6), Ui.dp(context, 4));
+        LinearLayout.LayoutParams permLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        permLp.topMargin = Ui.dp(context, 12);
+        parent.addView(perm, permLp);
+        card = perm;
+
+        RowRef usage = statusRow(card, Icons.of("history"), "使用情况访问", null,
                 "", true, host::requestUsageAccess);
         usageStatus = usage.status;
         addDivider(card);
 
-        RowRef notif = statusRow(card, Icons.of("bell"), "通知权限", null,
+        RowRef notif = statusRow(card, Icons.of("verified"), "通知权限", null,
                 "", true, host::requestNotifications);
         notificationStatus = notif.status;
     }
@@ -641,7 +651,7 @@ public final class SettingsPage extends FrameLayout {
         statusRow(section, Icons.of("cardstyle"), "卡片",
                 "继续游玩卡片与全部游戏卡片的背景取色", "", true, () -> showPage(CARD_PAGE));
         addDivider(section);
-        statusRow(section, Icons.of("grid"), "底栏", null, "", true, () -> showPage(NAV_PAGE));
+        statusRow(section, Icons.of("grid"), "底栏", PAGE_SUBS[NAV_PAGE], "", true, () -> showPage(NAV_PAGE));
         addDivider(section);
         statusRow(section, Icons.of("bolt"), "动画",
                 "页面切换与动画速率（全局生效）", "", true, () -> showPage(ANIM_PAGE));
@@ -649,7 +659,7 @@ public final class SettingsPage extends FrameLayout {
         switchRow(section, Icons.of("play"), "显示继续游玩卡片", null,
                 Prefs.get().heroEnabled(), host::setHeroEnabled);
         addDivider(section);
-        switchRow(section, Icons.of("tune"), "磨砂面板", null,
+        switchRow(section, Icons.of("apps"), "磨砂面板", "面板与弹窗背后的模糊效果",
                 Prefs.get().frostedGlass(), checked -> Prefs.get().setFrostedGlass(checked));
     }
 

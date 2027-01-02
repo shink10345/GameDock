@@ -591,9 +591,9 @@ public final class MainActivity extends Activity implements Host {
         int navHeight = Ui.dp(this, navBar.barHeightDp()
                 + (floating ? Prefs.get().navBottomGapDp() : 0));
         for (View page : pages) {
-            if (page == libraryPage) libraryPage.setInsets(insetTop, navInset + navHeight);
-            else if (page == statsPage) statsPage.setInsets(insetTop, navInset + navHeight);
-            else if (page == settingsPage) settingsPage.setInsets(insetTop, navInset + navHeight);
+            if (page == libraryPage) libraryPage.setInsets(insetTop, navInset + navHeight + Ui.dp(this, 16));
+            else if (page == statsPage) statsPage.setInsets(insetTop, navInset + navHeight + Ui.dp(this, 16));
+            else if (page == settingsPage) settingsPage.setInsets(insetTop, navInset + navHeight + Ui.dp(this, 16));
         }
     }
 

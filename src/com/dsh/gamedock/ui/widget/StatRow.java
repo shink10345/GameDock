@@ -24,7 +24,8 @@ public final class StatRow extends LinearLayout {
     private TextView timeView;
     private TextView countView;
 
-    public StatRow(Context context, Theme theme, GameStat stat, long totalMs, int rank, Runnable onClick) {
+    public StatRow(Context context, Theme theme, GameStat stat, long totalMs, int totalLaunches,
+                   int rank, Runnable onClick) {
         super(context);
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
@@ -74,8 +75,6 @@ public final class StatRow extends LinearLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 3));
         lineLp.topMargin = Ui.dp(context, 7);
         middle.addView(line, lineLp);
-        float share = totalMs <= 0 ? 0f : (float) stat.totalMs / totalMs;
-        line.setFraction(share, true);
         addView(middle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         LinearLayout right = Ui.column(context);
@@ -90,23 +89,35 @@ public final class StatRow extends LinearLayout {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.topMargin = Ui.dp(context, 3);
         right.addView(countView, clp);
-        java.text.DecimalFormat nf = new java.text.DecimalFormat("0");
         // 固定 82dp 在大字体（1.3×）下会把「123.5 小时」这类数值裁掉，改成下限 82dp、可随内容变宽。
         right.setMinimumWidth(Ui.dp(context, 82));
         LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rightLp.leftMargin = Ui.dp(context, 8);
         addView(right, rightLp);
+        applyValues(stat, totalMs, totalLaunches);
     }
+
+    /** 按当前排序口径决定主次与进度占比：按次数排时次数做大字、进度条按次数占比。 */
+    private void applyValues(GameStat stat, long totalMs, int totalLaunches) {
+        boolean byCount = com.dsh.gamedock.data.Prefs.get().statsSort() == 1;
+        String time = TimeText.steam(stat.totalMs);
+        String count = stat.launches + " 次";
+        if (timeView != null) timeView.setText(byCount ? count : time);
+        if (countView != null) countView.setText(byCount ? time : count);
+        if (lineView != null) {
+            float share = byCount
+                    ? (totalLaunches <= 0 ? 0f : (float) stat.launches / totalLaunches)
+                    : (totalMs <= 0 ? 0f : (float) stat.totalMs / totalMs);
+            lineView.setFraction(share, true);
+        }
+    }
+
     /** 切换统计口径/排序时复用同一行，只更新内容，避免整行重建闪烁。 */
-    public void update(GameStat stat, long totalMs, int rank) {
+    public void update(GameStat stat, long totalMs, int totalLaunches, int rank) {
         if (rankView != null) rankView.setText(String.valueOf(rank));
         if (nameView != null) nameView.setText(stat.game.title);
-        if (lineView != null) {
-            lineView.setFraction(totalMs <= 0 ? 0f : (float) stat.totalMs / totalMs, true);
-        }
-        if (timeView != null) timeView.setText(TimeText.steam(stat.totalMs));
-        if (countView != null) countView.setText(stat.launches + " 次");
+        applyValues(stat, totalMs, totalLaunches);
         setContentDescription(stat.game.title + "，时长 " + TimeText.duration(stat.totalMs)
                 + "，启动 " + stat.launches + " 次");
     }

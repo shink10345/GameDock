@@ -38,7 +38,7 @@ public final class HeroCarousel extends FrameLayout {
         void run(Game game);
     }
 
-    private static final int CARD_HEIGHT_DP = 220;
+    private static final int CARD_HEIGHT_DP = 200;
     private static final int DOTS_HEIGHT_DP = 20;
     private static final int GAP_DP = 10;
     private static final int PEEK_DP = 30;
@@ -197,16 +197,13 @@ public final class HeroCarousel extends FrameLayout {
         // 把图标主色规整到 M3 色调范围（保留色相、压低饱和、按明暗定亮度），
         // 再和容器色混合，避免直接用原色导致卡片发脏或过艳。
         int tonal = com.dsh.gamedock.ui.theme.Tint.of(iconColors[0], theme);
-        final int orbColor;
         final android.graphics.drawable.Drawable cardBackground;
         if (style == 1) {
             cardBackground = Ui.rounded(context, theme.surfaceContainerHigh, Ui.RADIUS_SECTION);
-            orbColor = Theme.alpha(theme.primary, 0.06f);
         } else if (style == 2) {
             cardBackground = Ui.roundedStroke(context, theme.surfaceContainerLow,
                     Ui.RADIUS_SECTION,
                     Theme.alpha(theme.outline, theme.dark ? 0.5f : 0.36f), 1);
-            orbColor = Theme.alpha(theme.primary, 0.04f);
         } else if (style == 3) {
             // 图标色只保留约 38%，整体向主题表面色收敛，避免大面积色块太跳。
             int top = Theme.blend(tonal, theme.surfaceContainerHigh, 0.62f);
@@ -217,12 +214,8 @@ public final class HeroCarousel extends FrameLayout {
                             new int[]{top, mid, theme.surfaceContainerHigh});
             grad.setCornerRadius(Ui.dpF(context, Ui.RADIUS_SECTION));
             cardBackground = grad;
-            orbColor = Theme.alpha(Theme.blend(tonal, theme.onSurface, 0.10f),
-                    theme.dark ? 0.22f : 0.14f);
         } else {
             cardBackground = Ui.rounded(context, tonal, Ui.RADIUS_SECTION);
-            orbColor = Theme.alpha(Theme.blend(tonal, theme.onSurface, 0.10f),
-                    theme.dark ? 0.22f : 0.14f);
         }
         final int onColor = theme.onSurface;
         final int muted = theme.onSurfaceVariant;
@@ -248,14 +241,7 @@ public final class HeroCarousel extends FrameLayout {
             return true;
         });
 
-        // 静止装饰：右上/右下的半透明圆，被卡片圆角裁切。
-        View orb = new View(context);
-        orb.setBackground(Ui.rounded(context, orbColor, 60));
-        FrameLayout.LayoutParams orbLp = new FrameLayout.LayoutParams(
-                Ui.dp(context, 120), Ui.dp(context, 120), Gravity.TOP | Gravity.END);
-        orbLp.topMargin = -Ui.dp(context, 26);
-        orbLp.rightMargin = -Ui.dp(context, 20);
-        card.addView(orb, orbLp);
+        // 去掉右上角被裁切的装饰圆：半个圆看起来像渲染错误。
 
         LinearLayout column = Ui.column(context);
         int pad = Ui.dp(context, 16);

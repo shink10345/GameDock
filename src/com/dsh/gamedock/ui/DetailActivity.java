@@ -685,16 +685,10 @@ public final class DetailActivity extends Activity {
         card.addView(row);
 
         if (group.shots.size() > shown) {
-            ListRow more = new ListRow(this, theme)
-                    .title("查看全部 " + group.shots.size() + " 张")
-                    .status("截图")
-                    .chevron()
-                    .clickable(() -> {
-                        skipNextResume = true;
-                        openScreenshotList(group.pkg);
-                    });
-            card.addView(more, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            card.addView(seeAllRow("查看全部 " + group.shots.size() + " 张", () -> {
+                skipNextResume = true;
+                openScreenshotList(group.pkg);
+            }));
         }
     }
 
@@ -797,24 +791,8 @@ public final class DetailActivity extends Activity {
 
         if (groups.size() > 3) {
             card.addView(Ui.divider(this, theme));
-            LinearLayout moreRow = Ui.row(this);
-            moreRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            moreRow.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
-            moreRow.setClickable(true);
-            moreRow.setFocusable(true);
-            Ui.setRipple(moreRow, theme, com.dsh.gamedock.ui.M3E.SHAPE_M);
-            moreRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-            moreRow.addView(Ui.text(this, "查看全部 " + groups.size() + " 条",
-                    12f, theme.primary, Typeface.BOLD));
-            android.widget.ImageView arrow = new android.widget.ImageView(this);
-            arrow.setImageResource(Icons.of("chevron"));
-            arrow.setColorFilter(theme.primary);
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
-                    Ui.dp(this, 14), Ui.dp(this, 14));
-            alp.leftMargin = Ui.dp(this, 2);
-            moreRow.addView(arrow, alp);
-            moreRow.setOnClickListener(v -> NewsActivity.openForGame(this, game.pkg, game.title));
-            card.addView(moreRow);
+            card.addView(seeAllRow("查看全部 " + groups.size() + " 条",
+                    () -> NewsActivity.openForGame(this, game.pkg, game.title)));
         }
     }
 
@@ -1097,7 +1075,7 @@ public final class DetailActivity extends Activity {
         LinearLayout statsCard = Ui.column(this);
         statsCard.setBackground(Ui.card(this, theme));
         statsCard.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 14));
-        statsCard.addView(statCol("总时长", TimeText.precise(detail.totalMs)));
+        statsCard.addView(statCol("总时长", TimeText.brief(detail.totalMs)));
 
         LinearLayout stats = Ui.row(this);
         LinearLayout.LayoutParams statsRowLp = new LinearLayout.LayoutParams(
@@ -1195,13 +1173,8 @@ public final class DetailActivity extends Activity {
                 }
             }
             if (detail.sessions > shown) {
-                ListRow more = new ListRow(this, theme)
-                        .title("查看全部 " + detail.sessions + " 条记录")
-                        .status("更多")
-                        .clickable(this::showAllSessions)
-                        .chevron();
-                sessions.addView(more, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                sessions.addView(seeAllRow("查看全部 " + detail.sessions + " 条",
+                        this::showAllSessions));
             }
         }
 
@@ -1251,7 +1224,7 @@ public final class DetailActivity extends Activity {
         if (!game.tags.isEmpty()) info.addView(infoRow("标签", game.tags));
         if (!game.note.isEmpty()) info.addView(infoRow("备注", game.note));
         if (!game.evidence.isEmpty()) {
-            info.addView(infoRow("识别依据", game.evidence));
+            info.addView(infoBlock("识别依据", game.evidence));
         }
 
         if (com.dsh.gamedock.core.Features.UPDATES) {
@@ -1360,7 +1333,7 @@ public final class DetailActivity extends Activity {
                         Typeface.BOLD);
                 LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                ulp.leftMargin = Ui.dp(this, 2);
+                ulp.leftMargin = Ui.dp(this, 4);
                 ulp.gravity = Gravity.CENTER_VERTICAL;
                 valueRow.addView(unit, ulp);
             }
@@ -1393,6 +1366,46 @@ public final class DetailActivity extends Activity {
         View v = new View(this);
         v.setBackgroundColor(Theme.alpha(theme.outlineVariant, 0.7f));
         return v;
+    }
+
+    /** 详情页各卡片统一的「查看全部 N 条 >」入口：靠右、主色、小号字。 */
+    private View seeAllRow(String text, Runnable onClick) {
+        LinearLayout moreRow = Ui.row(this);
+        moreRow.setGravity(Gravity.CENTER_VERTICAL);
+        moreRow.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+        moreRow.setClickable(true);
+        moreRow.setFocusable(true);
+        Ui.setRipple(moreRow, theme, com.dsh.gamedock.ui.M3E.SHAPE_M);
+        moreRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        moreRow.addView(Ui.text(this, text, 12f, theme.primary, Typeface.BOLD));
+        android.widget.ImageView arrow = new android.widget.ImageView(this);
+        arrow.setImageResource(Icons.of("chevron"));
+        arrow.setColorFilter(theme.primary);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 14), Ui.dp(this, 14));
+        alp.leftMargin = Ui.dp(this, 2);
+        moreRow.addView(arrow, alp);
+        moreRow.setOnClickListener(v -> onClick.run());
+        moreRow.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return moreRow;
+    }
+
+    /** 长文本信息（如识别依据）：标签在上、内容左对齐在下，避免靠右多行难读。 */
+    private View infoBlock(String label, String value) {
+        LinearLayout col = Ui.column(this);
+        col.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        col.addView(Ui.text(this, label, 12f, theme.onSurfaceVariant, Typeface.NORMAL));
+        TextView v = Ui.text(this, value, 12f, theme.onSurface, Typeface.NORMAL);
+        v.setTextIsSelectable(true);
+        v.setLineSpacing(Ui.dpF(this, 2), 1f);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vlp.topMargin = Ui.dp(this, 4);
+        col.addView(v, vlp);
+        col.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return col;
     }
 
     private View infoRow(String label, String value) {
