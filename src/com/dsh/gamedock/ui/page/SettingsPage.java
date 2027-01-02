@@ -55,6 +55,7 @@ public final class SettingsPage extends FrameLayout {
     private TextView rootGrantStatusText;
     private TextView usagePlusStatusText;
     private M3Switch realUsageSwitch;
+    private int rootRefreshToken;
     private int archTaps;
     private long archTapAt;
     private final Theme theme;
@@ -296,7 +297,9 @@ public final class SettingsPage extends FrameLayout {
             pageHistory.push(previous);
         }
         subPage = index;
+        boolean wasBuilt = index >= 0 && index < PAGE_COUNT && sectionBuilt[index];
         if (index >= 0) buildSection(index);
+        if (index == 4 && wasBuilt && Prefs.get().rootEnhance()) refreshRootState(false);
         headerTitle.setText(index < 0 ? "设置" : PAGE_TITLES[index]);
         headerTitle.setTextSize(com.dsh.gamedock.ui.M3E.HEADLINE_LARGE);
         headerSubtitle.setText(index < 0 ? "外观、记录与数据" : PAGE_SUBS[index]);
@@ -1199,7 +1202,6 @@ public final class SettingsPage extends FrameLayout {
         statusRow(card, Icons.of("verified"), "Material Symbols", "Apache License 2.0 · Google LLC", "", false, null);
 
         buildRootSection(context);
-        if (Prefs.get().rootEnhance()) refreshRootState();
 
         TextView footer = Ui.text(context, "Material 3 设计 · 本地优先 · 联网仅检查更新", 11f,
                 theme.onSurfaceVariant, Typeface.NORMAL);
@@ -1255,20 +1257,23 @@ public final class SettingsPage extends FrameLayout {
                     rootSection.animate().alpha(1f).translationY(0f)
                             .setDuration(Motion.duration(220)).start();
                 }
-                refreshRootState();
+                host.refreshStats();
+                refreshRootState(false);
                 host.snack("已开启 root 增强");
             });
         });
     }
 
     private void showRootEnabled() {
+        boolean known = com.dsh.gamedock.core.RootBridge.isKnown();
         boolean rooted = com.dsh.gamedock.core.RootBridge.cached();
         boolean real = Prefs.get().realUsage();
-        String body = "Root 状态：" + (rooted ? "已授权" : "未授权")
-                + "\n• 后台进程兜底探测：" + (rooted ? "已启用（无 LSPosed 时生效）" : "需要 Root")
+        String rootLabel = !known ? "检测中" : (rooted ? "已授权" : "未授权");
+        String body = "Root 状态：" + rootLabel
+                + "\n• 后台进程探测：优先 UsagePlus 系统模块，未在线时走 Root 兜底"
                 + "\n• 统计页 UsagePlus 对照：" + (real ? "已开启" : "未开启")
-                + "\n• 支持一键授予追踪权限，以及系统进程页 Root 备用通道"
-                + "\n\n在下方「Root 增强」卡片中可以操作或随时关闭。";
+                + "\n• 支持一键授予追踪/保活/通知权限，以及系统进程 Root 备用通道"
+                + "\n\n在下方「Root 增强」卡片中可以查看实时状态、直达系统进程或随时关闭。";
         new M3Dialog((Activity) getContext(), theme, "已开启 Root 增强", body, "关闭", "好", null).show();
     }
 
@@ -1289,24 +1294,33 @@ public final class SettingsPage extends FrameLayout {
 
         RowRef root = statusRow(card, Icons.of("verified"), "Root 权限",
                 "进程兜底探测、一键授权与 UsagePlus 对照 · 点按重测", "", false, () -> {
-                    if (rootStatusText != null) rootStatusText.setText("检测中…");
+                    if (rootStatusText != null) {
+                        rootStatusText.setText("检测中…");
+                        rootStatusText.setTextColor(theme.onSurfaceVariant);
+                    }
                     IO.execute(() -> {
                         com.dsh.gamedock.core.RootBridge.probe();
                         post(() -> {
-                            if (isAttachedToWindow()) refreshRootState();
+                            if (!isAttachedToWindow()) return;
+                            host.refreshStats();
+                            refreshRootState(true);
                         });
                     });
                 });
         rootStatusText = root.status;
         addDivider(card);
 
-        RowRef probe = statusRow(card, Icons.of("bolt"), "后台进程兜底探测",
-                "无 LSPosed 模块时用 Root 判游戏存活与小窗可见性，防误停漏停", "", false, null);
+        RowRef probe = statusRow(card, Icons.of("bolt"), "后台进程探测",
+                "优先 UsagePlus 系统模块，未在线时走 Root 判进程存活与小窗可见性", "", false, null);
         rootProbeStatusText = probe.status;
         addDivider(card);
 
-        RowRef grant = statusRow(card, Icons.of("lock"), "一键授予追踪权限",
-                "通过 Root 直接授予「使用情况访问」与「忽略电池优化」", "", false,
+        statusRow(card, Icons.of("grid"), "系统进程",
+                "查看系统级运行进程（模块优先 / Root ps 备用）", "", true, host::openSysProc);
+        addDivider(card);
+
+        RowRef grant = statusRow(card, Icons.of("lock"), "一键授予追踪与保活权限",
+                "授予使用情况访问、后台保活/电池白名单与通知权限", "", false,
                 this::grantPermissionsWithRoot);
         rootGrantStatusText = grant.status;
         addDivider(card);
@@ -1315,18 +1329,20 @@ public final class SettingsPage extends FrameLayout {
         realUsageSwitch.setOnCheckedChange(on -> {
             Prefs.get().setRealUsage(on);
             com.dsh.gamedock.core.RealUsage.invalidate();
-            refreshRootState();
+            host.refreshStats();
+            refreshRootState(on);
         });
         card.addView(toggleRow(context, Icons.of("timer"), "统计页 UsagePlus 对照",
-                "在统计页总时长卡片下展示 UsagePlus 同期亮屏解锁时长对照", realUsageSwitch),
+                "在统计页总时长卡片下展示 UsagePlus 同期时长与逐游戏明细对照", realUsageSwitch),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT));
         addDivider(card);
 
         RowRef up = statusRow(card, Icons.of("sync"), "UsagePlus 状态",
-                "com.dsh.usageplus · 点按刷新今日读数", "", false, () -> {
+                "com.dsh.usageplus · 点按强制刷新今日读数并同步统计页", "", false, () -> {
                     com.dsh.gamedock.core.RealUsage.invalidate();
-                    refreshRootState();
+                    host.refreshStats();
+                    refreshRootState(true);
                 });
         usagePlusStatusText = up.status;
         addDivider(card);
@@ -1346,24 +1362,29 @@ public final class SettingsPage extends FrameLayout {
     private void grantPermissionsWithRoot() {
         final Context context = getContext();
         final Context app = context.getApplicationContext();
-        if (rootGrantStatusText != null) rootGrantStatusText.setText("授权中…");
+        if (rootGrantStatusText != null) {
+            rootGrantStatusText.setText("授权中…");
+            rootGrantStatusText.setTextColor(theme.onSurfaceVariant);
+        }
         IO.execute(() -> {
-            boolean ok = com.dsh.gamedock.core.RootBridge.grantTrackingPermissions(app);
-            boolean usageOk = UsageAccess.has(app);
-            boolean batteryOk = isBatteryExempt(app);
+            com.dsh.gamedock.core.RootBridge.GrantResult r =
+                    com.dsh.gamedock.core.RootBridge.grantTrackingPermissions(app);
             post(() -> {
                 if (!isAttachedToWindow()) return;
-                refreshRootState();
                 refreshState();
-                if (usageOk && Prefs.get().autoTrack()) {
+                if (r.usageGranted && Prefs.get().autoTrack()) {
                     com.dsh.gamedock.track.GameWatchService.start(app);
                 }
-                if (ok && usageOk && batteryOk) {
-                    host.snack("已通过 Root 授予使用情况访问与忽略电池优化");
-                } else if (ok && usageOk) {
+                if (!r.suOk) {
+                    host.snack("Root 授权未生效，请确认已给游戏坞 Root 权限");
+                } else if (r.usageGranted && r.batteryExempt && r.notificationsGranted) {
+                    host.snack("已通过 Root 授予使用情况、后台保活与通知权限");
+                } else if (r.usageGranted && r.batteryExempt) {
+                    host.snack("已授予使用情况与电池白名单，通知权限可按需开启");
+                } else if (r.usageGranted) {
                     host.snack("已授予使用情况访问，电池白名单可再确认");
                 } else {
-                    host.snack("Root 授权未生效，请确认已给游戏坞 Root 权限");
+                    host.snack("Root 命令已执行，请检查系统是否拦截了使用情况权限");
                 }
             });
         });
@@ -1375,73 +1396,118 @@ public final class SettingsPage extends FrameLayout {
                 "取消", "关闭", () -> {
                     Prefs.get().setRootEnhance(false);
                     Prefs.get().setRealUsage(false);
+                    com.dsh.gamedock.core.RootBridge.resetCache();
                     com.dsh.gamedock.core.RealUsage.invalidate();
+                    host.refreshStats();
                     if (realUsageSwitch != null) realUsageSwitch.setChecked(false, false);
                     if (rootSection != null) rootSection.setVisibility(View.GONE);
                     host.snack("已关闭 Root 增强");
                 }).show();
     }
 
-    private static boolean isBatteryExempt(Context context) {
-        try {
-            android.os.PowerManager pm = (android.os.PowerManager)
-                    context.getSystemService(Context.POWER_SERVICE);
-            return pm != null && pm.isIgnoringBatteryOptimizations(context.getPackageName());
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    /** Root 状态、权限状态与 UsagePlus 数据放后台查询，算完回主线程。 */
-    private void refreshRootState() {
+    /** Root 状态、进程探测通道、权限状态与 UsagePlus 数据放后台查询，算完回主线程。 */
+    private void refreshRootState(final boolean forceUsage) {
         if (rootStatusText == null) return;
+        final int token = ++rootRefreshToken;
         final Context context = getContext();
-        boolean rooted = com.dsh.gamedock.core.RootBridge.cached();
-        rootStatusText.setText(rooted ? "已授权" : "未授权");
-        rootStatusText.setTextColor(rooted ? theme.success : theme.error);
-        if (rootProbeStatusText != null) {
-            rootProbeStatusText.setText(rooted ? "已启用" : "需要 root");
-            rootProbeStatusText.setTextColor(rooted ? theme.success : theme.onSurfaceVariant);
-        }
-        if (rootGrantStatusText != null) {
-            boolean allGranted = UsageAccess.has(context) && isBatteryExempt(context);
-            rootGrantStatusText.setText(allGranted ? "已就绪" : (rooted ? "点按授权" : "需要 root"));
-            rootGrantStatusText.setTextColor(allGranted ? theme.success
-                    : (rooted ? theme.primary : theme.onSurfaceVariant));
-        }
-        if (realUsageSwitch != null) realUsageSwitch.setEnabled(rooted);
-
+        final boolean known = com.dsh.gamedock.core.RootBridge.isKnown();
+        final boolean rootedCached = com.dsh.gamedock.core.RootBridge.cached();
         final boolean installed = com.dsh.gamedock.core.RealUsage.installed(context);
         final boolean enabled = Prefs.get().realUsage();
-        if (!installed) {
-            usagePlusStatusText.setText("未安装");
-            usagePlusStatusText.setTextColor(theme.onSurfaceVariant);
-            return;
+
+        if (!known) {
+            rootStatusText.setText("检测中…");
+            rootStatusText.setTextColor(theme.onSurfaceVariant);
+        } else {
+            rootStatusText.setText(rootedCached ? "已授权" : "未授权");
+            rootStatusText.setTextColor(rootedCached ? theme.success : theme.error);
         }
-        if (!rooted || !enabled) {
-            usagePlusStatusText.setText(enabled ? "需要 root" : "已关闭");
-            usagePlusStatusText.setTextColor(theme.onSurfaceVariant);
-            return;
+        if (rootGrantStatusText != null) {
+            boolean allGranted = UsageAccess.has(context)
+                    && UsageAccess.ignoringBatteryOptimization(context)
+                    && UsageAccess.notificationsEnabled(context);
+            rootGrantStatusText.setText(allGranted ? "已就绪"
+                    : (!known ? "检测中…" : (rootedCached ? "点按授权" : "需要 root")));
+            rootGrantStatusText.setTextColor(allGranted ? theme.success
+                    : (known && rootedCached ? theme.primary : theme.onSurfaceVariant));
         }
-        usagePlusStatusText.setText("读取中…");
+        if (realUsageSwitch != null) {
+            realUsageSwitch.setChecked(enabled, false);
+            realUsageSwitch.setEnabled(installed || enabled);
+        }
+        if (usagePlusStatusText != null) {
+            if (!installed) {
+                usagePlusStatusText.setText("未安装");
+                usagePlusStatusText.setTextColor(theme.onSurfaceVariant);
+            } else if (!enabled) {
+                usagePlusStatusText.setText("已关闭");
+                usagePlusStatusText.setTextColor(theme.onSurfaceVariant);
+            } else {
+                usagePlusStatusText.setText("读取中…");
+                usagePlusStatusText.setTextColor(theme.onSurfaceVariant);
+            }
+        }
+
         final Context app = context.getApplicationContext();
         IO.execute(() -> {
-            java.util.Map<String, Long> map = com.dsh.gamedock.core.RealUsage.today(app);
-            long total = 0L;
-            for (Long v : map.values()) total += v == null ? 0L : v;
-            final String text = map.isEmpty()
-                    ? (com.dsh.gamedock.core.RealUsage.lastError().isEmpty()
-                    ? "暂无数据" : com.dsh.gamedock.core.RealUsage.lastError())
-                    : "今日 " + TimeText.compact(total);
-            final boolean ok = !map.isEmpty();
+            final boolean rooted = com.dsh.gamedock.core.RootBridge.available();
+            final boolean moduleOnline = com.dsh.gamedock.core.ProcBridge.isModuleOnline(app);
+            final com.dsh.gamedock.core.RealUsage.QueryResult usageRes =
+                    (installed && enabled)
+                            ? com.dsh.gamedock.core.RealUsage.queryToday(app, forceUsage)
+                            : null;
             post(() -> {
+                if (token != rootRefreshToken) return;
                 if (context instanceof Activity) {
                     Activity a = (Activity) context;
                     if (a.isFinishing() || a.isDestroyed()) return;
                 }
+                if (rootStatusText == null) return;
+                rootStatusText.setText(rooted ? "已授权" : "未授权");
+                rootStatusText.setTextColor(rooted ? theme.success : theme.error);
+                if (rootProbeStatusText != null) {
+                    if (moduleOnline) {
+                        rootProbeStatusText.setText(rooted ? "模块在线 · Root 待命" : "模块在线");
+                        rootProbeStatusText.setTextColor(theme.success);
+                    } else if (rooted) {
+                        rootProbeStatusText.setText("Root 兜底");
+                        rootProbeStatusText.setTextColor(theme.success);
+                    } else {
+                        rootProbeStatusText.setText("需要 root");
+                        rootProbeStatusText.setTextColor(theme.onSurfaceVariant);
+                    }
+                }
+                if (rootGrantStatusText != null) {
+                    boolean all = UsageAccess.has(context)
+                            && UsageAccess.ignoringBatteryOptimization(context)
+                            && UsageAccess.notificationsEnabled(context);
+                    rootGrantStatusText.setText(all ? "已就绪" : (rooted ? "点按授权" : "需要 root"));
+                    rootGrantStatusText.setTextColor(all ? theme.success
+                            : (rooted ? theme.primary : theme.onSurfaceVariant));
+                }
+                if (realUsageSwitch != null) {
+                    realUsageSwitch.setEnabled(installed || enabled);
+                }
                 if (usagePlusStatusText == null) return;
-                usagePlusStatusText.setText(text);
-                usagePlusStatusText.setTextColor(ok ? theme.success : theme.onSurfaceVariant);
+                if (!installed) {
+                    usagePlusStatusText.setText("未安装");
+                    usagePlusStatusText.setTextColor(theme.onSurfaceVariant);
+                } else if (!enabled) {
+                    usagePlusStatusText.setText("已关闭");
+                    usagePlusStatusText.setTextColor(theme.onSurfaceVariant);
+                } else if (usageRes != null && usageRes.ok) {
+                    long total = 0L;
+                    for (Long v : usageRes.data.values()) total += v == null ? 0L : v;
+                    String via = usageRes.viaBinder ? " · 直连" : "";
+                    usagePlusStatusText.setText(total > 0L
+                            ? "今日 " + TimeText.compact(total) + via
+                            : "今日暂无记录" + via);
+                    usagePlusStatusText.setTextColor(total > 0L ? theme.success : theme.onSurfaceVariant);
+                } else {
+                    String err = usageRes == null || usageRes.error.isEmpty() ? "读取失败" : usageRes.error;
+                    usagePlusStatusText.setText(err);
+                    usagePlusStatusText.setTextColor(theme.error);
+                }
             });
         });
     }
@@ -1513,6 +1579,9 @@ public final class SettingsPage extends FrameLayout {
         if (liveSwitch != null) liveSwitch.setChecked(Prefs.get().liveNotification(), false);
         if (themeSegmented != null && !themeSlidePending) {
             themeSegmented.setSelected(Prefs.get().themeMode());
+        }
+        if (subPage == 4 && Prefs.get().rootEnhance()) {
+            refreshRootState(false);
         }
 
         final boolean needNews = newsUnreadStatus != null;

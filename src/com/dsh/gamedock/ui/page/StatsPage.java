@@ -77,16 +77,26 @@ public final class StatsPage extends FrameLayout {
     private final HourBars hourBars;
     private final View emptyState;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService realExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "stats-real-usage");
+        t.setDaemon(true);
+        return t;
+    });
 
     private StatRange range = StatRange.WEEK;
     private int loadToken;
+    private int realLoadToken;
     /** 统计查询缓存：切页/返回时 30 秒内复用，避免每次全量查询。 */
     private static final long CACHE_MS = 30_000L;
     private Stats cached;
+    private Stats currentStats;
     private long cachedAt;
     private StatRange cachedRange;
-    private long cachedRealUsageMs = -1L;
-    private boolean lastRealUsageOn;
+    private com.dsh.gamedock.core.RealUsage.QueryResult lastRealResult;
+    private long lastRealSumMs = -1L;
+    private StatRange lastRealRange;
+    private boolean realLoading;
+    private final java.util.List<RealRow> lastRealRows = new java.util.ArrayList<>();
     /** 列表签名：数据没变就不重建行。 */
     private String listSignature = "";
     /** 上一次「游戏排行」的顺序（pkg → 序号），用于切换排序时的位移动画。 */
@@ -215,10 +225,20 @@ public final class StatsPage extends FrameLayout {
 
         realUsageBadge = Ui.text(context, "", com.dsh.gamedock.ui.M3E.LABEL_SMALL,
                 theme.onSurfaceVariant, Typeface.NORMAL);
+        realUsageBadge.setBackground(Ui.rounded(context,
+                Theme.alpha(theme.surfaceContainerHighest, theme.dark ? 0.65f : 0.85f),
+                com.dsh.gamedock.ui.M3E.SHAPE_S));
+        realUsageBadge.setPadding(Ui.dp(context, 10), Ui.dp(context, 6),
+                Ui.dp(context, 10), Ui.dp(context, 6));
+        realUsageBadge.setClickable(true);
+        realUsageBadge.setFocusable(true);
+        Ui.setRipple(realUsageBadge, theme, com.dsh.gamedock.ui.M3E.SHAPE_S);
+        Ui.pressScale(realUsageBadge);
+        realUsageBadge.setOnClickListener(v -> onRealUsageBadgeTap());
         realUsageBadge.setVisibility(View.GONE);
         LinearLayout.LayoutParams realLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        realLp.topMargin = Ui.dp(context, 8);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        realLp.topMargin = Ui.dp(context, 10);
         summary.addView(realUsageBadge, realLp);
 
         content.addView(summary, new LinearLayout.LayoutParams(
@@ -764,6 +784,7 @@ public final class StatsPage extends FrameLayout {
 
     public void dispose() {
         executor.shutdownNow();
+        realExecutor.shutdownNow();
     }
 
     public void setInsets(int top, int bottom) {
@@ -853,26 +874,41 @@ public final class StatsPage extends FrameLayout {
         });
     }
 
+    private static final class RealRow {
+        final String title;
+        final long localMs;
+        final long realMs;
+
+        RealRow(String title, long localMs, long realMs) {
+            this.title = title;
+            this.localMs = localMs;
+            this.realMs = realMs;
+        }
+    }
+
     public void invalidateData() {
         cached = null;
-        cachedRealUsageMs = -1L;
+        realLoadToken++;
+        realLoading = false;
+        lastRealResult = null;
+        lastRealSumMs = -1L;
+        lastRealRange = null;
+        lastRealRows.clear();
+        com.dsh.gamedock.core.RealUsage.invalidate();
         listSignature = "";
         monthlyLoaded = false;
     }
 
     private void load(boolean animate) {
         final StatRange target = range;
-        final boolean wantReal = com.dsh.gamedock.data.Prefs.get().rootEnhance()
-                && com.dsh.gamedock.data.Prefs.get().realUsage();
         Stats hit = cached;
         if (!animate && hit != null && cachedRange == target
-                && wantReal == lastRealUsageOn
                 && System.currentTimeMillis() - cachedAt < CACHE_MS) {
-            apply(hit, false, cachedRealUsageMs);
+            apply(hit, false);
+            syncRealUsage(hit, false);
             return;
         }
         final int token = ++loadToken;
-        final Context app = getContext().getApplicationContext();
         executor.execute(() -> {
             Stats stats;
             try {
@@ -880,35 +916,198 @@ public final class StatsPage extends FrameLayout {
             } catch (Throwable t) {
                 stats = null;
             }
-            long realMs = -1L;
-            if (stats != null && wantReal) {
-                try {
-                    java.util.Map<String, Long> realMap = com.dsh.gamedock.core.RealUsage.range(
-                            app, stats.frame.start, stats.frame.end);
-                    if (!realMap.isEmpty()) {
-                        java.util.Set<String> tracked = host.repo().trackablePackages();
-                        long sum = 0L;
-                        for (String pkg : tracked) {
-                            Long v = realMap.get(pkg);
-                            if (v != null && v > 0) sum += v;
-                        }
-                        if (sum > 0) realMs = sum;
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
             final Stats result = stats;
-            final long finalRealMs = realMs;
             post(() -> {
                 if (token != loadToken || result == null) return;
                 cached = result;
                 cachedAt = System.currentTimeMillis();
                 cachedRange = result.frame.range;
-                cachedRealUsageMs = finalRealMs;
-                lastRealUsageOn = wantReal;
-                apply(result, animate, finalRealMs);
+                apply(result, animate);
+                syncRealUsage(result, false);
             });
         });
+    }
+
+    /** 独立后台线程拉取 UsagePlus 同期对照：不阻塞本地统计渲染，失败可点按重试，永不卡死旧缓存。 */
+    private void syncRealUsage(final Stats stats, final boolean forceRefresh) {
+        if (stats == null) return;
+        currentStats = stats;
+        boolean wantReal = com.dsh.gamedock.data.Prefs.get().rootEnhance()
+                && com.dsh.gamedock.data.Prefs.get().realUsage();
+        if (!wantReal) {
+            realLoadToken++;
+            realLoading = false;
+            lastRealResult = null;
+            lastRealSumMs = -1L;
+            lastRealRange = null;
+            lastRealRows.clear();
+            realUsageBadge.setVisibility(View.GONE);
+            return;
+        }
+        if (!forceRefresh && lastRealResult != null && lastRealResult.ok
+                && lastRealRange == stats.frame.range
+                && System.currentTimeMillis() - lastRealResult.fetchedAt < CACHE_MS) {
+            realLoadToken++;
+            realLoading = false;
+            renderRealUsageBadge(stats, lastRealResult, lastRealSumMs);
+            return;
+        }
+        final int token = ++realLoadToken;
+        realLoading = true;
+        realUsageBadge.setText("UsagePlus 同期对照 · 读取中…");
+        realUsageBadge.setTextColor(theme.onSurfaceVariant);
+        realUsageBadge.setVisibility(View.VISIBLE);
+
+        final Context app = getContext().getApplicationContext();
+        final StatRange targetRange = stats.frame.range;
+        realExecutor.execute(() -> {
+            com.dsh.gamedock.core.RealUsage.QueryResult res =
+                    com.dsh.gamedock.core.RealUsage.query(app, stats.frame.start, stats.frame.end, forceRefresh);
+            long sum = 0L;
+            java.util.List<RealRow> rows = new java.util.ArrayList<>();
+            if (res.ok && !res.data.isEmpty()) {
+                java.util.Map<String, Long> localByPkg = new java.util.HashMap<>();
+                java.util.Map<String, String> titleByPkg = new java.util.HashMap<>();
+                for (GameStat gs : stats.games) {
+                    localByPkg.put(gs.game.pkg, gs.totalMs);
+                    titleByPkg.put(gs.game.pkg, gs.game.title);
+                }
+                // 与 LibraryRepository.stats() 保持完全同口径：所有已安装、未隐藏的移动端游戏。
+                java.util.Set<String> pkgs = new java.util.LinkedHashSet<>(localByPkg.keySet());
+                for (com.dsh.gamedock.core.Game g : host.repo().allGames()) {
+                    if (g.installed && !g.hidden && !g.isPc()) {
+                        pkgs.add(g.pkg);
+                        titleByPkg.put(g.pkg, g.title);
+                    }
+                }
+                for (String pkg : pkgs) {
+                    long local = localByPkg.containsKey(pkg) ? localByPkg.get(pkg) : 0L;
+                    long real = res.data.containsKey(pkg) ? res.data.get(pkg) : 0L;
+                    if (real > 0L) sum += real;
+                    if (local > 0L || real > 0L) {
+                        String title = titleByPkg.containsKey(pkg) ? titleByPkg.get(pkg) : pkg;
+                        rows.add(new RealRow(title, local, real));
+                    }
+                }
+                java.util.Collections.sort(rows, (a, b) ->
+                        Long.compare(Math.max(b.localMs, b.realMs), Math.max(a.localMs, a.realMs)));
+            }
+            final long finalSum = sum;
+            final java.util.List<RealRow> finalRows = rows;
+            post(() -> {
+                if (token != realLoadToken || range != targetRange) return;
+                realLoading = false;
+                lastRealResult = res;
+                lastRealSumMs = finalSum;
+                lastRealRange = targetRange;
+                lastRealRows.clear();
+                lastRealRows.addAll(finalRows);
+                renderRealUsageBadge(stats, res, finalSum);
+            });
+        });
+    }
+
+    private void renderRealUsageBadge(Stats stats, com.dsh.gamedock.core.RealUsage.QueryResult res,
+                                      long realSumMs) {
+        if (res == null || !res.ok) {
+            String err = (res == null || res.error.isEmpty()) ? "无法读取" : res.error;
+            realUsageBadge.setText("UsagePlus 对照 · " + err + "（点按重试）");
+            realUsageBadge.setTextColor(theme.error);
+            realUsageBadge.setVisibility(View.VISIBLE);
+            return;
+        }
+        if (realSumMs <= 0L) {
+            realUsageBadge.setText("UsagePlus 同期对照 · 本周期暂无记录（点按刷新）");
+            realUsageBadge.setTextColor(theme.onSurfaceVariant);
+            realUsageBadge.setVisibility(View.VISIBLE);
+            return;
+        }
+        long delta = realSumMs - stats.totalMs;
+        String diff = Math.abs(delta) < 60_000L
+                ? "基本一致"
+                : (delta > 0 ? "+" : "-") + TimeText.compact(Math.abs(delta));
+        realUsageBadge.setText("UsagePlus 同期 · " + TimeText.compact(realSumMs)
+                + "（" + diff + "） · 查看明细");
+        realUsageBadge.setTextColor(theme.primary);
+        realUsageBadge.setVisibility(View.VISIBLE);
+    }
+
+    private void onRealUsageBadgeTap() {
+        if (realLoading || currentStats == null) return;
+        if (lastRealResult == null || !lastRealResult.ok || lastRealSumMs <= 0L) {
+            invalidateData();
+            load(false);
+            return;
+        }
+        openRealUsageSheet();
+    }
+
+    private void openRealUsageSheet() {
+        final Stats stats = currentStats;
+        final com.dsh.gamedock.core.RealUsage.QueryResult res = lastRealResult;
+        if (stats == null || res == null) return;
+        Context ctx = getContext();
+        com.dsh.gamedock.ui.widget.Sheet sheet =
+                new com.dsh.gamedock.ui.widget.Sheet(ctx, theme, "UsagePlus 同期对照");
+        LinearLayout box = sheet.content();
+
+        String via = res.viaBinder ? "Binder 直连" : "Root 通道";
+        TextView spanTv = Ui.text(ctx, stats.frame.caption + "（" + stats.frame.span + "） · " + via,
+                12f, theme.onSurfaceVariant, Typeface.NORMAL);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.bottomMargin = Ui.dp(ctx, 10);
+        box.addView(spanTv, slp);
+
+        long delta = lastRealSumMs - stats.totalMs;
+        String diffStr = Math.abs(delta) < 60_000L
+                ? "与本机基本一致"
+                : (delta > 0 ? "UsagePlus 多 " : "本机多 ") + TimeText.compact(Math.abs(delta));
+        LinearLayout sumCard = Ui.column(ctx);
+        sumCard.setBackground(Ui.rounded(ctx, theme.surfaceContainerHigh, Ui.RADIUS_CARD));
+        sumCard.setPadding(Ui.dp(ctx, 14), Ui.dp(ctx, 12), Ui.dp(ctx, 14), Ui.dp(ctx, 12));
+        sumCard.addView(Ui.text(ctx, "本机统计：" + TimeText.precise(stats.totalMs)
+                + "   |   UsagePlus：" + TimeText.precise(lastRealSumMs),
+                12.5f, theme.onSurface, Typeface.BOLD));
+        TextView diffTv = Ui.text(ctx, diffStr + "（小窗覆盖或 30 秒内短启动会造成正常口径差异）",
+                11.5f, theme.onSurfaceVariant, Typeface.NORMAL);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlp.topMargin = Ui.dp(ctx, 4);
+        sumCard.addView(diffTv, dlp);
+        LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sclp.bottomMargin = Ui.dp(ctx, 10);
+        box.addView(sumCard, sclp);
+
+        int limit = Math.min(lastRealRows.size(), 12);
+        for (int i = 0; i < limit; i++) {
+            RealRow r = lastRealRows.get(i);
+            if (i > 0) box.addView(Ui.divider(ctx, theme));
+            long d = r.realMs - r.localMs;
+            String st = Math.abs(d) < 60_000L ? "一致"
+                    : (d > 0 ? "+" : "-") + TimeText.compact(Math.abs(d));
+            com.dsh.gamedock.ui.widget.ListRow lr = new com.dsh.gamedock.ui.widget.ListRow(ctx, theme)
+                    .title(r.title)
+                    .subtitle("本机 " + (r.localMs > 0 ? TimeText.compact(r.localMs) : "0 分")
+                            + " · UsagePlus " + (r.realMs > 0 ? TimeText.compact(r.realMs) : "0 分"))
+                    .status(st, Math.abs(d) < 60_000L ? theme.success : theme.onSurfaceVariant);
+            box.addView(lr, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        M3Button refreshBtn = new M3Button(ctx, theme, "立即刷新对照数据", Icons.of("refresh"), M3Button.TONAL);
+        refreshBtn.setOnClickListener(v -> {
+            sheet.dismiss();
+            invalidateData();
+            load(false);
+        });
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = Ui.dp(ctx, 14);
+        box.addView(refreshBtn, blp);
+
+        sheet.show();
     }
 
     /** 对比行的数值：右对齐、固定宽度，两行数字不会左右乱跳。 */
@@ -943,8 +1142,9 @@ public final class StatsPage extends FrameLayout {
         return row;
     }
 
-    private void apply(Stats stats, boolean animate, long realUsageMs) {
+    private void apply(Stats stats, boolean animate) {
         if (stats.frame.range != range) return;
+        currentStats = stats;
         long shown = stats.totalMs;
         if (animate) {
             if (totalAnimator != null) totalAnimator.cancel();
@@ -963,16 +1163,6 @@ public final class StatsPage extends FrameLayout {
             topText.setVisibility(View.VISIBLE);
         } else {
             topText.setVisibility(View.GONE);
-        }
-        if (realUsageMs > 0) {
-            long delta = realUsageMs - stats.totalMs;
-            String diff = Math.abs(delta) < 60_000L
-                    ? "与本机记录基本一致"
-                    : (delta > 0 ? "+" : "-") + TimeText.compact(Math.abs(delta));
-            realUsageBadge.setText("UsagePlus 同期对照 · " + TimeText.compact(realUsageMs) + "（" + diff + "）");
-            realUsageBadge.setVisibility(View.VISIBLE);
-        } else {
-            realUsageBadge.setVisibility(View.GONE);
         }
 
         streakText.setText(stats.currentStreak + " 天");

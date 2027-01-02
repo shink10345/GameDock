@@ -98,5 +98,8 @@ public interface Host {
     /** 从 设置 → 记录 返回统计页。 */
     void openStats();
 
+    /** 通知统计页清空缓存并刷新（如切换 UsagePlus 对照或 Root 增强后）。 */
+    void refreshStats();
+
     boolean usageGranted();
 }

@@ -644,8 +644,9 @@ public final class MainActivity extends Activity implements Host {
         applyPageInsets();
     }
 
-    /** 数据写入后：清掉统计页缓存，若正停留在统计页则立即重查。 */
-    private void refreshStats() {
+    /** 数据写入或对照开关变更后：清掉统计页缓存，若正停留在统计页则立即重查。 */
+    @Override
+    public void refreshStats() {
         if (statsPage == null) return;
         statsPage.invalidateData();
         if (current == TAB_STATS) statsPage.onShown();

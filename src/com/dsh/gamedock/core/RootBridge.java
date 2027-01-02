@@ -1,6 +1,10 @@
 package com.dsh.gamedock.core;
 
 import android.content.Context;
+import android.os.Build;
+import android.os.SystemClock;
+
+import com.dsh.gamedock.track.UsageAccess;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -11,13 +15,37 @@ import java.util.regex.Pattern;
  *
  * <p>实际用途：
  * 1) 无 LSPosed 模块时为计时服务提供进程存活/前台可见性兜底探测；
- * 2) 一键授予「使用情况访问」与「忽略电池优化」后台权限；
+ * 2) 一键授予「使用情况访问」「后台保活/电池白名单」与通知权限；
  * 3) 系统进程调试页的 {@code ps} 备用通道与 UsagePlus 真实时长对照读取。</p>
  */
 public final class RootBridge {
 
+    public static final class GrantResult {
+        public final boolean suOk;
+        public final boolean usageGranted;
+        public final boolean batteryExempt;
+        public final boolean notificationsGranted;
+
+        GrantResult(boolean suOk, boolean usageGranted,
+                    boolean batteryExempt, boolean notificationsGranted) {
+            this.suOk = suOk;
+            this.usageGranted = usageGranted;
+            this.batteryExempt = batteryExempt;
+            this.notificationsGranted = notificationsGranted;
+        }
+    }
+
     private static final Pattern SAFE_PKG = Pattern.compile("^[A-Za-z0-9._]+$");
+    /** 失败结果短暂冷却 60 秒，避免后台轮询高频反复拉起 su；手动 probe() 不受限制。 */
+    private static final long NEGATIVE_TTL_MS = 60_000L;
+
     private static volatile Boolean cached;
+    private static volatile long cachedAt;
+
+    /** 是否已至少探测过一次（主线程安全）。 */
+    public static boolean isKnown() {
+        return cached != null;
+    }
 
     /** 只读缓存，不触发 su（主线程安全）。 */
     public static boolean cached() {
@@ -25,38 +53,64 @@ public final class RootBridge {
         return v != null && v;
     }
 
-    /** 是否已获取 root（带缓存，探测有开销）。 */
-    public static boolean available() {
-        Boolean v = cached;
-        if (v == null) return probe();
-        return v;
+    /** 清空探测缓存（关闭 Root 增强时调用）。 */
+    public static void resetCache() {
+        cached = null;
+        cachedAt = 0L;
     }
 
-    /** 强制重新探测（用户刚授权 root 时可以调）。 */
+    /** 是否已获取 root（带缓存；失败结果 60 秒后自动重测，防止临时超时后永久卡在未授权）。 */
+    public static boolean available() {
+        Boolean v = cached;
+        if (v != null) {
+            if (v) return true;
+            if (SystemClock.elapsedRealtime() - cachedAt < NEGATIVE_TTL_MS) return false;
+        }
+        return probe();
+    }
+
+    /** 强制重新探测（用户刚授权 root 时调用）。 */
     public static boolean probe() {
         String out = exec("id", 3);
         boolean ok = out != null && out.contains("uid=0");
         cached = ok;
+        cachedAt = SystemClock.elapsedRealtime();
         return ok;
     }
 
     /**
-     * 一键授予游戏坞后台计时所需的两项系统权限：
+     * 一键授予游戏坞后台计时与保活所需的系统权限：
      * 1) 使用情况访问（GET_USAGE_STATS）；
-     * 2) 忽略电池优化白名单（deviceidle whitelist）。
-     *
-     * @return true 表示 su 执行成功（调用方应再以系统 API 复核生效状态）
+     * 2) 允许后台运行（RUN_ANY_IN_BACKGROUND）与忽略电池优化白名单；
+     * 3) Android 13+ 通知权限（POST_NOTIFICATIONS，供实时游玩通知与提醒使用）。
      */
-    public static boolean grantTrackingPermissions(Context context) {
-        if (context == null) return false;
+    public static GrantResult grantTrackingPermissions(Context context) {
+        if (context == null) return new GrantResult(false, false, false, false);
         String pkg = context.getPackageName();
-        if (pkg == null || !SAFE_PKG.matcher(pkg).matches()) return false;
-        if (!available()) return false;
-        String cmd = "appops set " + pkg + " GET_USAGE_STATS allow"
-                + " && dumpsys deviceidle whitelist +" + pkg
-                + " && echo GD_GRANT_OK";
-        String out = exec(cmd, 5);
-        return out != null && out.contains("GD_GRANT_OK");
+        if (pkg == null || !SAFE_PKG.matcher(pkg).matches()) {
+            return new GrantResult(false, false, false, false);
+        }
+        if (!probe()) {
+            return new GrantResult(false, UsageAccess.has(context),
+                    UsageAccess.ignoringBatteryOptimization(context),
+                    UsageAccess.notificationsEnabled(context));
+        }
+        StringBuilder cmd = new StringBuilder();
+        cmd.append("appops set ").append(pkg).append(" GET_USAGE_STATS allow 2>/dev/null; ");
+        cmd.append("appops set ").append(pkg).append(" RUN_ANY_IN_BACKGROUND allow 2>/dev/null; ");
+        cmd.append("dumpsys deviceidle whitelist +").append(pkg).append(" >/dev/null 2>&1; ");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            cmd.append("pm grant ").append(pkg)
+                    .append(" android.permission.POST_NOTIFICATIONS 2>/dev/null; ");
+        }
+        cmd.append("echo GD_GRANT_OK");
+        String out = exec(cmd.toString(), 6);
+        boolean suOk = out != null && out.contains("GD_GRANT_OK");
+        return new GrantResult(
+                suOk,
+                UsageAccess.has(context),
+                UsageAccess.ignoringBatteryOptimization(context),
+                UsageAccess.notificationsEnabled(context));
     }
 
     /** 以 root 执行单条受控命令，超时强制销毁并返回 null。 */
