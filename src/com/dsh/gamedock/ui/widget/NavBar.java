@@ -123,7 +123,8 @@ public final class NavBar extends FrameLayout {
         float screenDp = getResources().getDisplayMetrics().widthPixels / Math.max(1f, density);
         float itemDp = (screenDp - sideMarginDp * 2f) / Math.max(1, icons.length);
         float heightScale = (topPadDp + 62 + INNER_BOTTOM_DP) / 76f;
-        float widthScale = itemDp / 110f;
+        float idealItemDp = icons.length >= 4 ? 86f : 110f;
+        float widthScale = itemDp / idealItemDp;
         float newScale = Math.max(0.82f, Math.min(1.2f, Math.min(heightScale, widthScale)));
         // 标签文字用 sp：系统字体放大时必须给足高度，否则会上下被裁。
         // 注意 textHeight 返回的是 px，这里要换算成 dp 再参与布局（直接当 dp 会把底栏撑高一倍多）。

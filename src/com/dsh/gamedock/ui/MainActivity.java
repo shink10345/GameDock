@@ -37,6 +37,7 @@ import com.dsh.gamedock.track.StoreUpdateChecker;
 import com.dsh.gamedock.track.UpdateCenter;
 import com.dsh.gamedock.track.UsageAccess;
 import com.dsh.gamedock.ui.page.LibraryPage;
+import com.dsh.gamedock.ui.page.NewsPage;
 import com.dsh.gamedock.ui.page.SettingsPage;
 import com.dsh.gamedock.ui.page.StatsPage;
 import com.dsh.gamedock.ui.theme.Theme;
@@ -49,10 +50,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 单 Activity + 三页容器。页面自带顶栏，底部导航常驻，
- * 页面切换使用 Material fade-through 动效。
+ * 单 Activity + 四页容器（游戏库 / 资讯 / 统计 / 设置）。底部导航常驻，
+ * 页面切换使用 Material fade-through / 滑动动效。
  */
 public final class MainActivity extends Activity implements Host {
+
+    private static final int TAB_LIBRARY = 0;
+    private static final int TAB_NEWS = 1;
+    private static final int TAB_STATS = 2;
+    private static final int TAB_SETTINGS = 3;
 
     private static final int REQ_NOTIFICATIONS = 42;
     private static final int REQ_BACKUP = 1001;
@@ -72,6 +78,7 @@ public final class MainActivity extends Activity implements Host {
     private int revealTarget = -1;
     private NavBar navBar;
     private LibraryPage libraryPage;
+    private NewsPage newsPage;
     private StatsPage statsPage;
     private SettingsPage settingsPage;
     private View[] pages;
@@ -119,7 +126,7 @@ public final class MainActivity extends Activity implements Host {
         } else {
             tab = getIntent().getIntExtra("icon_tab", 0);
         }
-        buildScene(tab, -1, -1, -1, null, 0f, 0f);
+        buildScene(tab, -1, -1, -1, -1, null, 0f, 0f);
         skipFirstResumeReload = true;
         registerActiveReceiver();
         com.dsh.gamedock.track.NewsFetcher.maybeRefresh(this);
@@ -171,9 +178,10 @@ public final class MainActivity extends Activity implements Host {
      * 场景化主题切换：旧场景保持可见，新场景构建完成后用系统 CircularReveal
      * 从点击位置向外揭示，结束后移除旧场景。不截屏、不重建 Activity。
      */
-    private void buildScene(int restoreTab, int libraryY, int statsY, int settingsY,
+    private void buildScene(int restoreTab, int libraryY, int newsY, int statsY, int settingsY,
                             View oldRoot, float centerX, float centerY) {
         theme = Theme.get(this);
+        final NewsPage oldNews = newsPage;
         final StatsPage oldStats = statsPage;
         final int settingsSub = settingsPage != null ? settingsPage.subPage() : -1;
         final FrameLayout scene = new FrameLayout(this);
@@ -202,8 +210,8 @@ public final class MainActivity extends Activity implements Host {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         navBar = new NavBar(this, theme,
-                new int[]{Icons.of("gamepad"), Icons.of("stats"), Icons.of("settings")},
-                new String[]{"游戏库", "统计", "设置"}, 0, this::switchTo);
+                new int[]{Icons.of("gamepad"), Icons.of("news"), Icons.of("stats"), Icons.of("settings")},
+                new String[]{"游戏库", "资讯", "统计", "设置"}, 0, this::switchTo);
         FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         scene.addView(navBar, navLp);
@@ -212,11 +220,12 @@ public final class MainActivity extends Activity implements Host {
         libraryPage.setHeroEnabled(Prefs.get().heroEnabled());
         libraryPage.setHeroStyle(Prefs.get().heroStyle());
         contentHost.setTouchExclusion(libraryPage.heroView());
+        newsPage = new NewsPage(this, theme, "", null);
         statsPage = new StatsPage(this, this);
         settingsPage = new SettingsPage(this, this, pendingThemeModeFrom);
         pendingThemeModeFrom = -1;
         if (settingsSub > 0) settingsPage.setSubPage(settingsSub);
-        pages = new View[]{libraryPage, statsPage, settingsPage};
+        pages = new View[]{libraryPage, newsPage, statsPage, settingsPage};
         for (View page : pages) {
             contentHost.addView(page, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -237,9 +246,11 @@ public final class MainActivity extends Activity implements Host {
 
         bootstrapped = false;
         bootstrap(false);
-        if (tab == 1) statsPage.onShown();
-        else if (tab == 2) settingsPage.onShown();
+        if (tab == TAB_NEWS) newsPage.onShown();
+        else if (tab == TAB_STATS) statsPage.onShown();
+        else if (tab == TAB_SETTINGS) settingsPage.onShown();
         libraryPage.restoreScroll(libraryY);
+        newsPage.restoreScroll(newsY);
         statsPage.restoreScroll(statsY);
         settingsPage.restoreScroll(settingsY);
 
@@ -256,16 +267,17 @@ public final class MainActivity extends Activity implements Host {
             int width = scene.getWidth();
             int height = scene.getHeight();
             if (width <= 0 || height <= 0) {
-                scene.postDelayed(() -> revealScene(scene, previous, oldStats,
+                scene.postDelayed(() -> revealScene(scene, previous, oldNews, oldStats,
                         centerX, centerY), 16);
                 return;
             }
-            revealScene(scene, previous, oldStats, centerX, centerY);
+            revealScene(scene, previous, oldNews, oldStats, centerX, centerY);
         });
     }
 
     private void revealScene(final FrameLayout scene, final View oldRoot,
-                             final StatsPage oldStats, float centerX, float centerY) {
+                             final NewsPage oldNews, final StatsPage oldStats,
+                             float centerX, float centerY) {
         if (!alive() || scene.getParent() == null) return;
         int width = scene.getWidth();
         int height = scene.getHeight();
@@ -290,6 +302,7 @@ public final class MainActivity extends Activity implements Host {
                     sceneHost.removeView(oldRoot);
                 } catch (Throwable ignored) {
                 }
+                if (oldNews != null) oldNews.dispose();
                 if (oldStats != null) oldStats.dispose();
                 sceneHost.setBackgroundColor(theme.surface);
                 getWindow().setBackgroundDrawable(
@@ -350,7 +363,8 @@ public final class MainActivity extends Activity implements Host {
         if (libraryPage != null) {
             libraryPage.setUsageGranted(UsageAccess.has(this));
         }
-        if (current == 2 && settingsPage != null) settingsPage.refreshState();
+        if (current == TAB_NEWS && newsPage != null) newsPage.onResumeCheck();
+        if (current == TAB_SETTINGS && settingsPage != null) settingsPage.refreshState();
         if (UsageAccess.has(this) && Prefs.get().autoTrack() && !GameWatchService.isRunning()) {
             GameWatchService.start(this);
         }
@@ -375,6 +389,7 @@ public final class MainActivity extends Activity implements Host {
         unregisterActiveReceiver();
         destroyed = true;
         cancelReveal();
+        if (newsPage != null) newsPage.dispose();
         if (statsPage != null) statsPage.dispose();
         super.onDestroy();
         io.shutdownNow();
@@ -403,15 +418,15 @@ public final class MainActivity extends Activity implements Host {
     }
 
     private void handleBack() {
-        if (current == 0 && libraryPage.isSearchOpen()) {
+        if (current == TAB_LIBRARY && libraryPage.isSearchOpen()) {
             libraryPage.closeSearch();
             return;
         }
-        if (current == 2 && settingsPage.goBack()) {
+        if (current == TAB_SETTINGS && settingsPage.goBack()) {
             return;
         }
-        if (current != 0) {
-            switchTo(0);
+        if (current != TAB_LIBRARY) {
+            switchTo(TAB_LIBRARY);
             return;
         }
         finishAfterTransition();
@@ -423,7 +438,7 @@ public final class MainActivity extends Activity implements Host {
 
     private void switchTo(int index) {
         if (index < 0 || index >= pages.length) return;
-        if (index != 2 && settingsPage != null) settingsPage.setFromStats(false);
+        if (index != TAB_SETTINGS && settingsPage != null) settingsPage.setFromStats(false);
         if (index == current) {
             scrollCurrentToTop(index);
             onPageShown(index);
@@ -471,9 +486,10 @@ public final class MainActivity extends Activity implements Host {
 
     /** 二次点击当前底栏 Tab 时平滑回顶。 */
     private void scrollCurrentToTop(int index) {
-        if (index == 0 && libraryPage != null) libraryPage.scrollToTop();
-        else if (index == 1 && statsPage != null) statsPage.scrollToTop();
-        else if (index == 2 && settingsPage != null) settingsPage.scrollToTop();
+        if (index == TAB_LIBRARY && libraryPage != null) libraryPage.scrollToTop();
+        else if (index == TAB_NEWS && newsPage != null) newsPage.scrollToTop();
+        else if (index == TAB_STATS && statsPage != null) statsPage.scrollToTop();
+        else if (index == TAB_SETTINGS && settingsPage != null) settingsPage.scrollToTop();
     }
 
     /** 底栏点击时的圆形扩散：目标页快照从点击处铺开，结束后切换到目标页。 */
@@ -590,10 +606,12 @@ public final class MainActivity extends Activity implements Host {
         boolean floating = Prefs.get().floatingNav();
         int navHeight = Ui.dp(this, navBar.barHeightDp()
                 + (floating ? Prefs.get().navBottomGapDp() : 0));
+        int bottomPad = navInset + navHeight + Ui.dp(this, 16);
         for (View page : pages) {
-            if (page == libraryPage) libraryPage.setInsets(insetTop, navInset + navHeight + Ui.dp(this, 16));
-            else if (page == statsPage) statsPage.setInsets(insetTop, navInset + navHeight + Ui.dp(this, 16));
-            else if (page == settingsPage) settingsPage.setInsets(insetTop, navInset + navHeight + Ui.dp(this, 16));
+            if (page == libraryPage) libraryPage.setInsets(insetTop, bottomPad);
+            else if (page == newsPage) newsPage.setInsets(insetTop, bottomPad);
+            else if (page == statsPage) statsPage.setInsets(insetTop, bottomPad);
+            else if (page == settingsPage) settingsPage.setInsets(insetTop, bottomPad);
         }
     }
 
@@ -608,7 +626,7 @@ public final class MainActivity extends Activity implements Host {
     @Override
     public void openRecordSettings() {
         if (!alive()) return;
-        switchTo(2);
+        switchTo(TAB_SETTINGS);
         settingsPage.setSubPage(0);
         settingsPage.setFromStats(true);
     }
@@ -617,7 +635,7 @@ public final class MainActivity extends Activity implements Host {
     public void openStats() {
         if (!alive()) return;
         settingsPage.setFromStats(false);
-        switchTo(1);
+        switchTo(TAB_STATS);
     }
 
     @Override
@@ -630,13 +648,15 @@ public final class MainActivity extends Activity implements Host {
     private void refreshStats() {
         if (statsPage == null) return;
         statsPage.invalidateData();
-        if (current == 1) statsPage.onShown();
+        if (current == TAB_STATS) statsPage.onShown();
     }
 
     private void onPageShown(int index) {
-        if (index == 1) {
+        if (index == TAB_NEWS) {
+            if (newsPage != null) newsPage.onShown();
+        } else if (index == TAB_STATS) {
             statsPage.onShown();
-        } else if (index == 2) {
+        } else if (index == TAB_SETTINGS) {
             settingsPage.onShown();
         } else {
             libraryPage.setUsageGranted(UsageAccess.has(this));
@@ -1226,13 +1246,14 @@ public final class MainActivity extends Activity implements Host {
         }
         final int tab = current;
         final int libraryY = libraryPage.scrollY();
+        final int newsY = newsPage != null ? newsPage.scrollY() : 0;
         final int statsY = statsPage.scrollY();
         final int settingsY = settingsPage.scrollY();
         final int oldThemeMode = settingsPage != null
                 ? settingsPage.consumeThemeModeFrom() : -1;
         final View oldRoot = root;
         pendingThemeModeFrom = oldThemeMode;
-        buildScene(tab, libraryY, statsY, settingsY, oldRoot, centerX, centerY);
+        buildScene(tab, libraryY, newsY, statsY, settingsY, oldRoot, centerX, centerY);
     }
 
     @Override
@@ -1309,7 +1330,7 @@ public final class MainActivity extends Activity implements Host {
                 if (!alive()) return;
                 storeChecking = false;
                 libraryPage.setUpdateInfo(installed, store);
-                if (current == 2) settingsPage.refreshState();
+                if (current == TAB_SETTINGS) settingsPage.refreshState();
                 if (finalFound > 0) reloadLibrary();
             });
         });
@@ -1396,7 +1417,8 @@ public final class MainActivity extends Activity implements Host {
 
     @Override
     public void openNews() {
-        NewsActivity.open(this);
+        if (!alive()) return;
+        switchTo(TAB_NEWS);
     }
 
     @Override

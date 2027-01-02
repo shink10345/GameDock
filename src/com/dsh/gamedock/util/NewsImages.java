@@ -194,6 +194,16 @@ public final class NewsImages {
      * 两阶段在后台执行。调用返回句柄的 {@link Request#cancel()} 可在滚出可视范围时取消排队请求。</p>
      */
     public static Request load(Context context, String rawUrl, int targetWidthPx, Callback callback) {
+        return loadInternal(context, rawUrl, targetWidthPx, false, callback);
+    }
+
+    /** 多图横滑图块加载：在保持清晰度门槛的前提下允许方图/近方图（如 1:1 专辑封面）。 */
+    public static Request loadTile(Context context, String rawUrl, int targetWidthPx, Callback callback) {
+        return loadInternal(context, rawUrl, targetWidthPx, true, callback);
+    }
+
+    private static Request loadInternal(Context context, String rawUrl, int targetWidthPx,
+                                        boolean allowSquare, Callback callback) {
         if (context == null || callback == null) return NOOP;
         final String url = normalizeUrl(rawUrl);
         if (url.isEmpty() || isRecentlyFailed(url)) {
@@ -201,7 +211,7 @@ public final class NewsImages {
             return NOOP;
         }
         final int widthPx = bucketWidth(targetWidthPx);
-        final String key = cacheKey(url, widthPx);
+        final String key = cacheKey(url, widthPx, allowSquare);
         Bitmap mem = cache().get(key);
         if (mem != null && !mem.isRecycled()) {
             callback.onLoaded(mem, true);
@@ -219,7 +229,7 @@ public final class NewsImages {
                 flight = existing;
                 startNew = false;
             } else {
-                flight = new InFlight(key, url, widthPx);
+                flight = new InFlight(key, url, widthPx, allowSquare);
                 flight.listeners.add(listener);
                 IN_FLIGHT.put(key, flight);
                 startNew = true;
@@ -247,16 +257,16 @@ public final class NewsImages {
         File dir = diskDir(app);
         File file = cacheFile(dir, flight.url);
         if (file.isFile() && file.length() > 0) {
-            int check = checkCoverBounds(file);
+            int check = checkCoverBounds(file, flight.allowSquare);
             if (check == BOUNDS_UNSUITABLE) {
-                // 图片本身完好但不符合横幅头图规范：直接拒绝并进入冷却，避免重下。
+                // 图片本身完好但不符合展示规范：直接拒绝并进入冷却，避免重下。
                 file.delete();
                 markFailed(flight.url);
                 deliverFailure(flight);
                 return;
             }
             if (check == BOUNDS_OK) {
-                Bitmap bmp = decodeFile(file, flight.widthPx);
+                Bitmap bmp = decodeFile(file, flight.widthPx, flight.allowSquare);
                 if (bmp != null) {
                     // 更新修改时间作为磁盘 LRU 访问标记（尽力而为，忽略文件系统不支持的情况）。
                     file.setLastModified(System.currentTimeMillis());
@@ -284,7 +294,7 @@ public final class NewsImages {
             }
             maybeTrimDisk(dir);
         }
-        if (checkCoverBounds(file) != BOUNDS_OK) {
+        if (checkCoverBounds(file, flight.allowSquare) != BOUNDS_OK) {
             file.delete();
             markFailed(flight.url);
             deliverFailure(flight);
@@ -292,7 +302,7 @@ public final class NewsImages {
         }
         // 已落盘则保留文件供回滚复用，但若调用方都已滚走就跳过解码省内存。
         if (abortIfNoListeners(flight)) return;
-        Bitmap bmp = decodeFile(file, flight.widthPx);
+        Bitmap bmp = decodeFile(file, flight.widthPx, flight.allowSquare);
         if (bmp == null) {
             file.delete();
             markFailed(flight.url);
@@ -426,10 +436,10 @@ public final class NewsImages {
     private static final int BOUNDS_OK = 2;
 
     /**
-     * 校验图片是否适合作为 16:9 横幅头图：
-     * 排除无法解码的损坏文件，以及尺寸过小、方图、竖图、超细条等不适合硬凑成头图的图片。
+     * 校验图片是否适合作为资讯配图：
+     * 横幅模式排除小图标/方图/竖版海报/超细条；多图横滑模式允许清晰方图（>= 0.72 比例）。
      */
-    private static int checkCoverBounds(File file) {
+    private static int checkCoverBounds(File file, boolean allowSquare) {
         try {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
@@ -437,28 +447,35 @@ public final class NewsImages {
             int w = bounds.outWidth;
             int h = bounds.outHeight;
             if (w <= 0 || h <= 0) return BOUNDS_CORRUPT;
-            if (w < MIN_COVER_WIDTH_PX || h < MIN_COVER_HEIGHT_PX) return BOUNDS_UNSUITABLE;
+            int minW = allowSquare ? 200 : MIN_COVER_WIDTH_PX;
+            int minH = allowSquare ? 160 : MIN_COVER_HEIGHT_PX;
+            float minAspect = allowSquare ? 0.72f : MIN_COVER_ASPECT;
+            if (w < minW || h < minH) return BOUNDS_UNSUITABLE;
             float aspect = (float) w / h;
-            if (aspect < MIN_COVER_ASPECT || aspect > MAX_COVER_ASPECT) return BOUNDS_UNSUITABLE;
+            if (aspect < minAspect || aspect > MAX_COVER_ASPECT) return BOUNDS_UNSUITABLE;
             return BOUNDS_OK;
         } catch (Throwable ignored) {
             return BOUNDS_CORRUPT;
         }
     }
 
-    private static Bitmap decodeFile(File file, int targetWidthPx) {
+    private static Bitmap decodeFile(File file, int targetWidthPx, boolean allowSquare) {
         try {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
             int outW = bounds.outWidth;
             int outH = bounds.outHeight;
-            if (outW < MIN_COVER_WIDTH_PX || outH < MIN_COVER_HEIGHT_PX) return null;
+            int minW = allowSquare ? 200 : MIN_COVER_WIDTH_PX;
+            int minH = allowSquare ? 160 : MIN_COVER_HEIGHT_PX;
+            float minAspect = allowSquare ? 0.72f : MIN_COVER_ASPECT;
+            if (outW < minW || outH < minH) return null;
             float aspect = (float) outW / outH;
-            if (aspect < MIN_COVER_ASPECT || aspect > MAX_COVER_ASPECT) return null;
+            if (aspect < minAspect || aspect > MAX_COVER_ASPECT) return null;
 
-            // 降采样目标与 16:9 封面图位对齐。
-            int targetHeightPx = Math.max(1, Math.round(targetWidthPx * 9f / 16f));
+            int targetHeightPx = allowSquare
+                    ? Math.max(1, targetWidthPx)
+                    : Math.max(1, Math.round(targetWidthPx * 9f / 16f));
             int sample = 1;
             while ((outW / (sample * 2)) >= targetWidthPx
                     && (outH / (sample * 2)) >= targetHeightPx) {
@@ -539,7 +556,11 @@ public final class NewsImages {
     }
 
     private static String cacheKey(String url, int widthPx) {
-        return url + "@" + widthPx;
+        return cacheKey(url, widthPx, false);
+    }
+
+    private static String cacheKey(String url, int widthPx, boolean allowSquare) {
+        return url + "@" + widthPx + (allowSquare ? "t" : "");
     }
 
     private static String sha256Prefix(String text) {
@@ -571,12 +592,14 @@ public final class NewsImages {
         final String key;
         final String url;
         final int widthPx;
+        final boolean allowSquare;
         final List<Listener> listeners = new ArrayList<>(2);
 
-        InFlight(String key, String url, int widthPx) {
+        InFlight(String key, String url, int widthPx, boolean allowSquare) {
             this.key = key;
             this.url = url;
             this.widthPx = widthPx;
+            this.allowSquare = allowSquare;
         }
     }
 }

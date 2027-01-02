@@ -660,4 +660,56 @@ public final class Prefs {
     public void setUsagePromptShown() {
         sp.edit().putBoolean("usage_prompt", true).apply();
     }
+
+    // ------------------------------------------------------------------
+    // 资讯外接 AI 整理接口（OpenAI 兼容协议）
+    // ------------------------------------------------------------------
+
+    public boolean aiEnabled() {
+        return sp.getBoolean("news_ai_enabled", false);
+    }
+
+    public void setAiEnabled(boolean value) {
+        sp.edit().putBoolean("news_ai_enabled", value).apply();
+    }
+
+    public boolean aiAutoSummarize() {
+        return sp.getBoolean("news_ai_auto", true);
+    }
+
+    public void setAiAutoSummarize(boolean value) {
+        sp.edit().putBoolean("news_ai_auto", value).apply();
+    }
+
+    public String aiBaseUrl() {
+        return sp.getString("news_ai_base_url", "https://api.deepseek.com/v1");
+    }
+
+    public void setAiBaseUrl(String value) {
+        sp.edit().putString("news_ai_base_url", value == null ? "" : value.trim()).apply();
+    }
+
+    public String aiApiKey() {
+        return sp.getString("news_ai_api_key", "");
+    }
+
+    public void setAiApiKey(String value) {
+        sp.edit().putString("news_ai_api_key", value == null ? "" : value.trim()).apply();
+    }
+
+    public String aiModel() {
+        return sp.getString("news_ai_model", "deepseek-chat");
+    }
+
+    public void setAiModel(String value) {
+        sp.edit().putString("news_ai_model", value == null ? "" : value.trim()).apply();
+    }
+
+    public String aiPrompt() {
+        return sp.getString("news_ai_prompt", "");
+    }
+
+    public void setAiPrompt(String value) {
+        sp.edit().putString("news_ai_prompt", value == null ? "" : value.trim()).apply();
+    }
 }

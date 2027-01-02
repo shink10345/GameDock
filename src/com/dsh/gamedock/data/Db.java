@@ -43,7 +43,7 @@ import java.util.Locale;
 public final class Db extends SQLiteOpenHelper {
 
     private static final String NAME = "gamedock.db";
-    private static final int VERSION = 13;
+    private static final int VERSION = 14;
     private static volatile Db instance;
 
     private static final String GAME_COLS =
@@ -206,7 +206,10 @@ public final class Db extends SQLiteOpenHelper {
                 + "fetched_at INTEGER NOT NULL DEFAULT 0,"
                 + "read INTEGER NOT NULL DEFAULT 0,"
                 + "image_url TEXT NOT NULL DEFAULT '',"
-                + "summary TEXT NOT NULL DEFAULT '')");
+                + "summary TEXT NOT NULL DEFAULT '',"
+                + "ai_title TEXT NOT NULL DEFAULT '',"
+                + "ai_summary TEXT NOT NULL DEFAULT '',"
+                + "extra_images TEXT NOT NULL DEFAULT '')");
         // 资讯按时间倒序查询是热路径，给排序键和包名建索引。
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_published ON news(published_at)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_news_pkg ON news(pkg)");
@@ -245,6 +248,18 @@ public final class Db extends SQLiteOpenHelper {
                 db.execSQL("UPDATE news SET image_url='' WHERE id LIKE 'ak:%' AND image_url IN ("
                         + "SELECT image_url FROM news WHERE id LIKE 'ak:%' AND image_url != '' "
                         + "GROUP BY image_url HAVING COUNT(DISTINCT title) > 1)");
+            }
+        }
+        if (oldVersion < 14) {
+            // v14：外接 AI 整理结果（标题/摘要）与多图横滑附加图地址。
+            if (!hasColumn(db, "news", "ai_title")) {
+                db.execSQL("ALTER TABLE news ADD COLUMN ai_title TEXT NOT NULL DEFAULT ''");
+            }
+            if (!hasColumn(db, "news", "ai_summary")) {
+                db.execSQL("ALTER TABLE news ADD COLUMN ai_summary TEXT NOT NULL DEFAULT ''");
+            }
+            if (!hasColumn(db, "news", "extra_images")) {
+                db.execSQL("ALTER TABLE news ADD COLUMN extra_images TEXT NOT NULL DEFAULT ''");
             }
         }
         if (oldVersion < 8) {
@@ -1613,12 +1628,15 @@ public final class Db extends SQLiteOpenHelper {
                 cv.put("read", item.read ? 1 : 0);
                 cv.put("image_url", item.imageUrl == null ? "" : item.imageUrl);
                 cv.put("summary", item.summary == null ? "" : item.summary);
+                cv.put("ai_title", item.aiTitle == null ? "" : item.aiTitle);
+                cv.put("ai_summary", item.aiSummary == null ? "" : item.aiSummary);
+                cv.put("extra_images", item.extraImages == null ? "" : item.extraImages);
                 long row = db.insertWithOnConflict("news", null, cv,
                         SQLiteDatabase.CONFLICT_IGNORE);
                 if (row > 0) {
                     added++;
                 } else {
-                    // 已有条目：更正标题/链接/时间/头图/摘要，保留已读状态。
+                    // 已有条目：更正标题/链接/时间/头图/摘要/附加图，保留已读状态与已有 AI 整理结果。
                     // image_url 允许写空串，确保清掉旧版用轮播图硬凑的假封面。
                     android.content.ContentValues fix = new android.content.ContentValues();
                     fix.put("pkg", item.pkg);
@@ -1629,6 +1647,7 @@ public final class Db extends SQLiteOpenHelper {
                     fix.put("published_at", item.publishedAt);
                     fix.put("fetched_at", item.fetchedAt);
                     fix.put("image_url", item.imageUrl == null ? "" : item.imageUrl);
+                    fix.put("extra_images", item.extraImages == null ? "" : item.extraImages);
                     if (item.summary != null && !item.summary.isEmpty()) {
                         fix.put("summary", item.summary);
                     }
@@ -1646,25 +1665,12 @@ public final class Db extends SQLiteOpenHelper {
     public java.util.List<com.dsh.gamedock.core.NewsItem> latestNews(int limit) {
         java.util.ArrayList<com.dsh.gamedock.core.NewsItem> out = new java.util.ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,pkg,game,source,title,url,published_at,fetched_at,read,image_url,summary"
+                "SELECT id,pkg,game,source,title,url,published_at,fetched_at,read,"
+                        + "image_url,summary,ai_title,ai_summary,extra_images"
                         + " FROM news ORDER BY published_at DESC, fetched_at DESC LIMIT ?",
                 new String[]{String.valueOf(Math.max(1, limit))})) {
             while (c.moveToNext()) {
-                com.dsh.gamedock.core.NewsItem item = new com.dsh.gamedock.core.NewsItem();
-                item.id = c.getString(0);
-                item.pkg = c.getString(1);
-                item.game = c.getString(2);
-                item.source = c.getString(3);
-                item.title = c.getString(4);
-                item.url = c.getString(5);
-                item.publishedAt = c.getLong(6);
-                item.fetchedAt = c.getLong(7);
-                item.read = c.getInt(8) != 0;
-                String image = c.getString(9);
-                item.imageUrl = image == null ? "" : image;
-                String summary = c.getString(10);
-                item.summary = summary == null ? "" : summary;
-                out.add(item);
+                out.add(readNewsRow(c));
             }
         }
         return out;
@@ -1676,28 +1682,64 @@ public final class Db extends SQLiteOpenHelper {
         java.util.ArrayList<com.dsh.gamedock.core.NewsItem> out = new java.util.ArrayList<>();
         if (pkg == null || pkg.isEmpty()) return out;
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,pkg,game,source,title,url,published_at,fetched_at,read,image_url,summary"
+                "SELECT id,pkg,game,source,title,url,published_at,fetched_at,read,"
+                        + "image_url,summary,ai_title,ai_summary,extra_images"
                         + " FROM news WHERE pkg=? ORDER BY published_at DESC LIMIT ?",
                 new String[]{pkg, String.valueOf(Math.max(1, limit))})) {
             while (c.moveToNext()) {
-                com.dsh.gamedock.core.NewsItem item = new com.dsh.gamedock.core.NewsItem();
-                item.id = c.getString(0);
-                item.pkg = c.getString(1);
-                item.game = c.getString(2);
-                item.source = c.getString(3);
-                item.title = c.getString(4);
-                item.url = c.getString(5);
-                item.publishedAt = c.getLong(6);
-                item.fetchedAt = c.getLong(7);
-                item.read = c.getInt(8) != 0;
-                String image = c.getString(9);
-                item.imageUrl = image == null ? "" : image;
-                String summary = c.getString(10);
-                item.summary = summary == null ? "" : summary;
-                out.add(item);
+                out.add(readNewsRow(c));
             }
         }
         return out;
+    }
+
+    private static com.dsh.gamedock.core.NewsItem readNewsRow(Cursor c) {
+        com.dsh.gamedock.core.NewsItem item = new com.dsh.gamedock.core.NewsItem();
+        item.id = c.getString(0);
+        item.pkg = c.getString(1);
+        item.game = c.getString(2);
+        item.source = c.getString(3);
+        item.title = c.getString(4);
+        item.url = c.getString(5);
+        item.publishedAt = c.getLong(6);
+        item.fetchedAt = c.getLong(7);
+        item.read = c.getInt(8) != 0;
+        String image = c.getString(9);
+        item.imageUrl = image == null ? "" : image;
+        String summary = c.getString(10);
+        item.summary = summary == null ? "" : summary;
+        String aiTitle = c.getString(11);
+        item.aiTitle = aiTitle == null ? "" : aiTitle;
+        String aiSummary = c.getString(12);
+        item.aiSummary = aiSummary == null ? "" : aiSummary;
+        String extra = c.getString(13);
+        item.extraImages = extra == null ? "" : extra;
+        return item;
+    }
+
+    /** 批量写入 AI 整理的标题与摘要（支持按组内多条 id 一次落盘）。 */
+    public synchronized void updateNewsAi(java.util.List<String> ids, String aiTitle, String aiSummary) {
+        if (ids == null || ids.isEmpty()) return;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            android.content.ContentValues cv = new android.content.ContentValues();
+            cv.put("ai_title", aiTitle == null ? "" : aiTitle.trim());
+            cv.put("ai_summary", aiSummary == null ? "" : aiSummary.trim());
+            for (String id : ids) {
+                if (id != null && !id.isEmpty()) {
+                    db.update("news", cv, "id=?", new String[]{id});
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /** 清空全部 AI 整理缓存（换模型或改提示词后可重新整理）。 */
+    public synchronized void clearNewsAi() {
+        getWritableDatabase().execSQL("UPDATE news SET ai_title='', ai_summary=''");
     }
 
     public int unreadNews() {

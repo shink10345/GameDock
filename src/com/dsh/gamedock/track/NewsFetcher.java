@@ -260,6 +260,10 @@ public final class NewsFetcher {
                         .setPackage(context.getPackageName()));
             } catch (Throwable ignored) {
             }
+            if (Prefs.get().aiEnabled() && Prefs.get().aiAutoSummarize()
+                    && NewsAiSummarizer.isConfigured()) {
+                NewsAiSummarizer.summarizePendingAsync(context.getApplicationContext(), 8);
+            }
         }
         if (notify) {
             // 只把「真正新增」的条目交给通知；不再用整批抓取结果兜底，
@@ -281,8 +285,11 @@ public final class NewsFetcher {
         item.source = src.source;
         item.title = src.title;
         item.summary = src.summary;
+        item.aiTitle = src.aiTitle;
+        item.aiSummary = src.aiSummary;
         item.url = src.url;
         item.imageUrl = src.imageUrl;
+        item.extraImages = src.extraImages;
         item.publishedAt = src.publishedAt;
         item.fetchedAt = src.fetchedAt;
         item.read = src.read;
@@ -449,8 +456,21 @@ public final class NewsFetcher {
                 item.title = stripTags(v.optString("title", ""));
                 item.summary = cleanSummary(v.optString("summary", ""), item.title);
                 item.url = "https://www.bilibili.com/read/cv" + id;
-                // 只取专栏自身头图 banner_url，不拿正文散图硬凑。
+                // 主头图取专栏 banner_url；若专栏列表自带多张预览图（image_urls），记录到 extraImages 供多图横滑。
                 item.imageUrl = biliImage(v.optString("banner_url", ""));
+                org.json.JSONArray imgs = v.optJSONArray("image_urls");
+                if (imgs != null && imgs.length() > 0) {
+                    StringBuilder extra = new StringBuilder();
+                    int addedImgs = 0;
+                    for (int j = 0; j < imgs.length() && addedImgs < 4; j++) {
+                        String u = biliImage(imgs.optString(j, ""));
+                        if (u.isEmpty() || u.equals(item.imageUrl)) continue;
+                        if (extra.length() > 0) extra.append('\n');
+                        extra.append(u);
+                        addedImgs++;
+                    }
+                    item.extraImages = extra.toString();
+                }
                 item.publishedAt = v.optLong("publish_time", 0) * 1000L;
                 out.add(item);
             }

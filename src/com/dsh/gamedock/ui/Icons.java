@@ -58,6 +58,9 @@ public final class Icons {
             case "share": return R.drawable.ic_share;
             case "clean": return R.drawable.ic_cleaning_services;
             case "bug": return R.drawable.ic_bug_report;
+            case "news": return R.drawable.ic_article;
+            case "menu": return R.drawable.ic_menu;
+            case "sparkle": return R.drawable.ic_auto_awesome;
             default: return R.drawable.ic_sports_esports;
         }
     }
