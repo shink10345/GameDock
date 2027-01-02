@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -45,8 +46,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dsh.gamedock.core.Changelog
 import com.dsh.gamedock.core.ErrorLog
+import com.dsh.gamedock.core.GithubUpdates
 import com.dsh.gamedock.core.RootBridge
 import com.dsh.gamedock.core.TimeText
 import com.dsh.gamedock.data.LibraryRepository
@@ -58,6 +59,9 @@ import com.dsh.gamedock.track.UsageAccess
 import com.dsh.gamedock.ui.BiliLoginActivity
 import com.dsh.gamedock.ui.NewsSettingsActivity
 import com.dsh.gamedock.ui.SysProcActivity
+import com.dsh.gamedock.ui.SystemActivity
+import com.dsh.gamedock.ui.components.AppIconImage
+import com.dsh.gamedock.ui.components.MiuixPillBadge
 import com.dsh.gamedock.ui.theme.MiuixSeedColors
 import com.dsh.gamedock.ui.theme.MiuixThemeState
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +87,7 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -101,15 +106,18 @@ fun SettingsScreen(
     hostBackdrop: Backdrop,
     bottomBarClearance: PaddingValues,
     refreshToken: Int,
+    scrollTopTick: Int = 0,
     onDataChanged: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     val scrollBehavior = MiuixScrollBehavior()
     val pageBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val prefs = remember { Prefs.get() }
+    val versionName = remember { GithubUpdates.currentVersion(context) }
 
-    // 外观状态
+    // 外观状态（纯 Miuix 主题体系）
     var themeMode by remember { mutableIntStateOf(prefs.themeMode().coerceIn(0, 2)) }
     var dynamicColor by remember { mutableStateOf(prefs.dynamicColor()) }
     var colorSeed by remember { mutableIntStateOf(prefs.colorSeed().coerceIn(0, MiuixSeedColors.lastIndex)) }
@@ -138,8 +146,12 @@ fun SettingsScreen(
     var biliLoggedIn by remember { mutableStateOf(prefs.biliCookie().isNotEmpty()) }
 
     var showClearDialog by remember { mutableStateOf(false) }
-    var showChangelogSheet by remember { mutableStateOf(false) }
     var showErrorSheet by remember { mutableStateOf(false) }
+    var errorLogs by remember { mutableStateOf<List<ErrorLog.Entry>>(emptyList()) }
+
+    LaunchedEffect(scrollTopTick) {
+        if (scrollTopTick > 0) listState.animateScrollToItem(0)
+    }
 
     LaunchedEffect(refreshToken) {
         hasUsage = UsageAccess.has(context)
@@ -216,7 +228,7 @@ fun SettingsScreen(
             GlassTopAppBar(
                 title = "设置",
                 largeTitle = "设置",
-                subtitle = "Miuix 澎湃玻璃版",
+                subtitle = "游迹 Miuix · v$versionName",
                 backdrop = pageBackdrop,
                 progressiveBlur = true,
                 scrollBehavior = scrollBehavior,
@@ -224,6 +236,7 @@ fun SettingsScreen(
         },
     ) { innerPadding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(pageBackdrop)
@@ -237,9 +250,59 @@ fun SettingsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // 1. 外观与主题（纯官方 Miuix，无 Material 3 切换）
+            // 0. 顶部 HyperOS 风格「系统」独立入口卡
+            item(key = "sec_system_banner") {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { SystemActivity.open(context) },
+                    cornerRadius = 20.dp,
+                    insideMargin = PaddingValues(16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AppIconImage(
+                            pkg = context.packageName,
+                            title = "游迹",
+                            size = 48.dp,
+                            cornerRadius = 12.dp,
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "系统",
+                                    style = MiuixTheme.textStyles.title4,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                )
+                                MiuixPillBadge(text = "v$versionName")
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = "当前版本、GitHub 链接、软件更新与更新历史",
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
+                            contentDescription = "进入系统页",
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+
+            // 1. Miuix 外观设置
             item(key = "sec_appearance") {
-                SmallTitle(text = "外观与 Miuix 主题")
+                SmallTitle(text = "Miuix 外观")
                 Card(modifier = Modifier.fillMaxWidth()) {
                     OverlayDropdownPreference(
                         title = "深浅模式",
@@ -252,8 +315,8 @@ fun SettingsScreen(
                         },
                     )
                     SwitchPreference(
-                        title = "跟随系统莫奈取色",
-                        summary = "启用后自动读取壁纸主题色，关闭则使用下方 Miuix 强调色",
+                        title = "跟随系统壁纸取色",
+                        summary = "启用后由 Miuix 莫奈引擎读取壁纸配色，关闭则使用下方内置强调色",
                         checked = dynamicColor,
                         onCheckedChange = { on ->
                             dynamicColor = on
@@ -268,7 +331,7 @@ fun SettingsScreen(
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                         ) {
                             Text(
-                                text = "Miuix 主题色 · ${MiuixSeedColors.getOrNull(colorSeed)?.first ?: "澎湃蓝"}",
+                                text = "强调色 · ${MiuixSeedColors.getOrNull(colorSeed)?.first ?: "澎湃蓝"}",
                                 style = MiuixTheme.textStyles.body2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
@@ -330,17 +393,17 @@ fun SettingsScreen(
                     ArrowPreference(
                         title = "使用情况访问",
                         summary = if (hasUsage) "已授权，可精准记录前台游戏时长" else "未授权，点击前往系统设置开启",
-                        onClick = { runCatching { context.startActivity(UsageAccess.openSettings(context)) } },
+                        onClick = { runCatching { context.startActivity(UsageAccess.openSettings(context)) }.getOrNull() },
                     )
                     ArrowPreference(
                         title = "电池优化豁免",
                         summary = if (batteryOk) "已加入白名单，后台计时不易被杀" else "建议设为无限制，避免漏记",
-                        onClick = { runCatching { context.startActivity(UsageAccess.batterySettings(context)) } },
+                        onClick = { runCatching { context.startActivity(UsageAccess.batterySettings(context)) }.getOrNull() },
                     )
                     ArrowPreference(
                         title = "通知权限",
                         summary = if (notifOk) "已开启" else "未开启，点击前往设置",
-                        onClick = { runCatching { context.startActivity(UsageAccess.appNotificationSettings(context)) } },
+                        onClick = { runCatching { context.startActivity(UsageAccess.appNotificationSettings(context)) }.getOrNull() },
                     )
                     SwitchPreference(
                         title = "后台记录服务",
@@ -514,12 +577,12 @@ fun SettingsScreen(
                     )
                     ArrowPreference(
                         title = "导出 JSON 完整备份",
-                        summary = "可用于在旧版与 Miuix 版之间无损迁移数据",
+                        summary = "可用于与原生主题版之间无损迁移游戏记录与日记",
                         onClick = { exportJsonLauncher.launch("gamedock-backup.json") },
                     )
                     ArrowPreference(
                         title = "从 JSON 备份导入",
-                        summary = "把原版导出的游玩记录一键导入到本测试版",
+                        summary = "从原生主题版或历史备份一键导入全部游玩记录",
                         onClick = { importJsonLauncher.launch(arrayOf("application/json", "*/*")) },
                     )
                     ArrowPreference(
@@ -550,26 +613,29 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. 关于与诊断
-            item(key = "sec_about") {
-                SmallTitle(text = "关于与诊断")
+            // 6. 诊断
+            item(key = "sec_diag") {
+                SmallTitle(text = "诊断与系统")
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ArrowPreference(
-                        title = "版本与更新日志",
-                        summary = "v0.48.0-miuix (432) · 官方 compose-miuix-ui 0.9.5-rc08",
-                        onClick = { showChangelogSheet = true },
+                        title = "系统信息与软件更新",
+                        summary = "v$versionName · GitHub 仓库、检查更新与更新历史",
+                        onClick = { SystemActivity.open(context) },
                     )
                     ArrowPreference(
                         title = "异常留痕诊断（$errorCount 条）",
                         summary = "查看并复制最近运行异常，便于排查问题",
-                        onClick = { showErrorSheet = true },
+                        onClick = {
+                            errorLogs = ErrorLog.recent()
+                            showErrorSheet = true
+                        },
                     )
                 }
             }
         }
     }
 
-    // 清空统计二次确认弹窗
+    // 清空统计二次确认弹窗（常驻挂载以保留平滑弹簧退场动效）
     GlassDialog(
         show = showClearDialog,
         backdrop = hostBackdrop,
@@ -593,7 +659,7 @@ fun SettingsScreen(
                         onDataChanged()
                     }
                 },
-                role = GlassDialogButtonRole.Primary,
+                role = GlassDialogButtonRole.Destructive,
                 modifier = Modifier.weight(1f),
             ) {
                 Text("确认清空", style = MiuixTheme.textStyles.button)
@@ -601,146 +667,78 @@ fun SettingsScreen(
         }
     }
 
-    // 更新日志抽屉
-    if (showChangelogSheet) {
-        val entries = remember { Changelog.all().take(10) }
-        GlassBottomSheet(
-            show = true,
-            backdrop = hostBackdrop,
-            title = "更新日志",
-            onDismissRequest = { showChangelogSheet = false },
-            startAction = {
-                GlassIconButton(onClick = { showChangelogSheet = false }) {
-                    Icon(
-                        imageVector = MiuixIcons.Symbol.Close.toImageVector(),
-                        contentDescription = "关闭",
-                        tint = MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(22.dp),
-                    )
+    // 异常日志诊断抽屉（常驻挂载以保留完整退场动效）
+    GlassBottomSheet(
+        show = showErrorSheet,
+        backdrop = hostBackdrop,
+        title = "异常留痕（${errorLogs.size}）",
+        onDismissRequest = { showErrorSheet = false },
+        startAction = {
+            GlassIconButton(onClick = { showErrorSheet = false }) {
+                Icon(
+                    imageVector = MiuixIcons.Symbol.Close.toImageVector(),
+                    contentDescription = "关闭",
+                    tint = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        },
+    ) { sheetPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(sheetPadding)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassDialogButton(
+                    onClick = {
+                        val text = ErrorLog.encode(errorLogs)
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("GameDock ErrorLog", text))
+                        Toast.makeText(context, "已复制异常日志", Toast.LENGTH_SHORT).show()
+                    },
+                    role = GlassDialogButtonRole.Primary,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("一键复制", style = MiuixTheme.textStyles.button)
                 }
-            },
-        ) { sheetPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(420.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(sheetPadding)
-                    .navigationBarsPadding()
-                    .padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                GlassCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
-                    Text(
-                        text = "0.48.0-miuix (Compose 迁移版)",
-                        style = MiuixTheme.textStyles.title4,
-                        color = MiuixTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "• 全新独立分支迁移至 Kotlin + Jetpack Compose + 官方 compose-miuix-ui 0.9.5-rc08\n" +
-                            "• 采用独立包名 com.dsh.gamedock.miuix，可与原版并存对比\n" +
-                            "• 完整复用原版统计、后台记录、资讯抓取、日记、截图与 Root 引擎",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-                entries.forEach { entry ->
-                    GlassCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
-                        Text(
-                            text = "v${entry.version} (${entry.code}) · ${entry.date}",
-                            style = MiuixTheme.textStyles.subtitle,
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        entry.changes.forEach { c ->
-                            Text(
-                                text = "• $c",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                        }
-                    }
+                GlassDialogButton(
+                    onClick = {
+                        ErrorLog.clear()
+                        errorLogs = emptyList()
+                        errorCount = 0
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("清空日志", style = MiuixTheme.textStyles.button)
                 }
             }
-        }
-    }
-
-    // 异常日志诊断抽屉
-    if (showErrorSheet) {
-        var logs by remember { mutableStateOf(ErrorLog.recent()) }
-        GlassBottomSheet(
-            show = true,
-            backdrop = hostBackdrop,
-            title = "异常留痕（${logs.size}）",
-            onDismissRequest = { showErrorSheet = false },
-            startAction = {
-                GlassIconButton(onClick = { showErrorSheet = false }) {
-                    Icon(
-                        imageVector = MiuixIcons.Symbol.Close.toImageVector(),
-                        contentDescription = "关闭",
-                        tint = MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            },
-        ) { sheetPadding ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(sheetPadding)
-                    .navigationBarsPadding()
-                    .padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .height(340.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassDialogButton(
-                        onClick = {
-                            val text = ErrorLog.encode(logs)
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("GameDock ErrorLog", text))
-                            Toast.makeText(context, "已复制异常日志", Toast.LENGTH_SHORT).show()
-                        },
-                        role = GlassDialogButtonRole.Primary,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("一键复制", style = MiuixTheme.textStyles.button)
-                    }
-                    GlassDialogButton(
-                        onClick = {
-                            ErrorLog.clear()
-                            logs = emptyList()
-                            errorCount = 0
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("清空日志", style = MiuixTheme.textStyles.button)
-                    }
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(340.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (logs.isEmpty()) {
-                        Text(
-                            text = "运行稳定，暂无异常记录",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.padding(vertical = 20.dp),
-                        )
-                    } else {
-                        GlassCard(modifier = Modifier.fillMaxWidth()) {
-                            logs.forEachIndexed { idx, e ->
-                                BasicComponent(
-                                    title = "${e.where} (${e.type}${if (e.count > 1) " ×${e.count}" else ""})",
-                                    summary = "${TimeText.dateTime(e.at)} · ${e.message}",
-                                )
-                                if (idx < logs.lastIndex) {
-                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                                }
+                if (errorLogs.isEmpty()) {
+                    Text(
+                        text = "运行稳定，暂无异常记录",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(vertical = 20.dp),
+                    )
+                } else {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        errorLogs.forEachIndexed { idx, e ->
+                            BasicComponent(
+                                title = "${e.where} (${e.type}${if (e.count > 1) " ×${e.count}" else ""})",
+                                summary = "${TimeText.dateTime(e.at)} · ${e.message}",
+                            )
+                            if (idx < errorLogs.lastIndex) {
+                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                             }
                         }
                     }

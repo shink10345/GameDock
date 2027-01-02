@@ -17,8 +17,8 @@ android {
         applicationId = "com.dsh.gamedock.miuix"
         minSdk = 26
         targetSdk = 35
-        versionCode = 432
-        versionName = "0.48.0-miuix"
+        versionCode = 10000
+        versionName = "1.0.0"
     }
 
     sourceSets {

@@ -8,7 +8,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,34 +69,36 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.Notes
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 class DiaryActivity : ComponentActivity() {
+
     companion object {
-        @JvmField val EXTRA_PKG = "pkg"
-        @JvmField val EXTRA_SESSION_START = "session_start"
-        @JvmField val EXTRA_OPEN_EDITOR = "open_editor"
+        @JvmField val EXTRA_PKG: String = "pkg"
+        @JvmField val EXTRA_SESSION_START: String = "session_start"
+        @JvmField val EXTRA_OPEN_EDITOR: String = "open_editor"
 
         @JvmStatic
-        fun open(context: Context, pkg: String? = null) {
-            val i = Intent(context, DiaryActivity::class.java)
-            if (!pkg.isNullOrEmpty()) i.putExtra(EXTRA_PKG, pkg)
-            context.startActivity(i)
+        fun open(context: Context, pkg: String?) {
+            val intent = Intent(context, DiaryActivity::class.java)
+            if (!pkg.isNullOrEmpty()) intent.putExtra(EXTRA_PKG, pkg)
+            context.startActivity(intent)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val filterPkg = intent.getStringExtra(EXTRA_PKG).orEmpty()
+        val pkg = intent.getStringExtra(EXTRA_PKG).orEmpty()
         val sessionStart = intent.getLongExtra(EXTRA_SESSION_START, 0L)
         val openEditor = intent.getBooleanExtra(EXTRA_OPEN_EDITOR, false)
         setContent {
             GameDockMiuixTheme {
                 DiaryScreen(
-                    filterPkg = filterPkg,
+                    filterPkg = pkg,
                     initialSessionStart = sessionStart,
                     initialOpenEditor = openEditor,
                     onBack = { finish() },
@@ -124,22 +130,28 @@ private fun DiaryScreen(
 
     var entries by remember { mutableStateOf<List<DiaryEntry>>(emptyList()) }
     var gameMap by remember { mutableStateOf<Map<String, Game>>(emptyMap()) }
+    var selectableGames by remember { mutableStateOf<List<Game>>(emptyList()) }
+    var loadedOnce by remember { mutableStateOf(false) }
     var editor by remember { mutableStateOf<DiaryEditorTarget?>(null) }
+    var lastEditor by remember { mutableStateOf<DiaryEditorTarget?>(null) }
 
     suspend fun reload() {
         val loaded = withContext(Dispatchers.IO) {
             val repo = LibraryRepository.get(context)
             val map = repo.gameMap()
+            val visible = repo.visibleGames(0, repo.playTotals())
             val list = if (filterPkg.isNotEmpty()) {
                 Db.get(context).diaryEntries(filterPkg)
             } else {
                 map.keys.flatMap { p -> Db.get(context).diaryEntries(p) }
                     .sortedByDescending { it.sessionStart }
             }
-            map to list
+            Triple(map, visible, list)
         }
         gameMap = loaded.first
-        entries = loaded.second
+        selectableGames = loaded.second
+        entries = loaded.third
+        loadedOnce = true
     }
 
     LaunchedEffect(Unit) {
@@ -147,13 +159,15 @@ private fun DiaryScreen(
         if (initialOpenEditor && filterPkg.isNotEmpty()) {
             val ts = if (initialSessionStart > 0L) initialSessionStart else System.currentTimeMillis()
             val existing = withContext(Dispatchers.IO) { Db.get(context).diaryEntry(filterPkg, ts) }
-            editor = DiaryEditorTarget(
+            val t = DiaryEditorTarget(
                 pkg = filterPkg,
                 title = gameMap[filterPkg]?.title ?: filterPkg,
                 sessionStart = ts,
                 existingBody = existing?.body.orEmpty(),
                 isExisting = existing != null,
             )
+            lastEditor = t
+            editor = t
         }
     }
 
@@ -179,17 +193,19 @@ private fun DiaryScreen(
                     }
                 },
                 actions = {
-                    val targetPkg = filterPkg.ifEmpty { gameMap.keys.firstOrNull().orEmpty() }
+                    val targetPkg = filterPkg.ifEmpty { selectableGames.firstOrNull()?.pkg ?: gameMap.keys.firstOrNull().orEmpty() }
                     if (targetPkg.isNotEmpty()) {
                         GlassIconButton(
                             onClick = {
-                                editor = DiaryEditorTarget(
+                                val t = DiaryEditorTarget(
                                     pkg = targetPkg,
                                     title = gameMap[targetPkg]?.title ?: targetPkg,
                                     sessionStart = System.currentTimeMillis(),
                                     existingBody = "",
                                     isExisting = false,
                                 )
+                                lastEditor = t
+                                editor = t
                             },
                             modifier = Modifier.padding(end = 12.dp),
                         ) {
@@ -219,7 +235,7 @@ private fun DiaryScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (entries.isEmpty()) {
+            if (loadedOnce && entries.isEmpty()) {
                 item(key = "empty") {
                     MiuixEmptyState(
                         icon = MiuixIcons.Symbol.Notes.toImageVector(),
@@ -235,13 +251,15 @@ private fun DiaryScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                editor = DiaryEditorTarget(
+                                val t = DiaryEditorTarget(
                                     pkg = entry.pkg,
                                     title = title,
                                     sessionStart = entry.sessionStart,
                                     existingBody = entry.body,
                                     isExisting = true,
                                 )
+                                lastEditor = t
+                                editor = t
                             },
                         cornerRadius = 20.dp,
                         insideMargin = PaddingValues(16.dp),
@@ -273,18 +291,21 @@ private fun DiaryScreen(
             }
         }
 
-        val currentEditor = editor
+        val currentEditor = editor ?: lastEditor
         if (currentEditor != null) {
             DiaryEditorGlassDialog(
+                show = editor != null,
                 target = currentEditor,
+                allowPickGame = filterPkg.isEmpty() && !currentEditor.isExisting && selectableGames.size > 1,
+                games = selectableGames,
                 backdrop = pageBackdrop,
                 onDismiss = { editor = null },
-                onSave = { body ->
+                onSave = { savePkg, body ->
                     editor = null
                     scope.launch {
                         withContext(Dispatchers.IO) {
                             val now = System.currentTimeMillis()
-                            Db.get(context).upsertDiaryEntry(currentEditor.pkg, currentEditor.sessionStart, body, now)
+                            Db.get(context).upsertDiaryEntry(savePkg, currentEditor.sessionStart, body, now)
                         }
                         reload()
                         Toast.makeText(context, "日记已保存", Toast.LENGTH_SHORT).show()
@@ -307,24 +328,67 @@ private fun DiaryScreen(
 
 @Composable
 private fun DiaryEditorGlassDialog(
+    show: Boolean,
     target: DiaryEditorTarget,
+    allowPickGame: Boolean,
+    games: List<Game>,
     backdrop: Backdrop,
     onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
+    onSave: (String, String) -> Unit,
     onDelete: () -> Unit,
 ) {
     val bodyState = rememberTextFieldState(target.existingBody)
+    var pickedPkg by remember(target.pkg, target.sessionStart) { mutableStateOf(target.pkg) }
+    val pickedTitle = remember(pickedPkg, games, target.title) {
+        games.firstOrNull { it.pkg == pickedPkg }?.title ?: target.title
+    }
+
+    LaunchedEffect(target.pkg, target.sessionStart, target.existingBody) {
+        bodyState.edit { replace(0, length, target.existingBody) }
+        pickedPkg = target.pkg
+    }
+
     GlassDialog(
-        show = true,
+        show = show,
         backdrop = backdrop,
-        title = target.title,
+        title = pickedTitle,
         summary = TimeText.dateTime(target.sessionStart),
         onDismissRequest = onDismiss,
     ) {
+        if (allowPickGame) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                games.take(12).forEach { g ->
+                    val selected = g.pkg == pickedPkg
+                    Box(
+                        modifier = Modifier
+                            .squircleBackground(
+                                color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainerHigh,
+                                cornerRadius = 14.dp,
+                            )
+                            .clickable { pickedPkg = g.pkg }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = g.title,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
         GlassTextField(
             state = bodyState,
             label = "写下这次游玩的想法或瞬间...",
             useLabelAsPlaceholder = true,
+            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4, maxHeightInLines = 8),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(140.dp),
@@ -334,9 +398,10 @@ private fun DiaryEditorGlassDialog(
             if (target.isExisting) {
                 GlassDialogButton(
                     onClick = onDelete,
+                    role = GlassDialogButtonRole.Destructive,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("删除", color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.button)
+                    Text("删除", style = MiuixTheme.textStyles.button)
                 }
             } else {
                 GlassDialogButton(
@@ -349,7 +414,7 @@ private fun DiaryEditorGlassDialog(
             GlassDialogButton(
                 onClick = {
                     val txt = bodyState.text.toString().trim()
-                    if (txt.isNotEmpty()) onSave(txt) else onDismiss()
+                    if (txt.isNotEmpty()) onSave(pickedPkg, txt) else onDismiss()
                 },
                 role = GlassDialogButtonRole.Primary,
                 modifier = Modifier.weight(1f),

@@ -1,6 +1,5 @@
 package com.dsh.gamedock.ui.theme
 
-import android.app.Activity
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -12,7 +11,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import com.dsh.gamedock.data.Prefs
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -20,7 +18,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 
 /**
- * 全局主题状态版本号：在设置页修改明暗模式或莫奈取色时递增，驱动所有活跃界面即时重组。
+ * 全局 Miuix 主题状态版本号：设置变更时递增，驱动所有活跃界面即时重组。
  */
 object MiuixThemeState {
     var revision by mutableIntStateOf(0)
@@ -43,7 +41,6 @@ val MiuixSeedColors: List<Pair<String, Color?>> = listOf(
 
 @Composable
 fun GameDockMiuixTheme(content: @Composable () -> Unit) {
-    // 订阅 revision，配置变化立即响应
     val rev = MiuixThemeState.revision
     val prefs = Prefs.get()
     val themeMode = remember(rev) { prefs.themeMode() } // 0=跟随系统, 1=浅色, 2=深色

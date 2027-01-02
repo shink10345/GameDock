@@ -1,5 +1,10 @@
 package com.dsh.gamedock.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -8,11 +13,13 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,6 +40,7 @@ import com.dsh.gamedock.data.LibraryRepository
 import com.dsh.gamedock.scan.GameScanner
 import com.dsh.gamedock.track.HistorySyncer
 import com.dsh.gamedock.track.NewsFetcher
+import com.dsh.gamedock.track.Recorder
 import com.dsh.gamedock.track.StoreUpdateChecker
 import com.dsh.gamedock.track.UpdateCenter
 import com.dsh.gamedock.track.UsageAccess
@@ -69,9 +77,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             GameDockMiuixTheme {
-                GameDockMainShell(
+                GameDockMainHost(
                     resumeTick = resumeTick,
-                    onRequestStartupWork = { runStartupBackgroundWork() },
+                    onRequestStartupWork = { runStartupWork() },
                 )
             }
         }
@@ -83,22 +91,25 @@ class MainActivity : ComponentActivity() {
         resumeTick++
     }
 
-    private suspend fun runStartupBackgroundWork() = withContext(Dispatchers.IO) {
-        val repo = LibraryRepository.get(this@MainActivity)
-        if (repo.gameCount() == 0) {
-            runCatching { repo.applyScan(GameScanner(this@MainActivity).scan()) }
+    private suspend fun runStartupWork() {
+        withContext(Dispatchers.IO) {
+            val ctx = applicationContext
+            val repo = LibraryRepository.get(ctx)
+            if (repo.gameCount() == 0) {
+                runCatching { repo.applyScan(GameScanner(ctx).scan()) }.getOrNull()
+            }
+            if (UsageAccess.has(ctx)) {
+                runCatching { HistorySyncer.sync(ctx, 7) }.getOrNull()
+            }
+            runCatching { UpdateCenter.checkInstalled(ctx, false) }.getOrNull()
+            runCatching { StoreUpdateChecker.check(ctx, false) }.getOrNull()
+            runCatching { NewsFetcher.maybeRefresh(ctx) }.getOrNull()
         }
-        if (UsageAccess.has(this@MainActivity)) {
-            runCatching { HistorySyncer.sync(this@MainActivity, 7) }
-        }
-        runCatching { UpdateCenter.checkInstalled(this@MainActivity, false) }
-        runCatching { StoreUpdateChecker.check(this@MainActivity, false) }
-        runCatching { NewsFetcher.maybeRefresh(this@MainActivity) }
     }
 }
 
 @Composable
-private fun GameDockMainShell(
+private fun GameDockMainHost(
     resumeTick: Int,
     onRequestStartupWork: suspend () -> Unit,
 ) {
@@ -106,10 +117,38 @@ private fun GameDockMainShell(
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
     var refreshToken by remember { mutableIntStateOf(0) }
+    var scrollTopTick by remember { mutableIntStateOf(0) }
     var unreadNews by remember { mutableIntStateOf(0) }
     var startupDone by remember { mutableStateOf(false) }
 
     val hostBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+
+    // 监听实时游玩状态与后台资讯抓取广播，立即更新页面与未读角标
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                scope.launch {
+                    unreadNews = withContext(Dispatchers.IO) {
+                        runCatching { Db.get(context).unreadNews() }.getOrDefault(0)
+                    }
+                    refreshToken++
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Recorder.ACTION_ACTIVE)
+            addAction("com.dsh.gamedock.action.NEWS_UPDATED")
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            context.registerReceiver(receiver, filter)
+        }
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (!startupDone) {
@@ -145,16 +184,19 @@ private fun GameDockMainShell(
                         val badgeText = if (unreadNews > 99) "99+" else "$unreadNews"
                         Box(
                             modifier = Modifier
+                                .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                                 .squircleBackground(
                                     color = MiuixTheme.colorScheme.primary,
                                     cornerRadius = 8.dp,
                                 )
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = badgeText,
                                 color = Color.White,
-                                fontSize = 9.5.sp,
+                                fontSize = 9.sp,
+                                lineHeight = 11.sp,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
@@ -181,7 +223,10 @@ private fun GameDockMainShell(
                     modifier = Modifier.widthIn(max = maxBarWidth),
                     items = navItems,
                     selectedIndex = selectedTab,
-                    onSelect = { selectedTab = it },
+                    onSelect = { idx ->
+                        if (idx == selectedTab) scrollTopTick++
+                        else selectedTab = idx
+                    },
                     backdrop = hostBackdrop,
                     capsuleMaxWidth = maxBarWidth,
                     selectedColor = MiuixTheme.colorScheme.primary,
@@ -198,7 +243,7 @@ private fun GameDockMainShell(
         ) {
             Crossfade(
                 targetState = selectedTab,
-                animationSpec = tween(180),
+                animationSpec = tween(160),
                 label = "main_tab",
             ) { tab ->
                 when (tab) {
@@ -206,17 +251,20 @@ private fun GameDockMainShell(
                         hostBackdrop = hostBackdrop,
                         bottomBarClearance = bottomClearance,
                         refreshToken = refreshToken,
+                        scrollTopTick = scrollTopTick,
                         onDataChanged = { refreshToken++ },
                     )
                     1 -> StatsScreen(
                         bottomBarClearance = bottomClearance,
                         refreshToken = refreshToken,
+                        scrollTopTick = scrollTopTick,
                         onDataChanged = { refreshToken++ },
                     )
                     2 -> NewsScreen(
                         hostBackdrop = hostBackdrop,
                         bottomBarClearance = bottomClearance,
                         refreshToken = refreshToken,
+                        scrollTopTick = scrollTopTick,
                         onUnreadChanged = {
                             scope.launch {
                                 unreadNews = withContext(Dispatchers.IO) {
@@ -229,6 +277,7 @@ private fun GameDockMainShell(
                         hostBackdrop = hostBackdrop,
                         bottomBarClearance = bottomClearance,
                         refreshToken = refreshToken,
+                        scrollTopTick = scrollTopTick,
                         onDataChanged = { refreshToken++ },
                     )
                 }

@@ -1,12 +1,18 @@
-# 游戏坞 · GameDock
+# 游迹 · GameDock
 
 > 一个本地优先的 Android 游戏管理器：自动识别已安装的游戏与渠道，一键启动，记录**真实游玩时长**，
-> 并把时间变成能看懂的数据。界面使用 Material 3 Expressive 设计，纯 Java 自绘，无第三方 UI 框架。
+> 并把时间变成能看懂的数据。
 
-**当前版本：0.48.0（versionCode 432）** · 最低 Android 8.0（API 26） · 目标 Android 15（API 35）
+### 双版本分流下载（同一仓库共存）
 
-[⬇️ 下载最新版本](https://github.com/shink10345/GameDock/releases/latest) ·
-[📄 更新记录](https://github.com/shink10345/GameDock/releases) ·
+本仓库同时维护两套独立界面版本，**二者采用不同包名，可共存安装、互不覆盖**，并可通过应用内「JSON 备份 / 导入」无损迁移全部游玩记录与日记：
+
+| 版本 | 界面体系 | 当前版本 | 包名 | 代码分支 | 下载入口 |
+|---|---|---|---|---|---|
+| **Miuix 版** | Kotlin + Jetpack Compose + 官方 `compose-miuix-ui/miuix`（仅保留 Miuix） | **1.0.0**（起算） | `com.dsh.gamedock.miuix` | `miuix-compose` | [⬇️ Miuix 版 Releases](https://github.com/shink10345/GameDock/releases/tag/miuix-v1.0.0) |
+| **原生主题版** | 纯 Java 自绘 Material 3 Expressive（仅保留原生主题） | **0.48.1** | `com.dsh.gamedock` | `main` | [⬇️ 原生主题版 Releases](https://github.com/shink10345/GameDock/releases/tag/v0.48.1) |
+
+[📦 全部版本与安装包](https://github.com/shink10345/GameDock/releases) ·
 [🐞 反馈问题](https://github.com/shink10345/GameDock/issues) ·
 [🛠 开发文档](docs/DEVELOPMENT.md)
 

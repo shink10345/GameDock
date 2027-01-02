@@ -11,6 +11,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
@@ -24,8 +25,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,10 +60,10 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
@@ -127,6 +130,13 @@ class NewsWebActivity : ComponentActivity() {
         setContent {
             GameDockMiuixTheme {
                 val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+                var webRef by remember { mutableStateOf<WebView?>(null) }
+                var canGoBack by remember { mutableStateOf(false) }
+
+                BackHandler(enabled = canGoBack) {
+                    webRef?.goBack()
+                }
+
                 Scaffold(
                     topBar = {
                         GlassTopAppBar(
@@ -150,7 +160,7 @@ class NewsWebActivity : ComponentActivity() {
                                         onClick = {
                                             runCatching {
                                                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                            }
+                                            }.getOrNull()
                                         },
                                         modifier = Modifier.padding(end = 12.dp),
                                     ) {
@@ -176,10 +186,20 @@ class NewsWebActivity : ComponentActivity() {
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
                                 settings.allowFileAccess = false
-                                webViewClient = WebViewClient()
+                                webViewClient = object : WebViewClient() {
+                                    override fun onPageFinished(view: WebView?, loadedUrl: String?) {
+                                        canGoBack = view?.canGoBack() == true
+                                    }
+                                }
                                 webChromeClient = WebChromeClient()
                                 if (url.isNotEmpty()) loadUrl(url)
+                                webRef = this
                             }
+                        },
+                        onRelease = { view ->
+                            view.stopLoading()
+                            view.destroy()
+                            webRef = null
                         },
                     )
                 }
@@ -232,6 +252,11 @@ private fun NewsSettingsScreen(onBack: () -> Unit) {
         prefs.setAiApiKey(apiKeyState.text.toString().trim())
         prefs.setAiModel(modelState.text.toString().trim())
         prefs.setAiPrompt(promptState.text.toString().trim())
+    }
+
+    // 离开页面或使用系统返回手势时自动保存当前输入
+    DisposableEffect(Unit) {
+        onDispose { saveAiFields() }
     }
 
     Scaffold(
@@ -318,31 +343,35 @@ private fun NewsSettingsScreen(onBack: () -> Unit) {
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        GlassTextField(
+                        TextField(
                             state = baseUrlState,
                             label = "API Base URL (如 https://api.deepseek.com/v1)",
                             useLabelAsPlaceholder = true,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        GlassTextField(
+                        TextField(
                             state = apiKeyState,
                             label = "API Key (sk-...)",
                             useLabelAsPlaceholder = true,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        GlassTextField(
+                        TextField(
                             state = modelState,
                             label = "模型名称 (如 deepseek-chat)",
                             useLabelAsPlaceholder = true,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        GlassTextField(
+                        TextField(
                             state = promptState,
                             label = "系统提示词",
                             useLabelAsPlaceholder = true,
+                            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 6),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(100.dp),
+                                .height(108.dp),
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             TextButton(
@@ -431,7 +460,9 @@ class BiliLoginActivity : ComponentActivity() {
                                 settings.domStorageEnabled = true
                                 webViewClient = object : WebViewClient() {
                                     override fun onPageFinished(view: WebView?, url: String?) {
-                                        val cookie = CookieManager.getInstance().getCookie("https://www.bilibili.com").orEmpty()
+                                        val cm = CookieManager.getInstance()
+                                        cm.flush()
+                                        val cookie = cm.getCookie("https://www.bilibili.com").orEmpty()
                                         if (cookie.contains("SESSDATA=")) {
                                             Prefs.get().setBiliCookie(cookie)
                                             Toast.makeText(ctx, "B 站登录成功，已保存凭证", Toast.LENGTH_SHORT).show()
@@ -441,6 +472,10 @@ class BiliLoginActivity : ComponentActivity() {
                                 }
                                 loadUrl("https://passport.bilibili.com/h5-app/passport/login")
                             }
+                        },
+                        onRelease = { view ->
+                            view.stopLoading()
+                            view.destroy()
                         },
                     )
                 }

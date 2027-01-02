@@ -11,7 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -33,7 +33,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -72,15 +71,16 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class GameScreenshotsActivity : ComponentActivity() {
+
     companion object {
-        @JvmField val EXTRA_PKG = "pkg"
+        @JvmField val EXTRA_PKG: String = "pkg"
         private const val REQ_PERM = 601
 
         @JvmStatic
-        fun open(context: Context, pkg: String? = null) {
-            val i = Intent(context, GameScreenshotsActivity::class.java)
-            if (!pkg.isNullOrEmpty()) i.putExtra(EXTRA_PKG, pkg)
-            context.startActivity(i)
+        fun open(context: Context, pkg: String?) {
+            val intent = Intent(context, GameScreenshotsActivity::class.java)
+            if (!pkg.isNullOrEmpty()) intent.putExtra(EXTRA_PKG, pkg)
+            context.startActivity(intent)
         }
     }
 
@@ -102,6 +102,7 @@ class GameScreenshotsActivity : ComponentActivity() {
         }
     }
 
+    @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION")
     override fun onRequestPermissionsResult(
         requestCode: Int,
@@ -127,13 +128,19 @@ private fun ScreenshotsScreen(
 
     var hasPerm by remember { mutableStateOf(Screenshots.hasPermission(context)) }
     var groups by remember { mutableStateOf<List<Screenshots.Group>>(emptyList()) }
+    var loadedOnce by remember { mutableStateOf(false) }
     var selectedPkg by remember { mutableStateOf(initialPkg) }
     var previewShot by remember { mutableStateOf<Screenshots.Shot?>(null) }
+    var lastShot by remember { mutableStateOf<Screenshots.Shot?>(null) }
 
     suspend fun load(refresh: Boolean) {
         hasPerm = Screenshots.hasPermission(context)
-        if (!hasPerm) return
+        if (!hasPerm) {
+            loadedOnce = true
+            return
+        }
         groups = withContext(Dispatchers.IO) { Screenshots.load(context, refresh) }
+        loadedOnce = true
     }
 
     LaunchedEffect(permTick) { load(false) }
@@ -212,7 +219,7 @@ private fun ScreenshotsScreen(
                     onAction = onRequestPermission,
                     modifier = Modifier.padding(top = innerPadding.calculateTopPadding() + 24.dp),
                 )
-            } else if (shownShots.isEmpty()) {
+            } else if (loadedOnce && shownShots.isEmpty()) {
                 MiuixEmptyState(
                     icon = MiuixIcons.Symbol.Photos.toImageVector(),
                     title = "未发现游戏截图",
@@ -245,31 +252,34 @@ private fun ScreenshotsScreen(
                                 .fillMaxWidth()
                                 .aspectRatio(1f)
                                 .clip(cellShape)
-                                .clickable { previewShot = shot },
+                                .clickable {
+                                    lastShot = shot
+                                    previewShot = shot
+                                },
                         )
                     }
                 }
             }
         }
 
-        val shot = previewShot
+        val displayShot = previewShot ?: lastShot
         GlassDialog(
-            show = shot != null,
+            show = previewShot != null,
             backdrop = pageBackdrop,
-            title = shot?.name ?: "截图预览",
-            summary = shot?.let { "${it.width}×${it.height} · ${TimeText.bytes(it.size)} · ${TimeText.dateTime(it.date)}" },
+            title = displayShot?.name ?: "截图预览",
+            summary = displayShot?.let { "${it.width}×${it.height} · ${TimeText.bytes(it.size)} · ${TimeText.dateTime(it.date)}" },
             onDismissRequest = { previewShot = null },
         ) {
-            if (shot != null) {
+            if (displayShot != null) {
                 val shape = rememberSquircleShape(GlassShape(14.dp))
                 ShotThumbImage(
-                    shot = shot,
+                    shot = displayShot,
                     targetPx = 1440,
                     full = true,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(320.dp)
+                        .heightIn(min = 200.dp, max = 360.dp)
                         .clip(shape),
                 )
                 Spacer(Modifier.height(12.dp))
@@ -278,7 +288,7 @@ private fun ScreenshotsScreen(
                         onClick = {
                             val share = Intent(Intent.ACTION_SEND).apply {
                                 type = "image/*"
-                                putExtra(Intent.EXTRA_STREAM, shot.uri())
+                                putExtra(Intent.EXTRA_STREAM, displayShot.uri())
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
                             runCatching { context.startActivity(Intent.createChooser(share, "分享截图")) }

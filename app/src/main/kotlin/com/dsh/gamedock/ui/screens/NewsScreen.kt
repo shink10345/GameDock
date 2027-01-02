@@ -1,7 +1,6 @@
 package com.dsh.gamedock.ui.screens
 
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,11 +12,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +49,7 @@ import com.dsh.gamedock.ui.components.AppIconImage
 import com.dsh.gamedock.ui.components.MiuixEmptyState
 import com.dsh.gamedock.ui.components.MiuixPillBadge
 import com.dsh.gamedock.ui.components.NewsNetImage
+import com.dsh.gamedock.util.NewsImages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,7 +72,6 @@ import top.yukonga.miuix.kmp.icon.symbol.AiSummary
 import top.yukonga.miuix.kmp.icon.symbol.Book
 import top.yukonga.miuix.kmp.icon.symbol.CheckCircle
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.squircle.rememberSquircleShape
@@ -85,34 +85,42 @@ fun NewsScreen(
     hostBackdrop: Backdrop,
     bottomBarClearance: PaddingValues,
     refreshToken: Int,
+    scrollTopTick: Int = 0,
     onUnreadChanged: () -> Unit,
     showBackButton: Boolean = false,
     onBack: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     val scrollBehavior = MiuixScrollBehavior()
     val pageBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
 
     var items by remember { mutableStateOf<List<NewsItem>>(emptyList()) }
+    var loadedOnce by remember { mutableStateOf(false) }
     var selectedGame by remember { mutableStateOf("") }
     var isRefreshing by remember { mutableStateOf(false) }
     var isSummarizing by remember { mutableStateOf(false) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
+    var lastPreviewUrl by remember { mutableStateOf("") }
+
+    LaunchedEffect(scrollTopTick) {
+        if (scrollTopTick > 0) listState.animateScrollToItem(0)
+    }
 
     suspend fun reloadNews() {
         val loaded = withContext(Dispatchers.IO) {
             Db.get(context).latestNews(160)
         }
         items = loaded
+        loadedOnce = true
         onUnreadChanged()
     }
 
     LaunchedEffect(refreshToken) {
         reloadNews()
-        // 后台补全 B 站视频简介
         withContext(Dispatchers.IO) {
-            runCatching { NewsFetcher.backfillDescriptionsAsync(context) }
+            runCatching { NewsFetcher.backfillDescriptionsAsync(context) }.getOrNull()
         }
     }
 
@@ -121,6 +129,7 @@ fun NewsScreen(
         isRefreshing = true
         scope.launch {
             val count = withContext(Dispatchers.IO) {
+                NewsImages.clearFailures()
                 runCatching { NewsFetcher.fetchInstalled(context, false) }.getOrDefault(0)
             }
             reloadNews()
@@ -169,7 +178,12 @@ fun NewsScreen(
             GlassTopAppBar(
                 title = "资讯",
                 largeTitle = "资讯",
-                subtitle = if (unreadCount > 0) "$unreadCount 条未读" else "已全部阅读",
+                subtitle = when {
+                    !loadedOnce -> ""
+                    unreadCount > 0 -> "$unreadCount 条未读"
+                    groups.isEmpty() -> "下拉获取最新公告"
+                    else -> "已全部阅读"
+                },
                 backdrop = pageBackdrop,
                 progressiveBlur = true,
                 scrollBehavior = scrollBehavior,
@@ -265,6 +279,7 @@ fun NewsScreen(
                 .layerBackdrop(pageBackdrop),
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .overScrollVertical()
@@ -277,7 +292,7 @@ fun NewsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (visibleGroups.isEmpty()) {
+                if (loadedOnce && visibleGroups.isEmpty()) {
                     item(key = "empty_news") {
                         MiuixEmptyState(
                             icon = MiuixIcons.Symbol.Book.toImageVector(),
@@ -305,30 +320,34 @@ fun NewsScreen(
                                 }
                                 NewsLinker.open(context, primary.game, primary.title, primary.url)
                             },
-                            onPreviewImage = { url -> previewImageUrl = url },
+                            onPreviewImage = { url ->
+                                lastPreviewUrl = url
+                                previewImageUrl = url
+                            },
                         )
                     }
                 }
             }
         }
 
-        // 缩略图点击放大玻璃弹窗（置于 Scaffold 内部以同时兼容独立 NewsActivity 与主壳标签页）
-        val fullUrl = previewImageUrl
+        // 缩略图点击放大玻璃弹窗（置于 Scaffold 内部且保留退场内容，避免弹窗淡出时内容骤闪）
+        val showPreview = previewImageUrl != null
+        val displayUrl = previewImageUrl ?: lastPreviewUrl
         GlassDialog(
-            show = fullUrl != null,
+            show = showPreview,
             backdrop = pageBackdrop,
             title = "图片预览",
             onDismissRequest = { previewImageUrl = null },
         ) {
-            if (fullUrl != null) {
+            if (displayUrl.isNotEmpty()) {
                 val shape = rememberSquircleShape(GlassShape(16.dp))
                 NewsNetImage(
-                    url = fullUrl,
+                    url = displayUrl,
                     targetWidthPx = 1440,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(320.dp)
+                        .heightIn(min = 200.dp, max = 360.dp)
                         .clip(shape),
                 )
                 Spacer(Modifier.height(12.dp))
@@ -389,41 +408,44 @@ private fun NewsFeedCard(
         cornerRadius = 20.dp,
         insideMargin = PaddingValues(14.dp),
     ) {
-        // 顶部元信息行：游戏图标 + 游戏名 + 来源 + 时间 + 未读微点
+        // 顶部元信息行：左侧游戏名+来源共享弹性宽度，右侧 AI 标识+时间+未读点不挤压来源文字
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!primary.pkg.isNullOrEmpty()) {
-                AppIconImage(
-                    pkg = primary.pkg,
-                    title = primary.game,
-                    size = 24.dp,
-                    cornerRadius = 6.dp,
-                )
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(
-                text = group.game.ifEmpty { "游戏资讯" },
-                style = MiuixTheme.textStyles.subtitle,
-                fontSize = 13.sp,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (group.sources.isNotEmpty()) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!primary.pkg.isNullOrEmpty()) {
+                    AppIconImage(
+                        pkg = primary.pkg,
+                        title = primary.game,
+                        size = 24.dp,
+                        cornerRadius = 6.dp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
                 Text(
-                    text = " · ${group.sources}",
-                    fontSize = 12.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    text = group.game.ifEmpty { "游戏资讯" },
+                    style = MiuixTheme.textStyles.subtitle,
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
                 )
-            } else {
-                Spacer(Modifier.weight(1f))
+                if (group.sources.isNotEmpty()) {
+                    Text(
+                        text = " · ${group.sources}",
+                        fontSize = 12.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
             if (hasAi) {
                 MiuixPillBadge(text = "AI")
                 Spacer(Modifier.width(6.dp))
@@ -432,6 +454,7 @@ private fun NewsFeedCard(
                 text = NewsFetcher.timeText(group.publishedAt),
                 fontSize = 11.5.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
             )
             if (isUnread) {
                 Spacer(Modifier.width(6.dp))
@@ -445,7 +468,7 @@ private fun NewsFeedCard(
 
         Spacer(Modifier.height(10.dp))
 
-        // 正文区：左侧标题+简介，右侧有真实头图时才展示紧凑缩略图（不硬凑图）
+        // 正文区：左侧标题+简介，右侧仅当存在真实头图时展示紧凑缩略图（不硬凑图）
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -473,7 +496,7 @@ private fun NewsFeedCard(
                     )
                 }
             }
-            if (heroImage.isNotEmpty() && !com.dsh.gamedock.util.NewsImages.isRecentlyFailed(heroImage)) {
+            if (heroImage.isNotEmpty() && !NewsImages.isRecentlyFailed(heroImage)) {
                 NewsNetImage(
                     url = heroImage,
                     targetWidthPx = 360,

@@ -8,7 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,11 +19,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,8 +51,10 @@ import com.dsh.gamedock.core.TimeText
 import com.dsh.gamedock.data.Db
 import com.dsh.gamedock.data.LibraryRepository
 import com.dsh.gamedock.data.Prefs
+import com.dsh.gamedock.track.NewsFetcher
 import com.dsh.gamedock.track.UpdateCenter
 import com.dsh.gamedock.ui.components.AppIconImage
+import com.dsh.gamedock.ui.components.MiuixEmptyState
 import com.dsh.gamedock.ui.components.MiuixPillBadge
 import com.dsh.gamedock.ui.components.launchGame
 import com.dsh.gamedock.ui.theme.GameDockMiuixTheme
@@ -74,20 +78,20 @@ import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.icon.symbol.Notes
-import top.yukonga.miuix.kmp.icon.symbol.Photos
+import top.yukonga.miuix.kmp.icon.symbol.GameConsole
 import top.yukonga.miuix.kmp.icon.symbol.PlayFill
 import top.yukonga.miuix.kmp.icon.symbol.Star
 import top.yukonga.miuix.kmp.icon.symbol.StarFill
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 class DetailActivity : ComponentActivity() {
+
     companion object {
-        @JvmField val EXTRA_PKG = "pkg"
+        @JvmField
+        val EXTRA_PKG: String = "pkg"
 
         @JvmStatic
         fun open(context: Context, pkg: String) {
@@ -109,7 +113,7 @@ class DetailActivity : ComponentActivity() {
         }
         setContent {
             GameDockMiuixTheme {
-                GameDetailScreen(
+                DetailScreen(
                     pkg = pkg,
                     resumeTick = resumeTick,
                     onBack = { finish() },
@@ -125,7 +129,7 @@ class DetailActivity : ComponentActivity() {
 }
 
 @Composable
-private fun GameDetailScreen(
+private fun DetailScreen(
     pkg: String,
     resumeTick: Int,
     onBack: () -> Unit,
@@ -136,7 +140,9 @@ private fun GameDetailScreen(
     val pageBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
 
     var detail by remember { mutableStateOf<GameDetail?>(null) }
+    var loadedOnce by remember { mutableStateOf(false) }
     var weekLabels by remember { mutableStateOf(emptyArray<String>()) }
+    var selectedDayIdx by remember { mutableIntStateOf(-1) }
     var relatedNews by remember { mutableStateOf<List<NewsItem>>(emptyList()) }
     var diaryCount by remember { mutableIntStateOf(0) }
     var noTrack by remember { mutableStateOf(Prefs.get().isNoTrack(pkg)) }
@@ -156,6 +162,7 @@ private fun GameDetailScreen(
         relatedNews = loaded.third.first
         diaryCount = loaded.third.second
         noTrack = Prefs.get().isNoTrack(pkg)
+        loadedOnce = true
     }
 
     LaunchedEffect(pkg, resumeTick) { reload() }
@@ -223,7 +230,7 @@ private fun GameDetailScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (detail == null || game == null) {
+            if (!loadedOnce) {
                 item(key = "loading") {
                     Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(20.dp)) {
                         Text(
@@ -233,8 +240,22 @@ private fun GameDetailScreen(
                         )
                     }
                 }
+            } else if (detail == null || game == null) {
+                item(key = "missing") {
+                    MiuixEmptyState(
+                        icon = MiuixIcons.Symbol.GameConsole.toImageVector(),
+                        title = "未找到该游戏记录",
+                        summary = "该游戏可能已被卸载或移除，返回游戏库即可刷新列表。",
+                        actionLabel = "返回",
+                        onAction = onBack,
+                    )
+                }
             } else {
                 val d = detail!!
+                val tagList = game.tags.orEmpty()
+                    .split(",", "，", " ")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
                 // 1. 身份与启动主卡
                 item(key = "hero") {
                     Card(
@@ -266,6 +287,15 @@ private fun GameDetailScreen(
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
+                                if (tagList.isNotEmpty()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        tagList.forEach { tag -> MiuixPillBadge(text = "#$tag") }
+                                    }
+                                }
                             }
                         }
                         if (!game.note.isNullOrBlank()) {
@@ -277,32 +307,34 @@ private fun GameDetailScreen(
                             )
                         }
                         Spacer(Modifier.height(14.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (game.installed && game.launchable) {
-                                Button(
-                                    onClick = { launchGame(context, pkg) },
-                                    colors = ButtonDefaults.buttonColorsPrimary(),
-                                    modifier = Modifier.weight(1.3f),
-                                ) {
-                                    Icon(
-                                        imageVector = MiuixIcons.Symbol.PlayFill.toImageVector(),
-                                        contentDescription = null,
-                                        tint = MiuixTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("启动游戏", color = MiuixTheme.colorScheme.onPrimary, style = MiuixTheme.textStyles.button)
-                                }
+                        // 主按钮独占整行，二级入口并排，避免窄屏下文字换行或拥挤
+                        if (game.installed && game.launchable) {
+                            Button(
+                                onClick = { launchGame(context, pkg) },
+                                colors = ButtonDefaults.buttonColorsPrimary(),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.PlayFill.toImageVector(),
+                                    contentDescription = null,
+                                    tint = MiuixTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("启动游戏", color = MiuixTheme.colorScheme.onPrimary, style = MiuixTheme.textStyles.button)
                             }
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             TextButton(
-                                text = if (diaryCount > 0) "日记 ($diaryCount)" else "写日记",
+                                text = if (diaryCount > 0) "游戏日记 ($diaryCount)" else "写游戏日记",
                                 onClick = { DiaryActivity.open(context, pkg) },
                                 modifier = Modifier.weight(1f),
                             )
                             TextButton(
-                                text = "截图",
+                                text = "相册截图",
                                 onClick = { GameScreenshotsActivity.open(context, pkg) },
-                                modifier = Modifier.weight(0.8f),
+                                modifier = Modifier.weight(1f),
                             )
                         }
                         if (game.hasStoreUpdate()) {
@@ -311,7 +343,7 @@ private fun GameDetailScreen(
                                 text = "发现新版本 v${game.availableVersion} · 前往更新",
                                 onClick = {
                                     val store = UpdateCenter.storeIntent(context, pkg)
-                                    if (store != null) runCatching { context.startActivity(store) }
+                                    if (store != null) runCatching { context.startActivity(store) }.getOrNull()
                                     else Toast.makeText(context, "未找到对应商店入口", Toast.LENGTH_SHORT).show()
                                 },
                                 modifier = Modifier.fillMaxWidth(),
@@ -336,26 +368,50 @@ private fun GameDetailScreen(
                     }
                 }
 
-                // 3. 近 7 天柱状图
+                // 3. 近 7 天柱状图（支持点按高亮与精确时长显示）
                 item(key = "week_chart") {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 20.dp,
                         insideMargin = PaddingValues(16.dp),
                     ) {
-                        Text(
-                            text = "近 7 天游玩分布",
-                            style = MiuixTheme.textStyles.title4,
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "近 7 天游玩分布",
+                                style = MiuixTheme.textStyles.title4,
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                            val weekTotal = d.week.sum()
+                            val badgeText = if (selectedDayIdx in d.week.indices) {
+                                val lbl = weekLabels.getOrNull(selectedDayIdx).orEmpty()
+                                "$lbl · ${TimeText.duration(d.week[selectedDayIdx])}"
+                            } else {
+                                "7 日共 ${TimeText.duration(weekTotal)}"
+                            }
+                            MiuixPillBadge(text = badgeText)
+                        }
                         Spacer(Modifier.height(14.dp))
                         val primary = MiuixTheme.colorScheme.primary
+                        val subtle = primary.copy(alpha = 0.28f)
                         val track = MiuixTheme.colorScheme.surfaceContainerHigh
                         val maxMs = d.week.maxOrNull()?.coerceAtLeast(1L) ?: 1L
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(110.dp),
+                                .height(112.dp)
+                                .pointerInput(d.week) {
+                                    detectTapGestures { offset ->
+                                        if (d.week.isNotEmpty() && size.width > 0) {
+                                            val idx = ((offset.x / size.width) * d.week.size).toInt()
+                                                .coerceIn(0, d.week.lastIndex)
+                                            selectedDayIdx = if (selectedDayIdx == idx) -1 else idx
+                                        }
+                                    }
+                                },
                         ) {
                             val n = d.week.size.coerceAtLeast(1)
                             val slotW = size.width / n
@@ -366,15 +422,21 @@ private fun GameDetailScreen(
                                 drawRoundRect(track, Offset(x, 0f), Size(barW, size.height), cr)
                                 if (d.week[i] > 0L) {
                                     val h = (size.height * (d.week[i].toFloat() / maxMs)).coerceAtLeast(barW)
-                                    drawRoundRect(primary, Offset(x, size.height - h), Size(barW, h), cr)
+                                    val col = if (selectedDayIdx < 0 || selectedDayIdx == i) primary else subtle
+                                    drawRoundRect(col, Offset(x, size.height - h), Size(barW, h), cr)
                                 }
                             }
                         }
                         Spacer(Modifier.height(6.dp))
                         Row(modifier = Modifier.fillMaxWidth()) {
-                            weekLabels.forEach { lbl ->
+                            weekLabels.forEachIndexed { idx, lbl ->
                                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                    Text(lbl, fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                    Text(
+                                        text = lbl,
+                                        fontSize = 11.sp,
+                                        color = if (selectedDayIdx == idx) primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        fontWeight = if (selectedDayIdx == idx) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
                                 }
                             }
                         }
@@ -389,7 +451,7 @@ private fun GameDetailScreen(
                             relatedNews.forEachIndexed { idx, item ->
                                 BasicComponent(
                                     title = item.aiTitle.takeIf { !it.isNullOrBlank() } ?: item.title,
-                                    summary = "${item.source} · ${com.dsh.gamedock.track.NewsFetcher.timeText(item.publishedAt)}",
+                                    summary = "${item.source} · ${NewsFetcher.timeText(item.publishedAt)}",
                                     onClick = { NewsLinker.open(context, item.game, item.title, item.url) },
                                 )
                                 if (idx < relatedNews.lastIndex) {

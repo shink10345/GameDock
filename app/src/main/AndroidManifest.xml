@@ -86,6 +86,11 @@
             android:exported="false"
             android:theme="@style/Theme.GameDock.Miuix" />
 
+        <activity
+            android:name=".ui.SystemActivity"
+            android:exported="false"
+            android:theme="@style/Theme.GameDock.Miuix" />
+
         <service
             android:name=".track.NewsJobService"
             android:exported="false"

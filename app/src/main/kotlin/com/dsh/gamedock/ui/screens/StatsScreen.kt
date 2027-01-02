@@ -14,9 +14,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +71,9 @@ import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.abs
 
 private val RANGES = StatRange.entries
@@ -78,6 +81,7 @@ private val RANGES = StatRange.entries
 data class StatsUiState(
     val stats: Stats? = null,
     val heatmapDays: LongArray = LongArray(0),
+    val heatmapStartEpochDay: Long = 0L,
     val monthlyTotals: LongArray = LongArray(0),
 )
 
@@ -85,32 +89,49 @@ data class StatsUiState(
 fun StatsScreen(
     bottomBarClearance: PaddingValues,
     refreshToken: Int,
+    scrollTopTick: Int = 0,
     onDataChanged: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     val scrollBehavior = MiuixScrollBehavior()
     val pageBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
 
     var rangeIdx by remember { mutableIntStateOf(1) } // 默认「本周」
     var state by remember { mutableStateOf(StatsUiState()) }
+    var loadedOnce by remember { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
     var selectedBarIdx by remember { mutableIntStateOf(-1) }
+    var selectedMonthIdx by remember { mutableIntStateOf(-1) }
+    var selectedHourIdx by remember { mutableIntStateOf(-1) }
+    var selectedHeatIdx by remember { mutableIntStateOf(-1) }
     var showMonthly by remember { mutableStateOf(false) }
+
+    LaunchedEffect(scrollTopTick) {
+        if (scrollTopTick > 0) listState.animateScrollToItem(0)
+    }
 
     suspend fun loadStats(idx: Int) {
         val range = RANGES.getOrElse(idx) { StatRange.WEEK }
         val loaded = withContext(Dispatchers.IO) {
             val repo = LibraryRepository.get(context)
             val now = System.currentTimeMillis()
+            val zone = ZoneId.systemDefault()
+            val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+            val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
+            val startDay = monday.minusWeeks(15).toEpochDay()
             StatsUiState(
                 stats = repo.stats(range),
                 heatmapDays = repo.dailyTotals(16, now),
+                heatmapStartEpochDay = startDay,
                 monthlyTotals = repo.monthlyTotals(6, now),
             )
         }
         state = loaded
+        loadedOnce = true
         selectedBarIdx = -1
+        selectedHourIdx = -1
     }
 
     LaunchedEffect(rangeIdx, refreshToken) {
@@ -156,7 +177,7 @@ fun StatsScreen(
                             imageVector = MiuixIcons.Symbol.Refresh.toImageVector(),
                             contentDescription = "同步记录",
                             tint = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.width(22.dp),
                         )
                     }
                 },
@@ -185,6 +206,7 @@ fun StatsScreen(
                 .layerBackdrop(pageBackdrop),
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .overScrollVertical()
@@ -197,7 +219,7 @@ fun StatsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (stats == null || (stats.totalMs <= 0L && stats.games.isEmpty())) {
+                if (loadedOnce && (stats == null || (stats.totalMs <= 0L && stats.games.isEmpty()))) {
                     item(key = "empty_stats") {
                         MiuixEmptyState(
                             icon = MiuixIcons.Symbol.Clock.toImageVector(),
@@ -207,7 +229,7 @@ fun StatsScreen(
                             onAction = { syncAndReload() },
                         )
                     }
-                } else {
+                } else if (stats != null) {
                     // 1. 总览数据卡
                     item(key = "overview_card") {
                         StatsOverviewCard(stats = stats)
@@ -253,7 +275,7 @@ fun StatsScreen(
                         }
                     }
 
-                    // 3. 活跃热力图 / 近 6 月趋势切换卡
+                    // 3. 活跃热力图 / 近 6 月趋势切换卡（均支持点按查看详情）
                     item(key = "heatmap_card") {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
@@ -270,10 +292,36 @@ fun StatsScreen(
                                     style = MiuixTheme.textStyles.title4,
                                     color = MiuixTheme.colorScheme.onSurface,
                                 )
-                                MiuixPillBadge(
-                                    text = if (showMonthly) "切回热力图" else "月度趋势",
-                                    modifier = Modifier.clickable { showMonthly = !showMonthly },
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (showMonthly && selectedMonthIdx in state.monthlyTotals.indices) {
+                                        val mLabel = if (selectedMonthIdx == state.monthlyTotals.lastIndex) "本月"
+                                        else "${state.monthlyTotals.size - 1 - selectedMonthIdx}月前"
+                                        MiuixPillBadge(
+                                            text = "$mLabel · ${TimeText.duration(state.monthlyTotals[selectedMonthIdx])}",
+                                            containerColor = MiuixTheme.colorScheme.surfaceContainerHigh,
+                                            contentColor = MiuixTheme.colorScheme.onSurface,
+                                        )
+                                    } else if (!showMonthly && selectedHeatIdx in state.heatmapDays.indices) {
+                                        val d = LocalDate.ofEpochDay(state.heatmapStartEpochDay + selectedHeatIdx)
+                                        val ms = state.heatmapDays[selectedHeatIdx]
+                                        MiuixPillBadge(
+                                            text = "${d.monthValue}/${d.dayOfMonth} · ${if (ms > 0) TimeText.compact(ms) else "未玩"}",
+                                            containerColor = MiuixTheme.colorScheme.surfaceContainerHigh,
+                                            contentColor = MiuixTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                    MiuixPillBadge(
+                                        text = if (showMonthly) "热力图" else "月趋势",
+                                        modifier = Modifier.clickable {
+                                            showMonthly = !showMonthly
+                                            selectedMonthIdx = -1
+                                            selectedHeatIdx = -1
+                                        },
+                                    )
+                                }
                             }
                             Spacer(Modifier.height(14.dp))
                             if (showMonthly) {
@@ -283,8 +331,8 @@ fun StatsScreen(
                                 MiuixBarChart(
                                     values = state.monthlyTotals,
                                     labels = mLabels,
-                                    selectedIndex = -1,
-                                    onSelect = {},
+                                    selectedIndex = selectedMonthIdx,
+                                    onSelect = { selectedMonthIdx = if (selectedMonthIdx == it) -1 else it },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(132.dp),
@@ -292,15 +340,17 @@ fun StatsScreen(
                             } else {
                                 MiuixHeatmap(
                                     dailyMs = state.heatmapDays,
+                                    selectedIndex = selectedHeatIdx,
+                                    onSelect = { selectedHeatIdx = if (selectedHeatIdx == it) -1 else it },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(104.dp),
+                                        .height(106.dp),
                                 )
                             }
                         }
                     }
 
-                    // 4. 24 小时活跃时段
+                    // 4. 24 小时活跃时段（支持点按查看任意整点时长，修复 6时/18时 刻度缺失与窄列裁切）
                     if (stats.hourBuckets.any { it > 0L }) {
                         item(key = "hour_card") {
                             Card(
@@ -308,23 +358,38 @@ fun StatsScreen(
                                 cornerRadius = 20.dp,
                                 insideMargin = PaddingValues(16.dp),
                             ) {
-                                Text(
-                                    text = "24 小时活跃时段",
-                                    style = MiuixTheme.textStyles.title4,
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                )
-                                Spacer(Modifier.height(14.dp))
-                                val hourLabels = Array(24) { h ->
-                                    if (h % 6 == 0) "${h}时" else ""
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "24 小时活跃时段",
+                                        style = MiuixTheme.textStyles.title4,
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                    )
+                                    val peakHour = stats.hourBuckets.indices.maxByOrNull { stats.hourBuckets[it] } ?: 0
+                                    val hourTip = if (selectedHourIdx in stats.hourBuckets.indices) {
+                                        String.format(
+                                            "%02d:00 · %s",
+                                            selectedHourIdx,
+                                            TimeText.duration(stats.hourBuckets[selectedHourIdx]),
+                                        )
+                                    } else {
+                                        String.format("高峰 %02d:00", peakHour)
+                                    }
+                                    MiuixPillBadge(text = hourTip)
                                 }
+                                Spacer(Modifier.height(14.dp))
                                 MiuixBarChart(
                                     values = stats.hourBuckets,
-                                    labels = hourLabels,
-                                    selectedIndex = -1,
-                                    onSelect = {},
+                                    labels = emptyArray(),
+                                    axisTicks = listOf("0时", "6时", "12时", "18时", "23时"),
+                                    selectedIndex = selectedHourIdx,
+                                    onSelect = { selectedHourIdx = if (selectedHourIdx == it) -1 else it },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(104.dp),
+                                        .height(108.dp),
                                 )
                             }
                         }
@@ -530,6 +595,7 @@ private fun MiuixBarChart(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    axisTicks: List<String> = emptyList(),
 ) {
     val primary = MiuixTheme.colorScheme.primary
     val subtle = MiuixTheme.colorScheme.primary.copy(alpha = 0.28f)
@@ -578,18 +644,48 @@ private fun MiuixBarChart(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Row(modifier = Modifier.fillMaxWidth()) {
-            val step = if (labels.size > 10) (labels.size / 5).coerceAtLeast(1) else 1
-            labels.forEachIndexed { idx, txt ->
-                val show = txt.isNotEmpty() && (idx % step == 0 || idx == labels.lastIndex)
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    if (show) {
-                        Text(
-                            text = txt,
-                            fontSize = 10.sp,
-                            color = labelColor,
-                            maxLines = 1,
-                        )
+        // 若传入稀疏刻度（如 24 小时图）或超过 10 列（如 30 天月视图），均匀排布避免窄列文字被裁切或跳漏
+        val displayTicks: List<String> = remember(labels, axisTicks) {
+            when {
+                axisTicks.isNotEmpty() -> axisTicks
+                labels.size > 10 -> {
+                    val count = 5
+                    List(count) { i ->
+                        val idx = ((labels.lastIndex.toFloat() * i) / (count - 1)).toInt()
+                            .coerceIn(0, labels.lastIndex)
+                        labels[idx]
+                    }
+                }
+                else -> emptyList()
+            }
+        }
+        if (displayTicks.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                displayTicks.forEach { txt ->
+                    Text(
+                        text = txt,
+                        fontSize = 10.sp,
+                        color = labelColor,
+                        maxLines = 1,
+                    )
+                }
+            }
+        } else {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                labels.forEachIndexed { idx, txt ->
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        if (txt.isNotEmpty()) {
+                            Text(
+                                text = txt,
+                                fontSize = 10.sp,
+                                color = if (selectedIndex == idx) primary else labelColor,
+                                fontWeight = if (selectedIndex == idx) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -598,12 +694,39 @@ private fun MiuixBarChart(
 }
 
 @Composable
-private fun MiuixHeatmap(dailyMs: LongArray, modifier: Modifier = Modifier) {
+private fun MiuixHeatmap(
+    dailyMs: LongArray,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val primary = MiuixTheme.colorScheme.primary
     val empty = MiuixTheme.colorScheme.surfaceContainerHigh
+    val outline = MiuixTheme.colorScheme.onSurface
     val maxVal = remember(dailyMs) { dailyMs.maxOrNull()?.coerceAtLeast(1L) ?: 1L }
 
-    Canvas(modifier = modifier) {
+    Canvas(
+        modifier = modifier.pointerInput(dailyMs) {
+            detectTapGestures { offset ->
+                val total = dailyMs.size
+                if (total == 0) return@detectTapGestures
+                val cols = ((total + 6) / 7).coerceAtLeast(1)
+                val rows = 7
+                val gap = 3.dp.toPx()
+                val cellW = (size.width - gap * (cols - 1)) / cols
+                val cellH = (size.height - gap * (rows - 1)) / rows
+                val cell = minOf(cellW, cellH).coerceAtLeast(4f)
+                val xOff = (size.width - (cell * cols + gap * (cols - 1))) / 2f
+                val yOff = (size.height - (cell * rows + gap * (rows - 1))) / 2f
+                val c = ((offset.x - xOff) / (cell + gap)).toInt()
+                val r = ((offset.y - yOff) / (cell + gap)).toInt()
+                if (c in 0 until cols && r in 0 until rows) {
+                    val idx = c * 7 + r
+                    if (idx in 0 until total) onSelect(idx)
+                }
+            }
+        },
+    ) {
         val total = dailyMs.size
         if (total == 0) return@Canvas
         val cols = ((total + 6) / 7).coerceAtLeast(1)
@@ -627,12 +750,22 @@ private fun MiuixHeatmap(dailyMs: LongArray, modifier: Modifier = Modifier) {
                     primary.copy(alpha = 0.24f + ratio * 0.76f)
                 }
             }
+            val tl = Offset(xOff + col * (cell + gap), yOff + row * (cell + gap))
             drawRoundRect(
                 color = c,
-                topLeft = Offset(xOff + col * (cell + gap), yOff + row * (cell + gap)),
+                topLeft = tl,
                 size = Size(cell, cell),
                 cornerRadius = cr,
             )
+            if (idx == selectedIndex) {
+                drawRoundRect(
+                    color = outline.copy(alpha = 0.75f),
+                    topLeft = tl,
+                    size = Size(cell, cell),
+                    cornerRadius = cr,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx()),
+                )
+            }
         }
     }
 }

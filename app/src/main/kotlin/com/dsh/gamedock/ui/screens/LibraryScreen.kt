@@ -1,9 +1,7 @@
 package com.dsh.gamedock.ui.screens
 
-import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,10 +19,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -78,6 +77,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -130,14 +130,17 @@ fun LibraryScreen(
     hostBackdrop: Backdrop,
     bottomBarClearance: PaddingValues,
     refreshToken: Int,
+    scrollTopTick: Int = 0,
     onDataChanged: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     val scrollBehavior = MiuixScrollBehavior()
     val pageBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
 
     var data by remember { mutableStateOf(LibraryUiData()) }
+    var loadedOnce by remember { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
     var sortMode by remember { mutableIntStateOf(Prefs.get().sortMode().coerceIn(0, 2)) }
     var filterMode by remember { mutableIntStateOf(0) }
@@ -150,7 +153,13 @@ fun LibraryScreen(
     var showAddAppsSheet by remember { mutableStateOf(false) }
     var showHiddenSheet by remember { mutableStateOf(false) }
     var contextGame by remember { mutableStateOf<Game?>(null) }
+    var lastContextGame by remember { mutableStateOf<Game?>(null) }
     var editGame by remember { mutableStateOf<Game?>(null) }
+    var lastEditGame by remember { mutableStateOf<Game?>(null) }
+
+    LaunchedEffect(scrollTopTick) {
+        if (scrollTopTick > 0) listState.animateScrollToItem(0)
+    }
 
     suspend fun reloadFromDb() {
         val loaded = withContext(Dispatchers.IO) {
@@ -170,6 +179,7 @@ fun LibraryScreen(
             )
         }
         data = loaded
+        loadedOnce = true
     }
 
     LaunchedEffect(refreshToken, sortMode) {
@@ -185,8 +195,8 @@ fun LibraryScreen(
                 val report = GameScanner(context).scan()
                 repo.applyScan(report)
                 val synced = if (UsageAccess.has(context)) HistorySyncer.sync(context, 7) else 0
-                runCatching { UpdateCenter.checkInstalled(context, true) }
-                runCatching { StoreUpdateChecker.check(context, false) }
+                runCatching { UpdateCenter.checkInstalled(context, true) }.getOrNull()
+                runCatching { StoreUpdateChecker.check(context, false) }.getOrNull()
                 "扫描完成：${report.games.size} 款游戏" + if (synced > 0) "，同步 $synced 条记录" else ""
             }
             reloadFromDb()
@@ -244,19 +254,19 @@ fun LibraryScreen(
                             imageVector = (if (searchVisible) MiuixIcons.Symbol.Close else MiuixIcons.Symbol.Search).toImageVector(),
                             contentDescription = "搜索",
                             tint = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(21.dp),
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                     GlassIconButton(onClick = { showSortSheet = true }) {
                         Icon(
                             imageVector = MiuixIcons.Symbol.Sort.toImageVector(),
                             contentDescription = "排序",
                             tint = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(21.dp),
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                     GlassIconButton(
                         onClick = { showToolsSheet = true },
                         modifier = Modifier.padding(end = 12.dp),
@@ -265,7 +275,7 @@ fun LibraryScreen(
                             imageVector = MiuixIcons.Symbol.Add.toImageVector(),
                             contentDescription = "更多与添加",
                             tint = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(21.dp),
                         )
                     }
                 },
@@ -282,6 +292,7 @@ fun LibraryScreen(
                 .layerBackdrop(pageBackdrop),
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .overScrollVertical()
@@ -294,20 +305,21 @@ fun LibraryScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // 1. 内联搜索框
+                // 1. 内联搜索框（单行模式，防止回车换行）
                 if (searchVisible) {
                     item(key = "search_bar") {
-                        GlassTextField(
+                        TextField(
                             state = searchState,
                             label = "搜索游戏名、渠道或标签...",
                             useLabelAsPlaceholder = true,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
 
                 // 2. 使用情况访问权限引导
-                if (!data.hasUsage) {
+                if (loadedOnce && !data.hasUsage) {
                     item(key = "usage_banner") {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
@@ -329,7 +341,7 @@ fun LibraryScreen(
                                 TextButton(
                                     text = "前往授权",
                                     onClick = {
-                                        runCatching { context.startActivity(UsageAccess.openSettings(context)) }
+                                        runCatching { context.startActivity(UsageAccess.openSettings(context)) }.getOrNull()
                                     },
                                     colors = ButtonDefaults.textButtonColorsPrimary(),
                                     modifier = Modifier.weight(1f),
@@ -358,7 +370,7 @@ fun LibraryScreen(
                     }
                 }
 
-                // 3. 继续游玩 Hero 横滑卡片
+                // 3. 继续游玩 Hero 横滑卡片 + 分页指示点
                 if (Prefs.get().heroEnabled() && data.topPlayed.isNotEmpty() && query.isEmpty()) {
                     item(key = "hero_section") {
                         SmallTitle(text = "最近常玩", insideMargin = PaddingValues(horizontal = 4.dp, vertical = 4.dp))
@@ -375,6 +387,28 @@ fun LibraryScreen(
                                 onOpenDetail = { DetailActivity.open(context, stat.game.pkg) },
                                 onLaunch = { launchGame(context, stat.game.pkg) },
                             )
+                        }
+                        if (data.topPlayed.size > 1) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                repeat(data.topPlayed.size) { i ->
+                                    val selected = pagerState.currentPage == i
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(horizontal = 3.dp)
+                                            .size(width = if (selected) 16.dp else 6.dp, height = 6.dp)
+                                            .squircleBackground(
+                                                color = if (selected) MiuixTheme.colorScheme.primary
+                                                else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.28f),
+                                                cornerRadius = 3.dp,
+                                            ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -446,7 +480,7 @@ fun LibraryScreen(
                 }
 
                 // 6. 全部游戏列表
-                if (filteredGames.isEmpty()) {
+                if (loadedOnce && filteredGames.isEmpty()) {
                     item(key = "empty_games") {
                         MiuixEmptyState(
                             icon = MiuixIcons.Symbol.GameConsole.toImageVector(),
@@ -467,7 +501,7 @@ fun LibraryScreen(
                             },
                         )
                     }
-                } else {
+                } else if (filteredGames.isNotEmpty()) {
                     item(key = "games_header") {
                         Row(
                             modifier = Modifier
@@ -500,7 +534,10 @@ fun LibraryScreen(
                                     totalMs = totalMs,
                                     isPlaying = game.pkg == data.activePkg,
                                     onClick = { DetailActivity.open(context, game.pkg) },
-                                    onLongClick = { contextGame = game },
+                                    onLongClick = {
+                                        lastContextGame = game
+                                        contextGame = game
+                                    },
                                     onLaunch = { launchGame(context, game.pkg) },
                                 )
                                 if (idx < filteredGames.lastIndex) {
@@ -605,10 +642,10 @@ fun LibraryScreen(
         }
     }
 
-    // 长按游戏快捷操作玻璃抽屉
-    val activeCtxGame = contextGame
+    // 长按游戏快捷操作玻璃抽屉（退场期间保持内容渲染，避免动画骤空）
+    val activeCtxGame = contextGame ?: lastContextGame
     GlassBottomSheet(
-        show = activeCtxGame != null,
+        show = contextGame != null,
         backdrop = hostBackdrop,
         title = activeCtxGame?.title ?: "",
         onDismissRequest = { contextGame = null },
@@ -680,6 +717,7 @@ fun LibraryScreen(
                         onClick = {
                             val g = activeCtxGame
                             contextGame = null
+                            lastEditGame = g
                             editGame = g
                         },
                     )
@@ -710,10 +748,11 @@ fun LibraryScreen(
         }
     }
 
-    // 编辑游戏信息玻璃弹窗
-    val editing = editGame
+    // 编辑游戏信息玻璃弹窗（常驻挂载以保留平滑退场动画）
+    val editing = editGame ?: lastEditGame
     if (editing != null) {
         GameMetaEditDialog(
+            show = editGame != null,
             game = editing,
             backdrop = hostBackdrop,
             onDismiss = { editGame = null },
@@ -740,33 +779,31 @@ fun LibraryScreen(
         )
     }
 
-    // 手动添加游戏玻璃抽屉
-    if (showAddAppsSheet) {
-        AddGamesGlassSheet(
-            backdrop = hostBackdrop,
-            onDismiss = { showAddAppsSheet = false },
-            onAdded = {
-                scope.launch {
-                    reloadFromDb()
-                    onDataChanged()
-                }
-            },
-        )
-    }
+    // 手动添加游戏玻璃抽屉（常驻挂载以保留退场动效）
+    AddGamesGlassSheet(
+        show = showAddAppsSheet,
+        backdrop = hostBackdrop,
+        onDismiss = { showAddAppsSheet = false },
+        onAdded = {
+            scope.launch {
+                reloadFromDb()
+                onDataChanged()
+            }
+        },
+    )
 
-    // 已隐藏游戏恢复抽屉
-    if (showHiddenSheet) {
-        HiddenGamesGlassSheet(
-            backdrop = hostBackdrop,
-            onDismiss = { showHiddenSheet = false },
-            onRestored = {
-                scope.launch {
-                    reloadFromDb()
-                    onDataChanged()
-                }
-            },
-        )
-    }
+    // 已隐藏游戏恢复抽屉（常驻挂载以保留退场动效）
+    HiddenGamesGlassSheet(
+        show = showHiddenSheet,
+        backdrop = hostBackdrop,
+        onDismiss = { showHiddenSheet = false },
+        onRestored = {
+            scope.launch {
+                reloadFromDb()
+                onDataChanged()
+            }
+        },
+    )
 }
 
 @Composable
@@ -1023,6 +1060,13 @@ private fun GameListRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+                if (game.pinned) {
+                    MiuixPillBadge(
+                        text = "置顶",
+                        containerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        contentColor = MiuixTheme.colorScheme.primary,
+                    )
+                }
                 if (game.favorite) {
                     Icon(
                         imageVector = MiuixIcons.Symbol.StarFill.toImageVector(),
@@ -1078,6 +1122,7 @@ private fun GameListRow(
 
 @Composable
 private fun GameMetaEditDialog(
+    show: Boolean,
     game: Game,
     backdrop: Backdrop,
     onDismiss: () -> Unit,
@@ -1086,8 +1131,15 @@ private fun GameMetaEditDialog(
     val titleState = rememberTextFieldState(game.title)
     val tagsState = rememberTextFieldState(game.tags.orEmpty())
     val noteState = rememberTextFieldState(game.note.orEmpty())
+
+    LaunchedEffect(game.pkg, game.title, game.tags, game.note) {
+        titleState.edit { replace(0, length, game.title) }
+        tagsState.edit { replace(0, length, game.tags.orEmpty()) }
+        noteState.edit { replace(0, length, game.note.orEmpty()) }
+    }
+
     GlassDialog(
-        show = true,
+        show = show,
         backdrop = backdrop,
         title = "编辑游戏信息",
         onDismissRequest = onDismiss,
@@ -1097,18 +1149,21 @@ private fun GameMetaEditDialog(
                 state = titleState,
                 label = "游戏名称",
                 useLabelAsPlaceholder = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth(),
             )
             GlassTextField(
                 state = tagsState,
                 label = "标签（逗号分隔，如 二次元, 动作）",
                 useLabelAsPlaceholder = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth(),
             )
             GlassTextField(
                 state = noteState,
                 label = "备注",
                 useLabelAsPlaceholder = true,
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 4),
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(4.dp))
@@ -1139,6 +1194,7 @@ private fun GameMetaEditDialog(
 
 @Composable
 private fun AddGamesGlassSheet(
+    show: Boolean,
     backdrop: Backdrop,
     onDismiss: () -> Unit,
     onAdded: () -> Unit,
@@ -1149,7 +1205,8 @@ private fun AddGamesGlassSheet(
     var apps by remember { mutableStateOf<List<GameScanner.AppEntry>>(emptyList()) }
     var existingPkgs by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(show) {
+        if (!show) return@LaunchedEffect
         val loaded = withContext(Dispatchers.IO) {
             val existing = LibraryRepository.get(context).allGames().map { it.pkg }.toSet()
             val list = GameScanner(context).listLaunchableApps()
@@ -1168,7 +1225,7 @@ private fun AddGamesGlassSheet(
     }
 
     GlassBottomSheet(
-        show = true,
+        show = show,
         backdrop = backdrop,
         title = "手动添加游戏",
         onDismissRequest = onDismiss,
@@ -1195,6 +1252,7 @@ private fun AddGamesGlassSheet(
                 state = queryState,
                 label = "搜索应用名或包名...",
                 useLabelAsPlaceholder = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth(),
             )
             Column(
@@ -1204,27 +1262,36 @@ private fun AddGamesGlassSheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    shown.forEachIndexed { idx, app ->
-                        BasicComponent(
-                            title = app.label,
-                            summary = app.pkg,
-                            startAction = {
-                                AppIconImage(pkg = app.pkg, title = app.label, size = 36.dp, cornerRadius = 9.dp)
-                            },
-                            onClick = {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) {
-                                        LibraryRepository.get(context).addManual(app.pkg, app.label, true)
+                if (shown.isEmpty()) {
+                    Text(
+                        text = if (apps.isEmpty()) "正在读取已安装应用..." else "没有可添加的匹配应用",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(vertical = 20.dp),
+                    )
+                } else {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        shown.forEachIndexed { idx, app ->
+                            BasicComponent(
+                                title = app.label,
+                                summary = app.pkg,
+                                startAction = {
+                                    AppIconImage(pkg = app.pkg, title = app.label, size = 36.dp, cornerRadius = 9.dp)
+                                },
+                                onClick = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            LibraryRepository.get(context).addManual(app.pkg, app.label, true)
+                                        }
+                                        existingPkgs = existingPkgs + app.pkg
+                                        Toast.makeText(context, "已添加 ${app.label}", Toast.LENGTH_SHORT).show()
+                                        onAdded()
                                     }
-                                    existingPkgs = existingPkgs + app.pkg
-                                    Toast.makeText(context, "已添加 ${app.label}", Toast.LENGTH_SHORT).show()
-                                    onAdded()
-                                }
-                            },
-                        )
-                        if (idx < shown.lastIndex) {
-                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                },
+                            )
+                            if (idx < shown.lastIndex) {
+                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                            }
                         }
                     }
                 }
@@ -1235,6 +1302,7 @@ private fun AddGamesGlassSheet(
 
 @Composable
 private fun HiddenGamesGlassSheet(
+    show: Boolean,
     backdrop: Backdrop,
     onDismiss: () -> Unit,
     onRestored: () -> Unit,
@@ -1243,12 +1311,13 @@ private fun HiddenGamesGlassSheet(
     val scope = rememberCoroutineScope()
     var hidden by remember { mutableStateOf<List<Game>>(emptyList()) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(show) {
+        if (!show) return@LaunchedEffect
         hidden = withContext(Dispatchers.IO) { LibraryRepository.get(context).hiddenGames() }
     }
 
     GlassBottomSheet(
-        show = true,
+        show = show,
         backdrop = backdrop,
         title = "已隐藏的游戏",
         onDismissRequest = onDismiss,
