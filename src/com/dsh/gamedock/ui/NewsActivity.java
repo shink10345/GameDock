@@ -63,11 +63,15 @@ public final class NewsActivity extends Activity {
             Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
     private Theme theme;
+    private FrameLayout windowRoot;
+    private View snackView;
+    private int bottomInset;
     private LinearLayout list;
     private com.dsh.gamedock.ui.widget.FlowLayout chipsRow;
     private TextView subtitle;
     private ImageView refreshIcon;
     private FrameLayout refreshBox;
+    private View readAllBox;
     private long lastRefreshAt;
     private ScrollView scroll;
     private final List<View> cardViews = new ArrayList<>();
@@ -106,6 +110,7 @@ public final class NewsActivity extends Activity {
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private volatile boolean destroyed;
     private int renderToken;
+    private int renderGen;
     private final SimpleDateFormat fmtMonthDay = new SimpleDateFormat("M 月 d 日", Locale.CHINA);
     private final SimpleDateFormat fmtHourMin = new SimpleDateFormat("HH:mm", Locale.CHINA);
     private final SimpleDateFormat fmtShortDate = new SimpleDateFormat("MM-dd", Locale.CHINA);
@@ -161,7 +166,8 @@ public final class NewsActivity extends Activity {
             if (unreadOnly && lastUnreadTotal <= 0) {
                 unreadOnly = false;
             }
-            buildChips(new LinkedHashSet<>(lastGameSet), lastUnreadTotal);
+            updateChips();
+            updateReadAllState();
             applyFilter();
         }
         // 首次进入由 onCreate 的 post(render) 负责播放入场动画；
@@ -212,13 +218,13 @@ public final class NewsActivity extends Activity {
     // ------------------------------------------------------------------
 
     private void build() {
-        FrameLayout window = new FrameLayout(this);
-        window.setBackgroundColor(theme.surface);
-        setContentView(window);
+        windowRoot = new FrameLayout(this);
+        windowRoot.setBackgroundColor(theme.surface);
+        setContentView(windowRoot);
         Ui.edgeToEdge(this, theme);
 
         LinearLayout root = Ui.column(this);
-        window.addView(root, new FrameLayout.LayoutParams(
+        windowRoot.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout bar = Ui.row(this);
@@ -253,14 +259,18 @@ public final class NewsActivity extends Activity {
         refreshIcon = (ImageView) ((ViewGroup) refreshBox).getChildAt(0);
         bar.addView(refreshBox, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
 
-        View readAll = Ui.iconButton(this, theme, Icons.of("check"), 20,
-                theme.onSurfaceVariant, v -> markAllReadInPlace());
-        readAll.setContentDescription("全部标记为已读");
-        bar.addView(readAll, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        readAllBox = Ui.iconButton(this, theme, Icons.of("check"), 20,
+                theme.onSurfaceVariant, v -> confirmMarkAllRead());
+        readAllBox.setContentDescription("全部标为已读");
+        readAllBox.setOnLongClickListener(v -> {
+            showSnack("全部标为已读", null, null);
+            return true;
+        });
+        bar.addView(readAllBox, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
 
         FrameLayout moreBox = Ui.iconButton(this, theme, Icons.of("more"), 20,
-                theme.onSurfaceVariant, v -> openSettings());
-        moreBox.setContentDescription("资讯设置");
+                theme.onSurfaceVariant, v -> openMoreMenu());
+        moreBox.setContentDescription("更多选项");
         bar.addView(moreBox, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
 
         // 筛选行固定在顶栏下，不随列表滚走。
@@ -283,6 +293,7 @@ public final class NewsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         Ui.listenInsets(root, (top, bottom) -> {
+            bottomInset = bottom;
             bar.setPadding(Ui.dp(this, 8), top, Ui.dp(this, 8), 0);
             bar.getLayoutParams().height = Ui.dp(this, 56) + top;
             bar.requestLayout();
@@ -291,30 +302,63 @@ public final class NewsActivity extends Activity {
         });
     }
 
-    /** 游戏筛选：底部弹出面板，选完即收起。 */
+    /** 溢出菜单：同时提供文字版「全部标为已读」与「资讯设置」，避免顶栏 ✓ 图标语义不直观。 */
+    private void openMoreMenu() {
+        com.dsh.gamedock.ui.widget.Sheet sheet =
+                new com.dsh.gamedock.ui.widget.Sheet(this, theme, "资讯");
+        LinearLayout content = sheet.content();
+
+        String readSub = lastUnreadTotal > 0
+                ? "将 " + lastUnreadTotal + " 条未读标为已读"
+                : "当前没有未读资讯";
+        com.dsh.gamedock.ui.widget.ListRow readRow = new com.dsh.gamedock.ui.widget.ListRow(this, theme)
+                .icon(Icons.of("check"), lastUnreadTotal > 0 ? theme.onSurface : theme.onSurfaceVariant)
+                .title("全部标为已读")
+                .subtitle(readSub)
+                .clickable(() -> {
+                    sheet.dismiss();
+                    confirmMarkAllRead();
+                });
+        if (lastUnreadTotal <= 0) readRow.setAlpha(0.5f);
+        content.addView(readRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        content.addView(Ui.divider(this, theme));
+
+        com.dsh.gamedock.ui.widget.ListRow settingsRow = new com.dsh.gamedock.ui.widget.ListRow(this, theme)
+                .icon(Icons.of("settings"), theme.onSurface)
+                .title("资讯设置")
+                .subtitle("抓取来源、刷新频率与 B 站登录")
+                .chevron()
+                .clickable(() -> {
+                    sheet.dismiss();
+                    openSettings();
+                });
+        content.addView(settingsRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        sheet.show();
+    }
+
+    /** 游戏筛选：底部弹出面板，专管按游戏筛选（与顶部「未读」开关正交组合）。 */
     private void openFilterSheet() {
         com.dsh.gamedock.ui.widget.Sheet sheet =
-                new com.dsh.gamedock.ui.widget.Sheet(this, theme, "筛选");
+                new com.dsh.gamedock.ui.widget.Sheet(this, theme, "按游戏筛选");
         LinearLayout content = sheet.content();
-        addFilterRow(content, "全部游戏", -1, selectedGame.isEmpty() && !unreadOnly, sheet);
-        if (lastUnreadTotal > 0 || unreadOnly) {
-            addFilterRow(content, "未读", lastUnreadTotal, unreadOnly, sheet);
-        }
+        addFilterRow(content, "全部游戏", selectedGame.isEmpty(), sheet);
         for (String game : lastGameSet) {
-            addFilterRow(content, game, -1, game.equals(selectedGame), sheet);
+            addFilterRow(content, game, game.equals(selectedGame), sheet);
         }
         sheet.show();
     }
 
-    private void addFilterRow(LinearLayout content, String label, int count, boolean current,
+    private void addFilterRow(LinearLayout content, String label, boolean current,
                               com.dsh.gamedock.ui.widget.Sheet sheet) {
         com.dsh.gamedock.ui.widget.ListRow row =
                 new com.dsh.gamedock.ui.widget.ListRow(this, theme)
                         .title(label)
-                        .subtitle(count >= 0 ? count + " 条" : "")
                         .clickable(() -> {
                             selectedGame = "全部游戏".equals(label) ? "" : label;
-                            unreadOnly = "未读".equals(label);
                             animateFilter = true;
                             applyFilter();
                             updateChips();
@@ -352,6 +396,7 @@ public final class NewsActivity extends Activity {
     }
 
     private void applyRender(List<NewsItem> all, List<NewsDigest.Group> groups, int rawUnread) {
+        renderGen++;
         if (skeletonAnim != null) {
             skeletonAnim.cancel();
             skeletonAnim = null;
@@ -615,19 +660,62 @@ public final class NewsActivity extends Activity {
         if (subtitle != null) subtitle.setText(sub);
     }
 
-    /** 全部标已读：原地播放未读红点消失与标题变灰过渡，不整表重建闪烁。 */
-    private void markAllReadInPlace() {
+    /** 顶部 ✓ 按钮随未读数启用或置灰，避免 0 未读时产生无效点击。 */
+    private void updateReadAllState() {
+        if (readAllBox == null) return;
+        boolean hasUnread = lastUnreadTotal > 0;
+        readAllBox.setEnabled(hasUnread);
+        readAllBox.setAlpha(hasUnread ? 1f : 0.35f);
+    }
+
+    private void confirmMarkAllRead() {
+        if (lastUnreadTotal <= 0) {
+            showSnack("当前没有未读资讯", null, null);
+            return;
+        }
+        new com.dsh.gamedock.ui.widget.M3Dialog(this, theme,
+                "将 " + lastUnreadTotal + " 条标为已读？",
+                "之后仍可在「全部」里翻看，也可以在下方提示中撤销。",
+                "取消", "标为已读", this::executeMarkAllRead).show();
+    }
+
+    /** 全部标已读：先记录未读 ID 快照供撤销，再原地平滑过渡并弹带「撤销」的 Snackbar。 */
+    private void executeMarkAllRead() {
+        final int expectedGen = renderGen;
+        final int prevUnreadTotal = lastUnreadTotal;
+        final int prevUnreadCount = lastUnreadCount;
+        final boolean prevUnreadOnly = unreadOnly;
+        final List<Integer> affectedCards = new ArrayList<>();
+        final List<List<String>> affectedItemIds = new ArrayList<>();
+        for (int i = 0; i < cardHolders.size(); i++) {
+            CardHolder h = cardHolders.get(i);
+            if (!h.unread) continue;
+            affectedCards.add(i);
+            List<String> ids = new ArrayList<>();
+            for (NewsItem item : h.group.items) {
+                if (!item.read) ids.add(item.id);
+            }
+            affectedItemIds.add(ids);
+        }
         io.execute(() -> {
-            Db.get(this).markAllNewsRead();
+            Db db = Db.get(this);
+            final List<String> dbUnreadIds = db.unreadNewsIds();
+            db.markAllNewsRead();
             runOnUiThread(() -> {
                 if (destroyed || isFinishing()) return;
-                for (int i = 0; i < cardHolders.size(); i++) {
-                    CardHolder h = cardHolders.get(i);
-                    if (h.unread) {
-                        for (NewsItem item : h.group.items) item.read = true;
-                        cardUnreadList.set(i, false);
-                        h.animateMarkRead();
-                    }
+                if (renderGen != expectedGen) {
+                    render();
+                    showSnack("已将 " + prevUnreadTotal + " 条标为已读", "撤销",
+                            () -> undoMarkAllRead(dbUnreadIds, expectedGen, affectedCards,
+                                    affectedItemIds, prevUnreadTotal, prevUnreadCount, prevUnreadOnly));
+                    return;
+                }
+                for (int idx : affectedCards) {
+                    if (idx < 0 || idx >= cardHolders.size()) continue;
+                    CardHolder h = cardHolders.get(idx);
+                    for (NewsItem item : h.group.items) item.read = true;
+                    cardUnreadList.set(idx, false);
+                    h.animateMarkRead();
                 }
                 lastUnreadTotal = 0;
                 lastUnreadCount = 0;
@@ -636,20 +724,127 @@ public final class NewsActivity extends Activity {
                     unreadOnly = false;
                     animateFilter = true;
                 }
-                buildChips(new LinkedHashSet<>(lastGameSet), 0);
+                updateChips();
+                updateReadAllState();
                 applyFilter();
-                snackbar("已全部标记为已读");
+                showSnack("已将 " + prevUnreadTotal + " 条标为已读", "撤销",
+                        () -> undoMarkAllRead(dbUnreadIds, expectedGen, affectedCards,
+                                affectedItemIds, prevUnreadTotal, prevUnreadCount, prevUnreadOnly));
             });
         });
+    }
+
+    private void undoMarkAllRead(List<String> dbUnreadIds, int expectedGen,
+                                 List<Integer> affectedCards, List<List<String>> affectedItemIds,
+                                 int prevUnreadTotal, int prevUnreadCount, boolean prevUnreadOnly) {
+        io.execute(() -> {
+            Db.get(this).markNewsUnread(dbUnreadIds);
+            runOnUiThread(() -> {
+                if (destroyed || isFinishing()) return;
+                if (renderGen != expectedGen) {
+                    render();
+                    showSnack("已撤销", null, null);
+                    return;
+                }
+                for (int k = 0; k < affectedCards.size(); k++) {
+                    int idx = affectedCards.get(k);
+                    if (idx < 0 || idx >= cardHolders.size()) continue;
+                    CardHolder h = cardHolders.get(idx);
+                    List<String> ids = affectedItemIds.get(k);
+                    for (NewsItem item : h.group.items) {
+                        if (ids.contains(item.id)) item.read = false;
+                    }
+                    cardUnreadList.set(idx, true);
+                    h.animateMarkUnread();
+                }
+                lastUnreadTotal = prevUnreadTotal;
+                lastUnreadCount = prevUnreadCount;
+                if (prevUnreadOnly) {
+                    unreadOnly = true;
+                    animateFilter = true;
+                }
+                updateChips();
+                updateReadAllState();
+                applyFilter();
+                showSnack("已撤销", null, null);
+            });
+        });
+    }
+
+    /** 应用内 M3 Snackbar：支持可选操作按钮（如「撤销」），动效与主界面一致。 */
+    private void showSnack(String message, String actionLabel, Runnable onAction) {
+        if (destroyed || windowRoot == null) return;
+        dismissSnackImmediate();
+
+        LinearLayout bar = Ui.row(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackground(Ui.rounded(this, theme.inverseSurface, M3E.SHAPE_S));
+        bar.setPadding(Ui.dp(this, 16), Ui.dp(this, 10),
+                Ui.dp(this, actionLabel != null ? 10 : 16), Ui.dp(this, 10));
+        bar.setElevation(Ui.dp(this, 6));
+        bar.setAlpha(0f);
+        bar.setTranslationY(Ui.dp(this, 16));
+
+        TextView msg = Ui.text(this, message, 13f, theme.inverseOnSurface, Typeface.NORMAL);
+        bar.addView(msg, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (actionLabel != null && onAction != null) {
+            TextView act = Ui.text(this, actionLabel, 13f, theme.primaryContainer, Typeface.BOLD);
+            act.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+            act.setClickable(true);
+            act.setFocusable(true);
+            Ui.setRipple(act, theme.primaryContainer, M3E.SHAPE_FULL);
+            act.setOnClickListener(v -> {
+                dismissSnackImmediate();
+                onAction.run();
+            });
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            alp.leftMargin = Ui.dp(this, 8);
+            bar.addView(act, alp);
+        }
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM);
+        lp.leftMargin = Ui.dp(this, 16);
+        lp.rightMargin = Ui.dp(this, 16);
+        lp.bottomMargin = bottomInset + Ui.dp(this, 16);
+        snackView = bar;
+        windowRoot.addView(bar, lp);
+
+        bar.animate().alpha(1f).translationY(0f)
+                .setDuration(Motion.duration(200))
+                .setInterpolator(Motion.EMPHASIZED)
+                .start();
+        long holdMs = actionLabel != null ? 4500L : 2600L;
+        bar.postDelayed(() -> {
+            if (snackView == bar) {
+                bar.animate().alpha(0f).translationY(Ui.dp(this, 10))
+                        .setDuration(Motion.duration(180))
+                        .withEndAction(() -> {
+                            if (snackView == bar) dismissSnackImmediate();
+                        }).start();
+            }
+        }, holdMs);
+    }
+
+    private void dismissSnackImmediate() {
+        if (snackView != null && windowRoot != null) {
+            snackView.animate().cancel();
+            windowRoot.removeView(snackView);
+            snackView = null;
+        }
     }
 
     private void buildChips(LinkedHashSet<String> gameSet, int unreadTotal) {
         lastGameSet.clear();
         lastGameSet.addAll(gameSet);
+        // 固定「全部 / 未读 / 筛选」三枚芯片：未读为 0 时置灰不消失，避免行内跳动。
         List<String> keys = new ArrayList<>();
         keys.add("ALL");
-        if (unreadTotal > 0) keys.add("UNREAD");
-        // 游戏列表收进左侧抽屉，按钮只留一个「筛选」/当前游戏名。
+        keys.add("UNREAD");
         keys.add("PICK");
         lastUnreadTotal = unreadTotal;
         if (!keys.equals(chipKeys)) {
@@ -664,31 +859,36 @@ public final class NewsActivity extends Activity {
             }
         }
         updateChips();
+        updateReadAllState();
     }
 
     private void updateChips() {
         for (int i = 0; i < chipViews.size(); i++) {
             String key = chipKeys.get(i);
             boolean selected;
+            boolean enabled = true;
             String label;
             if ("ALL".equals(key)) {
                 label = "全部";
-                // 未读筛选开着时「全部」不能同时高亮。
+                // 未读筛选或按游戏筛选开着时「全部」不同时高亮。
                 selected = selectedGame.isEmpty() && !unreadOnly;
             } else if ("UNREAD".equals(key)) {
-                label = "未读 " + lastUnreadTotal;
+                // 未读数只保留在副标题一处，避免与 chip 重复计数。
+                label = "未读";
                 selected = unreadOnly;
+                enabled = lastUnreadTotal > 0 || unreadOnly;
             } else {
-                label = selectedGame.isEmpty() ? "筛选" : selectedGame;
+                label = selectedGame.isEmpty() ? "筛选" : "筛选 · " + selectedGame;
                 selected = !selectedGame.isEmpty();
             }
             TextView chip = chipViews.get(i);
             chip.setText(label);
+            chip.setEnabled(enabled);
+            chip.setAlpha(enabled ? 1f : 0.42f);
             chip.setTextColor(selected ? theme.onPrimary : theme.onSurface);
             chip.setBackground(selected
-                    ? Ui.rounded(this, theme.primary, com.dsh.gamedock.ui.M3E.SHAPE_FULL)
-                    : Ui.rounded(this, theme.surfaceContainerHigh,
-                            com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+                    ? Ui.rounded(this, theme.primary, M3E.SHAPE_FULL)
+                    : Ui.rounded(this, theme.surfaceContainerHigh, M3E.SHAPE_FULL));
             chip.setSelected(selected);
         }
     }
@@ -702,10 +902,11 @@ public final class NewsActivity extends Activity {
         chip.setClickable(true);
         chip.setOnClickListener(v -> {
             if ("ALL".equals(key)) {
-                // 点「全部」同时退出未读筛选，否则只点了未读就切不回全部。
+                // 点「全部」同时退出未读筛选和游戏筛选。
                 selectedGame = "";
                 unreadOnly = false;
             } else if ("UNREAD".equals(key)) {
+                if (!unreadOnly && lastUnreadTotal <= 0) return;
                 unreadOnly = !unreadOnly;
             } else {
                 openFilterSheet();
@@ -742,6 +943,22 @@ public final class NewsActivity extends Activity {
                     M3E.SHAPE_L, DARK_CARD_STROKE, 1f);
         }
         return Ui.rounded(this, theme.surfaceContainerHigh, M3E.SHAPE_L);
+    }
+
+    /** 标题色：未读用主文字色；已读降灰（深色 62% / 浅色 56% 兼顾层次与可读性）。 */
+    private int titleColor(boolean unread) {
+        return unread ? theme.onSurface : Theme.alpha(theme.onSurface, theme.dark ? 0.62f : 0.56f);
+    }
+
+    /** 元信息色：已读再淡一档，与标题拉开层次。 */
+    private int metaColor(boolean unread) {
+        return unread ? theme.onSurfaceVariant
+                : Theme.alpha(theme.onSurfaceVariant, theme.dark ? 0.68f : 0.65f);
+    }
+
+    /** 紧凑文字卡游戏名色：未读用主色，已读同幅度降灰。 */
+    private int compactGameColor(boolean unread) {
+        return unread ? theme.primary : Theme.alpha(theme.primary, theme.dark ? 0.68f : 0.65f);
     }
 
     private CardHolder newsCard(NewsDigest.Group group, final int cardIndex) {
@@ -798,7 +1015,7 @@ public final class NewsActivity extends Activity {
             View redDot = new View(this);
             redDot.setBackground(Ui.roundedStroke(this, UNREAD_DOT_COLOR,
                     M3E.SHAPE_FULL, theme.surfaceContainerHigh, 1.5f));
-            A11y.decorative(redDot);
+            redDot.setContentDescription("未读");
             redDot.setVisibility(unread ? View.VISIBLE : View.GONE);
             FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(
                     Ui.dp(this, 11), Ui.dp(this, 11), Gravity.TOP | Gravity.END);
@@ -842,7 +1059,7 @@ public final class NewsActivity extends Activity {
             }
         }
 
-        TextView gameView = Ui.text(this, group.game, 12f, theme.onSurfaceVariant, Typeface.NORMAL);
+        TextView gameView = Ui.text(this, group.game, 12f, metaColor(unread), Typeface.NORMAL);
         gameView.setSingleLine(true);
         gameView.setIncludeFontPadding(false);
         gameView.setEllipsize(TextUtils.TruncateAt.END);
@@ -860,31 +1077,27 @@ public final class NewsActivity extends Activity {
         meta.addView(inlineBadges);
         holder.inlineBadges = inlineBadges;
 
-        TextView timeView = Ui.text(this, "", 12f, theme.onSurfaceVariant, Typeface.NORMAL);
+        TextView timeView = Ui.text(this, "", 12f, metaColor(unread), Typeface.NORMAL);
         timeView.setSingleLine(true);
         timeView.setIncludeFontPadding(false);
         meta.addView(timeView);
         holder.metaTime = timeView;
 
-        TextView metaUnread = Ui.text(this, " · 未读", 12f, theme.primary, Typeface.BOLD);
-        metaUnread.setSingleLine(true);
-        metaUnread.setIncludeFontPadding(false);
-        meta.addView(metaUnread);
-        holder.metaUnreadText = metaUnread;
-
         View spacer = new View(this);
         meta.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        TextView inlineUnread = unreadDot();
-        meta.addView(inlineUnread);
-        holder.inlineUnreadBadge = inlineUnread;
+        // 紧凑文字卡（无封面或回退时）行尾红点，与大图卡保持同一种未读视觉信号。
+        View inlineDot = new View(this);
+        inlineDot.setBackground(Ui.rounded(this, UNREAD_DOT_COLOR, M3E.SHAPE_FULL));
+        inlineDot.setContentDescription("未读");
+        meta.addView(inlineDot, new LinearLayout.LayoutParams(Ui.dp(this, 8), Ui.dp(this, 8)));
+        holder.inlineUnreadDot = inlineDot;
 
         body.addView(meta, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // 标题：15sp Medium、1.35 行高、最多 2 行；关掉多余字体内边距，单行不留大空底。
-        TextView title = Ui.text(this, group.title, 15f,
-                unread ? theme.onSurface : theme.onSurfaceVariant, Typeface.NORMAL);
+        TextView title = Ui.text(this, group.title, 15f, titleColor(unread), Typeface.NORMAL);
         title.setTypeface(TYPEFACE_MEDIUM);
         title.setLineSpacing(0f, 1.35f);
         title.setIncludeFontPadding(false);
@@ -913,15 +1126,10 @@ public final class NewsActivity extends Activity {
                 lastUnreadTotal = Math.max(0, lastUnreadTotal - 1);
                 lastUnreadCount = Math.max(0, lastUnreadCount - newlyRead);
                 holder.animateMarkRead();
-                if (unreadOnly) {
-                    updateChips();
-                    filterDirtyOnResume = true;
-                } else if (lastUnreadTotal == 0) {
-                    buildChips(new LinkedHashSet<>(lastGameSet), 0);
-                } else {
-                    updateChips();
-                }
+                updateChips();
+                updateReadAllState();
                 updateSubtitleFromCurrentState();
+                if (unreadOnly) filterDirtyOnResume = true;
             }
             final List<NewsItem> toMark = new ArrayList<>(group.items);
             io.execute(() -> {
@@ -954,13 +1162,6 @@ public final class NewsActivity extends Activity {
         tv.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
         tv.setBackground(Ui.rounded(this, bg, M3E.SHAPE_FULL));
         return tv;
-    }
-
-    private TextView unreadDot() {
-        TextView dot = Ui.text(this, "未读", 9.5f, theme.onPrimary, Typeface.BOLD);
-        dot.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
-        dot.setBackground(Ui.rounded(this, theme.primary, M3E.SHAPE_FULL));
-        return dot;
     }
 
     private List<String> sourcesOf(NewsDigest.Group group) {
@@ -1140,10 +1341,10 @@ public final class NewsActivity extends Activity {
         TextView gameView;
         LinearLayout inlineBadges;
         TextView metaTime;
-        TextView metaUnreadText;
-        TextView inlineUnreadBadge;
+        View inlineUnreadDot;
         TextView titleView;
-        ValueAnimator readColorAnim;
+        ValueAnimator readTitleAnim;
+        ValueAnimator readMetaAnim;
 
         int loadState = LOAD_IDLE;
         NewsImages.Request activeRequest;
@@ -1168,24 +1369,28 @@ public final class NewsActivity extends Activity {
                         Ui.dp(NewsActivity.this, 14), Ui.dp(NewsActivity.this, 12));
                 gameView.setTextSize(12.5f);
                 gameView.setTypeface(TYPEFACE_MEDIUM);
-                gameView.setTextColor(theme.primary);
+                gameView.setTextColor(compactGameColor(unread));
                 inlineBadges.setVisibility(View.VISIBLE);
                 metaTime.setTextSize(11f);
+                metaTime.setTextColor(metaColor(unread));
                 metaTime.setText(timeText.isEmpty() ? "" : "  " + timeText);
-                metaUnreadText.setVisibility(View.GONE);
-                inlineUnreadBadge.setVisibility(unread ? View.VISIBLE : View.GONE);
+                inlineUnreadDot.setVisibility(unread ? View.VISIBLE : View.GONE);
+                inlineUnreadDot.setAlpha(1f);
+                inlineUnreadDot.setScaleX(1f);
+                inlineUnreadDot.setScaleY(1f);
             } else {
                 body.setPadding(Ui.dp(NewsActivity.this, 14), Ui.dp(NewsActivity.this, 10),
                         Ui.dp(NewsActivity.this, 14), Ui.dp(NewsActivity.this, 12));
                 gameView.setTextSize(12f);
                 gameView.setTypeface(Typeface.DEFAULT);
-                gameView.setTextColor(theme.onSurfaceVariant);
+                gameView.setTextColor(metaColor(unread));
                 inlineBadges.setVisibility(View.GONE);
                 metaTime.setTextSize(12f);
+                metaTime.setTextColor(metaColor(unread));
                 metaTime.setText(timeText.isEmpty() ? "" : " · " + timeText);
-                metaUnreadText.setVisibility(unread ? View.VISIBLE : View.GONE);
-                inlineUnreadBadge.setVisibility(View.GONE);
+                inlineUnreadDot.setVisibility(View.GONE);
             }
+            titleView.setTextColor(titleColor(unread));
         }
 
         void ensureCoverLoaded(int targetWidthPx) {
@@ -1280,56 +1485,93 @@ public final class NewsActivity extends Activity {
             scheduleVisibleLoad();
         }
 
-        /** 标记已读：红点缩淡消失、未读文案淡出、标题平滑变灰，跟随全局动画速率。 */
+        /** 标记已读：红点缩淡消失，标题与元信息平滑降灰，跟随全局动画速率。 */
         void animateMarkRead() {
             if (!unread) return;
             unread = false;
             long fadeMs = Motion.duration(220);
-            if (coverUnreadDot != null && coverUnreadDot.getVisibility() == View.VISIBLE) {
-                coverUnreadDot.animate().cancel();
+            shrinkOutDot(coverUnreadDot, fadeMs);
+            shrinkOutDot(inlineUnreadDot, fadeMs);
+            animateReadTextColors(false);
+        }
+
+        /** 撤销全部已读：平滑恢复未读红点与标题/元信息亮度。 */
+        void animateMarkUnread() {
+            if (unread) return;
+            unread = true;
+            long fadeMs = Motion.duration(220);
+            View dot = compactMode ? inlineUnreadDot : coverUnreadDot;
+            if (dot != null) {
+                dot.animate().cancel();
+                dot.setVisibility(View.VISIBLE);
                 if (fadeMs <= 0) {
-                    coverUnreadDot.setVisibility(View.GONE);
+                    dot.setAlpha(1f);
+                    dot.setScaleX(1f);
+                    dot.setScaleY(1f);
                 } else {
-                    coverUnreadDot.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f)
+                    dot.setAlpha(0f);
+                    dot.setScaleX(0.4f);
+                    dot.setScaleY(0.4f);
+                    dot.animate().alpha(1f).scaleX(1f).scaleY(1f)
                             .setDuration(fadeMs)
                             .setInterpolator(Motion.STANDARD)
-                            .withEndAction(() -> coverUnreadDot.setVisibility(View.GONE))
                             .start();
                 }
             }
-            fadeOutView(metaUnreadText, fadeMs);
-            fadeOutView(inlineUnreadBadge, fadeMs);
-
-            if (readColorAnim != null) {
-                readColorAnim.cancel();
-                readColorAnim = null;
-            }
-            long colorMs = Motion.duration(240);
-            if (colorMs <= 0) {
-                titleView.setTextColor(theme.onSurfaceVariant);
-            } else {
-                ValueAnimator colorAnim = ValueAnimator.ofArgb(
-                        titleView.getCurrentTextColor(), theme.onSurfaceVariant);
-                colorAnim.setDuration(colorMs);
-                colorAnim.setInterpolator(Motion.STANDARD);
-                colorAnim.addUpdateListener(a -> titleView.setTextColor((int) a.getAnimatedValue()));
-                colorAnim.start();
-                readColorAnim = colorAnim;
-            }
+            animateReadTextColors(true);
         }
 
-        private void fadeOutView(View v, long ms) {
-            if (v == null || v.getVisibility() != View.VISIBLE) return;
-            v.animate().cancel();
+        private void shrinkOutDot(View dot, long ms) {
+            if (dot == null || dot.getVisibility() != View.VISIBLE) return;
+            dot.animate().cancel();
             if (ms <= 0) {
-                v.setVisibility(View.GONE);
+                dot.setVisibility(View.GONE);
                 return;
             }
-            v.animate().alpha(0f)
+            dot.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f)
                     .setDuration(ms)
                     .setInterpolator(Motion.STANDARD)
-                    .withEndAction(() -> v.setVisibility(View.GONE))
+                    .withEndAction(() -> dot.setVisibility(View.GONE))
                     .start();
+        }
+
+        private void animateReadTextColors(boolean toUnread) {
+            if (readTitleAnim != null) {
+                readTitleAnim.cancel();
+                readTitleAnim = null;
+            }
+            if (readMetaAnim != null) {
+                readMetaAnim.cancel();
+                readMetaAnim = null;
+            }
+            int targetTitle = titleColor(toUnread);
+            int targetMeta = metaColor(toUnread);
+            int targetGame = compactMode ? compactGameColor(toUnread) : targetMeta;
+            long colorMs = Motion.duration(240);
+            if (colorMs <= 0) {
+                titleView.setTextColor(targetTitle);
+                metaTime.setTextColor(targetMeta);
+                gameView.setTextColor(targetGame);
+                return;
+            }
+            ValueAnimator titleAnim = ValueAnimator.ofArgb(titleView.getCurrentTextColor(), targetTitle);
+            titleAnim.setDuration(colorMs);
+            titleAnim.setInterpolator(Motion.STANDARD);
+            titleAnim.addUpdateListener(a -> titleView.setTextColor((int) a.getAnimatedValue()));
+            titleAnim.start();
+            readTitleAnim = titleAnim;
+
+            ValueAnimator metaAnim = ValueAnimator.ofArgb(metaTime.getCurrentTextColor(), targetMeta);
+            metaAnim.setDuration(colorMs);
+            metaAnim.setInterpolator(Motion.STANDARD);
+            metaAnim.addUpdateListener(a -> {
+                int c = (int) a.getAnimatedValue();
+                metaTime.setTextColor(c);
+                if (!compactMode) gameView.setTextColor(c);
+            });
+            metaAnim.start();
+            readMetaAnim = metaAnim;
+            if (compactMode) gameView.setTextColor(targetGame);
         }
 
         private void startPlaceholderPulse() {
@@ -1348,9 +1590,13 @@ public final class NewsActivity extends Activity {
 
         void dispose() {
             cancelPendingLoad();
-            if (readColorAnim != null) {
-                readColorAnim.cancel();
-                readColorAnim = null;
+            if (readTitleAnim != null) {
+                readTitleAnim.cancel();
+                readTitleAnim = null;
+            }
+            if (readMetaAnim != null) {
+                readMetaAnim.cancel();
+                readMetaAnim = null;
             }
             if (coverImage != null) {
                 coverImage.animate().cancel();
@@ -1596,9 +1842,5 @@ public final class NewsActivity extends Activity {
     private static boolean sameDay(Calendar a, Calendar b) {
         return a.get(Calendar.YEAR) == b.get(Calendar.YEAR)
                 && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR);
-    }
-
-    private void snackbar(String message) {
-        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show();
     }
 }

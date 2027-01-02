@@ -1689,6 +1689,31 @@ public final class Db extends SQLiteOpenHelper {
         getWritableDatabase().execSQL("UPDATE news SET read=1 WHERE id=?", new Object[]{id});
     }
 
+    public synchronized java.util.List<String> unreadNewsIds() {
+        java.util.ArrayList<String> ids = new java.util.ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id FROM news WHERE read=0", null)) {
+            while (c.moveToNext()) ids.add(c.getString(0));
+        }
+        return ids;
+    }
+
+    public synchronized void markNewsUnread(java.util.List<String> ids) {
+        if (ids == null || ids.isEmpty()) return;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (String id : ids) {
+                if (id != null && !id.isEmpty()) {
+                    db.execSQL("UPDATE news SET read=0 WHERE id=?", new Object[]{id});
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     public synchronized void markAllNewsRead() {
         getWritableDatabase().execSQL("UPDATE news SET read=1");
     }
