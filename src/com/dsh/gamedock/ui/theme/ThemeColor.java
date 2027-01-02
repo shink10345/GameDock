@@ -11,7 +11,7 @@ public enum ThemeColor {
     CORAL("珊瑚", 25f, 0.58f, 25f, 0.22f, 350f, 0.35f),
     ROSE("玫瑰", 350f, 0.45f, 350f, 0.18f, 315f, 0.32f),
     INDIGO("靛蓝", 242f, 0.45f, 242f, 0.18f, 282f, 0.30f),
-    CRYSTAL("冰晶", 204f, 0.56f, 224f, 0.24f, 178f, 0.36f);
+    CRYSTAL("柔光玻璃", 214f, 0.42f, 222f, 0.16f, 256f, 0.26f);
 
     public final String label;
     public final float hue;
@@ -41,5 +41,10 @@ public enum ThemeColor {
 
     public int index() {
         return ordinal();
+    }
+
+    /** 是否为独立的「柔光玻璃」主题色彩。 */
+    public boolean isGlass() {
+        return this == CRYSTAL;
     }
 }

@@ -115,14 +115,14 @@ public final class LiquidGlass {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             int shadowBase = theme.dark
                     ? Color.BLACK
-                    : Theme.blend(theme.primary, Color.BLACK, 0.72f);
-            view.setOutlineAmbientShadowColor(Theme.alpha(shadowBase, theme.dark ? 0.48f : 0.14f));
-            view.setOutlineSpotShadowColor(Theme.alpha(shadowBase, theme.dark ? 0.56f : 0.18f));
+                    : 0xFF283A5E;
+            view.setOutlineAmbientShadowColor(Theme.alpha(shadowBase, theme.dark ? 0.34f : 0.08f));
+            view.setOutlineSpotShadowColor(Theme.alpha(shadowBase, theme.dark ? 0.42f : 0.11f));
         }
     }
 
     // ------------------------------------------------------------------
-    // Layer 1: 静谧弥散环境画布（低饱和大范围柔和光晕，绝不花哨）
+    // Layer 1: 丝绒弥散氛围画布（晨雾柔瓷 / 星夜琉璃三点超大尺幅光晕，柔润通透绝不生硬）
     // ------------------------------------------------------------------
 
     private static final class AmbientBackdropDrawable extends Drawable {
@@ -130,6 +130,7 @@ public final class LiquidGlass {
         private final Paint basePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint wash1Paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint wash2Paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint wash3Paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int cachedW = -1;
         private int cachedH = -1;
 
@@ -141,36 +142,42 @@ public final class LiquidGlass {
             if (w <= 0 || h <= 0 || (w == cachedW && h == cachedH)) return;
             cachedW = w;
             cachedH = h;
-            int top = theme.dark
-                    ? Theme.blend(theme.surface, theme.primaryContainer, 0.14f)
-                    : Theme.blend(theme.surface, Color.WHITE, 0.36f);
-            int mid = theme.surface;
-            int bot = theme.dark
-                    ? Theme.blend(theme.surfaceDim, theme.secondaryContainer, 0.12f)
-                    : Theme.blend(theme.surface, theme.secondaryContainer, 0.18f);
+            int top = theme.dark ? 0xFF111827 : 0xFFF6F9FF;
+            int mid = theme.dark ? 0xFF0E131D : 0xFFEDF2FA;
+            int bot = theme.dark ? 0xFF0A0F19 : 0xFFE6ECF8;
             basePaint.setShader(new LinearGradient(0f, 0f, 0f, h,
-                    new int[]{top, mid, bot}, new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+                    new int[]{top, mid, bot}, new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
 
-            // 超大半径漫反射环境色带：像柔和的自然天光洒在雾面玻璃背后，没有生硬的圆形光斑感
-            float r1 = Math.max(w, h) * 0.88f;
-            int softPrimary = Theme.blend(theme.primary, theme.secondary, 0.35f);
-            wash1Paint.setShader(new RadialGradient(w * 0.82f, h * 0.04f, r1,
+            float maxD = Math.max(w, h);
+            // 1) 右上天青晨雾光带
+            int sky = theme.dark ? 0xFF3E75DF : 0xFF6CA6FF;
+            wash1Paint.setShader(new RadialGradient(w * 0.88f, h * 0.06f, maxD * 0.96f,
                     new int[]{
-                            Theme.alpha(softPrimary, theme.dark ? 0.14f : 0.11f),
-                            Theme.alpha(softPrimary, theme.dark ? 0.05f : 0.04f),
+                            Theme.alpha(sky, theme.dark ? 0.24f : 0.20f),
+                            Theme.alpha(sky, theme.dark ? 0.09f : 0.08f),
+                            Color.TRANSPARENT
+                    },
+                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+
+            // 2) 中左浅紫罗兰柔雾光带，给界面增加温润呼吸感
+            int lavender = theme.dark ? 0xFF6E58C9 : 0xFFA896F8;
+            wash2Paint.setShader(new RadialGradient(w * 0.08f, h * 0.46f, maxD * 0.90f,
+                    new int[]{
+                            Theme.alpha(lavender, theme.dark ? 0.20f : 0.16f),
+                            Theme.alpha(lavender, theme.dark ? 0.07f : 0.06f),
+                            Color.TRANSPARENT
+                    },
+                    new float[]{0f, 0.46f, 1f}, Shader.TileMode.CLAMP));
+
+            // 3) 右下微青珠光漫反射
+            int aqua = theme.dark ? 0xFF2E6E8A : 0xFF7CD6E8;
+            wash3Paint.setShader(new RadialGradient(w * 0.84f, h * 0.92f, maxD * 0.86f,
+                    new int[]{
+                            Theme.alpha(aqua, theme.dark ? 0.15f : 0.13f),
+                            Theme.alpha(aqua, theme.dark ? 0.05f : 0.05f),
                             Color.TRANSPARENT
                     },
                     new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
-
-            float r2 = Math.max(w, h) * 0.92f;
-            int softAccent = Theme.blend(theme.tertiary, theme.primary, 0.45f);
-            wash2Paint.setShader(new RadialGradient(w * 0.12f, h * 0.88f, r2,
-                    new int[]{
-                            Theme.alpha(softAccent, theme.dark ? 0.12f : 0.10f),
-                            Theme.alpha(softAccent, theme.dark ? 0.04f : 0.03f),
-                            Color.TRANSPARENT
-                    },
-                    new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
         }
 
         @Override
@@ -185,6 +192,7 @@ public final class LiquidGlass {
             canvas.drawRect(0f, 0f, w, h, basePaint);
             canvas.drawRect(0f, 0f, w, h, wash1Paint);
             canvas.drawRect(0f, 0f, w, h, wash2Paint);
+            canvas.drawRect(0f, 0f, w, h, wash3Paint);
             canvas.restore();
         }
 
@@ -193,6 +201,7 @@ public final class LiquidGlass {
             basePaint.setAlpha(alpha);
             wash1Paint.setAlpha(alpha);
             wash2Paint.setAlpha(alpha);
+            wash3Paint.setAlpha(alpha);
         }
 
         @Override
@@ -207,7 +216,7 @@ public final class LiquidGlass {
     }
 
     // ------------------------------------------------------------------
-    // Layer 2: 温润柔光磨砂玻璃材质（雾面柔白/暗琉璃 + 柔和顶光 + 羽化微描边）
+    // Layer 2: 轻盈半透柔光雾面材质（无硬边框，仅顶缘柔光承接，让底层氛围光柔和透出）
     // ------------------------------------------------------------------
 
     private static final class GlassSurfaceDrawable extends Drawable {
@@ -232,8 +241,8 @@ public final class LiquidGlass {
                              int tintColor, float tintStrength, boolean topOnly, boolean pill) {
             this.theme = theme;
             this.radiusPx = Ui.dpF(context, radiusDp);
-            this.strokePx = Math.max(1f, Ui.dpF(context, 0.85f));
-            this.topVeilH = Ui.dpF(context, pill ? 16f : 26f);
+            this.strokePx = Math.max(1f, Ui.dpF(context, 0.65f));
+            this.topVeilH = Ui.dpF(context, pill ? 18f : 34f);
             this.tintColor = tintColor;
             this.tintStrength = Math.max(0f, Math.min(1f, tintStrength));
             this.topOnly = topOnly;
@@ -251,46 +260,43 @@ public final class LiquidGlass {
             int baseBot;
             boolean dense = topOnly || tintStrength >= 0.38f;
             if (theme.dark) {
-                int cTop = Theme.blend(theme.surfaceContainerHigh, theme.primaryContainer, 0.08f);
-                int cBot = Theme.blend(theme.surfaceContainer, theme.surface, 0.18f);
+                int cTop = 0xFF222C42;
+                int cBot = 0xFF171F30;
                 if (tintColor != 0 && tintStrength > 0.01f) {
-                    cTop = Theme.blend(cTop, tintColor, tintStrength * 0.55f);
-                    cBot = Theme.blend(cBot, tintColor, tintStrength * 0.45f);
+                    cTop = Theme.blend(cTop, tintColor, tintStrength * 0.45f);
+                    cBot = Theme.blend(cBot, tintColor, tintStrength * 0.36f);
                 }
-                baseTop = Theme.alpha(cTop, pill ? 0.72f : (dense ? 0.84f : 0.68f));
-                baseBot = Theme.alpha(cBot, pill ? 0.64f : (dense ? 0.78f : 0.58f));
+                baseTop = Theme.alpha(cTop, pill ? 0.64f : (dense ? 0.84f : 0.56f));
+                baseBot = Theme.alpha(cBot, pill ? 0.54f : (dense ? 0.76f : 0.44f));
             } else {
-                int cTop = Theme.blend(Color.WHITE, theme.surfaceContainerLowest, 0.20f);
-                int cBot = Theme.blend(Color.WHITE, theme.surfaceContainer, 0.42f);
+                int cTop = Color.WHITE;
+                int cBot = 0xFFF5F8FF;
                 if (tintColor != 0 && tintStrength > 0.01f) {
-                    cTop = Theme.blend(cTop, tintColor, tintStrength * 0.24f);
-                    cBot = Theme.blend(cBot, tintColor, tintStrength * 0.30f);
+                    cTop = Theme.blend(cTop, tintColor, tintStrength * 0.18f);
+                    cBot = Theme.blend(cBot, tintColor, tintStrength * 0.24f);
                 }
-                baseTop = Theme.alpha(cTop, pill ? 0.84f : (dense ? 0.92f : 0.80f));
-                baseBot = Theme.alpha(cBot, pill ? 0.74f : (dense ? 0.86f : 0.70f));
+                baseTop = Theme.alpha(cTop, pill ? 0.74f : (dense ? 0.90f : 0.68f));
+                baseBot = Theme.alpha(cBot, pill ? 0.62f : (dense ? 0.82f : 0.56f));
             }
             fillPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
                     baseTop, baseBot, Shader.TileMode.CLAMP));
 
-            // 澎湃OS 柔光玻璃精髓：只在上缘铺一层柔和漫射天光，平滑淡出，绝不拉刺眼的斜向白光条
-            float veilEnd = Math.min(h * 0.48f, topVeilH);
-            int veilTop = Theme.alpha(Color.WHITE, theme.dark ? 0.065f : 0.32f);
+            // 顶部大面积柔光漫射，自然过渡无断层
+            float veilEnd = Math.min(h * 0.58f, topVeilH);
+            int veilTop = Theme.alpha(Color.WHITE, theme.dark ? 0.055f : 0.26f);
             veilPaint.setShader(new LinearGradient(0f, 0f, 0f, Math.max(1f, veilEnd),
                     veilTop, Color.TRANSPARENT, Shader.TileMode.CLAMP));
 
-            // 柔和发丝级外轮廓：顶部微亮、底部温和融进底色，细腻不塑料
+            // 去掉生硬灰色外框：只在顶缘留一缕极细天光，向下平滑消融为完全透明
             int rimTop = theme.dark
-                    ? Theme.alpha(Color.WHITE, 0.16f)
-                    : Theme.alpha(Color.WHITE, 0.82f);
+                    ? Theme.alpha(Color.WHITE, 0.14f)
+                    : Theme.alpha(Color.WHITE, 0.88f);
             int rimMid = theme.dark
-                    ? Theme.alpha(Color.WHITE, 0.07f)
-                    : Theme.alpha(theme.outlineVariant, 0.28f);
-            int rimBot = theme.dark
                     ? Theme.alpha(Color.WHITE, 0.04f)
-                    : Theme.alpha(theme.outlineVariant, 0.22f);
+                    : Theme.alpha(Color.WHITE, 0.24f);
             rimPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
-                    new int[]{rimTop, rimMid, rimBot},
-                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                    new int[]{rimTop, rimMid, Color.TRANSPARENT},
+                    new float[]{0f, 0.38f, 1f}, Shader.TileMode.CLAMP));
         }
 
         @Override
@@ -362,7 +368,7 @@ public final class LiquidGlass {
         }
     }
 
-    /** 柔光分段控件内凹磨砂轨道：柔和沉降一层，让浮起的柔白/琉璃选中块清晰跳脱。 */
+    /** 柔光分段控件内凹磨砂轨道：去掉生硬边框，靠柔和明暗微凹承托浮起的柔白/琉璃选中块。 */
     private static final class SoftTrackDrawable extends Drawable {
         private final Theme theme;
         private final float radiusPx;
@@ -376,7 +382,7 @@ public final class LiquidGlass {
         SoftTrackDrawable(Context context, Theme theme, float radiusDp) {
             this.theme = theme;
             this.radiusPx = Ui.dpF(context, radiusDp);
-            this.strokePx = Math.max(1f, Ui.dpF(context, 0.8f));
+            this.strokePx = Math.max(1f, Ui.dpF(context, 0.65f));
             rimPaint.setStyle(Paint.Style.STROKE);
             rimPaint.setStrokeWidth(strokePx);
         }
@@ -386,20 +392,18 @@ public final class LiquidGlass {
             cachedW = w;
             cachedH = h;
             if (theme.dark) {
-                int cTop = Theme.blend(theme.surfaceContainer, Color.BLACK, 0.24f);
-                int cBot = Theme.blend(theme.surfaceContainer, Color.BLACK, 0.14f);
                 fillPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
-                        Theme.alpha(cTop, 0.72f), Theme.alpha(cBot, 0.62f), Shader.TileMode.CLAMP));
+                        Theme.alpha(Color.BLACK, 0.30f), Theme.alpha(Color.BLACK, 0.22f),
+                        Shader.TileMode.CLAMP));
                 rimPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
-                        Theme.alpha(Color.WHITE, 0.06f), Theme.alpha(Color.WHITE, 0.12f),
+                        Color.TRANSPARENT, Theme.alpha(Color.WHITE, 0.08f),
                         Shader.TileMode.CLAMP));
             } else {
-                int cTop = Theme.blend(theme.surfaceContainerHigh, theme.onSurface, 0.065f);
-                int cBot = Theme.blend(theme.surfaceContainerHigh, theme.onSurface, 0.035f);
                 fillPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
-                        Theme.alpha(cTop, 0.72f), Theme.alpha(cBot, 0.62f), Shader.TileMode.CLAMP));
+                        Theme.alpha(0xFF7B90B4, 0.14f), Theme.alpha(0xFF7B90B4, 0.09f),
+                        Shader.TileMode.CLAMP));
                 rimPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
-                        Theme.alpha(theme.outlineVariant, 0.34f), Theme.alpha(Color.WHITE, 0.62f),
+                        Color.TRANSPARENT, Theme.alpha(Color.WHITE, 0.58f),
                         Shader.TileMode.CLAMP));
             }
         }
@@ -466,7 +470,7 @@ public final class LiquidGlass {
         SoftIndicatorDrawable(Context context, Theme theme, float radiusDp) {
             this.theme = theme;
             this.radiusPx = Ui.dpF(context, radiusDp);
-            this.strokePx = Math.max(1f, Ui.dpF(context, 0.8f));
+            this.strokePx = Math.max(1f, Ui.dpF(context, 0.65f));
             rimPaint.setStyle(Paint.Style.STROKE);
             rimPaint.setStrokeWidth(strokePx);
         }
@@ -478,22 +482,21 @@ public final class LiquidGlass {
             int top;
             int bot;
             if (theme.dark) {
-                int cTop = Theme.blend(theme.surfaceContainerHighest, theme.primary, 0.24f);
-                int cBot = Theme.blend(theme.surfaceContainerHigh, theme.primaryContainer, 0.30f);
-                top = Theme.alpha(cTop, 0.82f);
-                bot = Theme.alpha(cBot, 0.68f);
+                int cTop = Theme.blend(0xFF2D3A54, theme.primary, 0.22f);
+                int cBot = Theme.blend(0xFF232E45, theme.primaryContainer, 0.26f);
+                top = Theme.alpha(cTop, 0.78f);
+                bot = Theme.alpha(cBot, 0.64f);
             } else {
                 int cTop = Color.WHITE;
-                int cBot = Theme.blend(Color.WHITE, theme.primaryContainer, 0.16f);
-                top = Theme.alpha(cTop, 0.98f);
-                bot = Theme.alpha(cBot, 0.92f);
+                int cBot = 0xFFF5F8FF;
+                top = Theme.alpha(cTop, 0.96f);
+                bot = Theme.alpha(cBot, 0.90f);
             }
             fillPaint.setShader(new LinearGradient(0f, 0f, 0f, h, top, bot, Shader.TileMode.CLAMP));
 
-            int rimTop = Theme.alpha(Color.WHITE, theme.dark ? 0.24f : 0.98f);
-            int rimBot = Theme.alpha(theme.dark ? Color.WHITE : theme.outlineVariant,
-                    theme.dark ? 0.06f : 0.30f);
-            rimPaint.setShader(new LinearGradient(0f, 0f, 0f, h, rimTop, rimBot, Shader.TileMode.CLAMP));
+            int rimTop = Theme.alpha(Color.WHITE, theme.dark ? 0.18f : 0.96f);
+            rimPaint.setShader(new LinearGradient(0f, 0f, 0f, h,
+                    new int[]{rimTop, Color.TRANSPARENT}, new float[]{0f, 0.65f}, Shader.TileMode.CLAMP));
         }
 
         @Override
@@ -554,10 +557,9 @@ public final class LiquidGlass {
     /**
      * 澎湃OS 4 风格「柔光玻璃（Soft Light Glass）」AGSL 着色器（Android 13+ / API 33+）。
      * 核心特性：
-     * 1) 接在 32dp 奶油级高斯模糊之后，无彩虹色散、无剧烈边缘畸变，只保留约 3.5dp 的温润微边缘收敛；
-     * 2) 感知局部背景亮度，在浅/深底色上自动调节通透度与雾感，文字与图标始终清晰可读；
-     * 3) 温和提鲜环境色（非线性 vibrancy），让滑过底栏的游戏封面色彩像柔和光雾般若隐若现；
-     * 4) 柔和顶缘漫射柔光 + 发丝级羽化轮廓 + 「点按有光」触摸径向柔光晕。
+     * 1) 接在 32dp 奶油级高斯模糊之后，零色散、仅 1.8dp 极微边缘羽化，画面流淌顺滑不生硬；
+     * 2) 逐像素感知底层亮度自适应雾度，色彩柔和透出且图标文字清晰；
+     * 3) 温和提鲜底层色彩 + 柔化顶缘漫射天光 + 极轻羽化光边 + 「点按有光」径向光晕。
      */
     private static final String SOFT_GLASS_AGSL = ""
             + "uniform shader content;\n"
@@ -596,27 +598,27 @@ public final class LiquidGlass {
             + "    float satNow = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));\n"
             + "    float room = 1.0 - smoothstep(0.18, 0.80, satNow);\n"
             + "    float hl = 1.0 - smoothstep(0.76, 0.96, lum);\n"
-            + "    float satAmt = 1.0 + 0.16 * mix(0.25, 1.0, room * hl);\n"
+            + "    float satAmt = 1.0 + 0.18 * mix(0.25, 1.0, room * hl);\n"
             + "    col = clamp(mix(float3(lum), col, satAmt), float3(0.0), float3(1.0));\n"
             + "    float adapt;\n"
             + "    if (isDark > 0.5) {\n"
-            + "        adapt = clamp(tintColor.a + smoothstep(0.45, 0.90, lum) * 0.16, 0.52, 0.78);\n"
+            + "        adapt = clamp(tintColor.a + smoothstep(0.45, 0.90, lum) * 0.15, 0.42, 0.68);\n"
             + "    } else {\n"
-            + "        adapt = clamp(tintColor.a + (1.0 - smoothstep(0.18, 0.65, lum)) * 0.14, 0.58, 0.82);\n"
+            + "        adapt = clamp(tintColor.a + (1.0 - smoothstep(0.18, 0.65, lum)) * 0.14, 0.46, 0.72);\n"
             + "    }\n"
             + "    col = mix(col, tintColor.rgb, adapt);\n"
             + "    float yNorm = clamp(coord.y / max(size.y, 1.0), 0.0, 1.0);\n"
-            + "    float topVeil = pow(1.0 - clamp(yNorm / 0.52, 0.0, 1.0), 1.8);\n"
-            + "    col += float3(topVeil * (isDark > 0.5 ? 0.055 : 0.14));\n"
-            + "    float topBias = mix(0.35, 1.0, clamp((-n.y) * 0.5 + 0.5, 0.0, 1.0));\n"
-            + "    float softRim = clamp(1.0 - abs(d + 0.9) / 1.5, 0.0, 1.0) * cov;\n"
-            + "    float rimAlpha = (isDark > 0.5 ? 0.16 : 0.56) * topBias;\n"
+            + "    float topVeil = pow(1.0 - clamp(yNorm / 0.58, 0.0, 1.0), 1.7);\n"
+            + "    col += float3(topVeil * (isDark > 0.5 ? 0.045 : 0.12));\n"
+            + "    float topBias = mix(0.15, 1.0, clamp((-n.y) * 0.5 + 0.5, 0.0, 1.0));\n"
+            + "    float softRim = clamp(1.0 - abs(d + 1.0) / 2.2, 0.0, 1.0) * cov;\n"
+            + "    float rimAlpha = (isDark > 0.5 ? 0.13 : 0.38) * topBias;\n"
             + "    col = mix(col, float3(1.0), softRim * rimAlpha);\n"
             + "    if (touchGlow > 0.002) {\n"
             + "        float dist = length(coord - touchPos);\n"
             + "        float spread = max(size.y * 1.15, 48.0);\n"
             + "        float halo = exp(-(dist * dist) / (spread * spread)) * touchGlow;\n"
-            + "        col += float3(halo * (isDark > 0.5 ? 0.18 : 0.22));\n"
+            + "        col += float3(halo * (isDark > 0.5 ? 0.16 : 0.20));\n"
             + "    }\n"
             + "    col = clamp(col, float3(0.0), float3(1.0));\n"
             + "    return half4(half3(col * cov), half(cov));\n"
@@ -800,9 +802,9 @@ public final class LiquidGlass {
 
                     float shortSide = Math.min(w, h);
                     float r = Math.min(radiusPx, shortSide * 0.5f);
-                    float bevel = Math.min(Ui.dpF(context, 16f), shortSide * 0.34f);
-                    // 仅保留 3.5dp 温润微折射，绝不拉扯变形底层画面
-                    float refract = Math.min(Ui.dpF(context, 3.5f), shortSide * 0.09f);
+                    float bevel = Math.min(Ui.dpF(context, 14f), shortSide * 0.30f);
+                    // 仅保留 1.8dp 极微边缘羽化收敛，彻底告别生硬边缘跳变
+                    float refract = Math.min(Ui.dpF(context, 1.8f), shortSide * 0.05f);
 
                     shader.setFloatUniform("size", (float) w, (float) h);
                     shader.setFloatUniform("radius", r);
@@ -810,10 +812,8 @@ public final class LiquidGlass {
                     shader.setFloatUniform("refractPx", refract);
                     shader.setFloatUniform("isDark", theme.dark ? 1f : 0f);
 
-                    int tintBase = theme.dark
-                            ? Theme.blend(theme.surfaceContainerHigh, theme.primaryContainer, 0.12f)
-                            : Theme.blend(Color.WHITE, theme.surfaceContainerLowest, 0.18f);
-                    float tintAlpha = theme.dark ? 0.56f : 0.64f;
+                    int tintBase = theme.dark ? 0xFF1F293E : 0xFFF8FAFF;
+                    float tintAlpha = theme.dark ? 0.46f : 0.52f;
                     shader.setFloatUniform("tintColor",
                             Color.red(tintBase) / 255f,
                             Color.green(tintBase) / 255f,

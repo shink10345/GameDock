@@ -446,27 +446,6 @@ public final class SettingsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 44));
         segLp.topMargin = Ui.dp(context, 10);
         themeBlock.addView(themeSegmented, segLp);
-
-        TextView styleLabel = Ui.text(context, "界面材质", 12f,
-                theme.onSurfaceVariant, Typeface.BOLD);
-        LinearLayout.LayoutParams styleLabelLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        styleLabelLp.topMargin = Ui.dp(context, 12);
-        themeBlock.addView(styleLabel, styleLabelLp);
-
-        SegmentedControl styleSeg = new SegmentedControl(context, theme,
-                new String[]{"Material 3", "柔光玻璃"},
-                Prefs.get().liquidGlass() ? 1 : 0, index -> {
-                    boolean wantGlass = index == 1;
-                    if (Prefs.get().liquidGlass() == wantGlass) return;
-                    Prefs.get().setLiquidGlass(wantGlass);
-                    Theme.invalidate();
-                    host.onThemeChanged();
-                });
-        LinearLayout.LayoutParams styleLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 44));
-        styleLp.topMargin = Ui.dp(context, 8);
-        themeBlock.addView(styleSeg, styleLp);
         card.addView(themeBlock, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -668,20 +647,6 @@ public final class SettingsPage extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         section.addView(colorBlock, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        addDivider(section);
-
-        String glassSub = com.dsh.gamedock.ui.theme.LiquidGlass.supportsAgsl()
-                ? "澎湃柔光雾面 + 32dp 奶油柔雾模糊 + 点按柔光"
-                : (com.dsh.gamedock.ui.theme.LiquidGlass.supportsHardwareBlur()
-                ? "柔光雾面卡片 + GPU 实时深层柔雾模糊"
-                : "温润柔光磨砂卡片 + 静谧弥散氛围画布");
-        switchRow(section, Icons.of("sparkle"), "柔光玻璃主题", glassSub,
-                Prefs.get().liquidGlass(), checked -> {
-                    if (Prefs.get().liquidGlass() == checked) return;
-                    Prefs.get().setLiquidGlass(checked);
-                    Theme.invalidate();
-                    host.onThemeChanged();
-                });
         addDivider(section);
 
         statusRow(section, Icons.of("cardstyle"), "卡片",
@@ -907,11 +872,15 @@ public final class SettingsPage extends FrameLayout {
 
     private View buildColorGrid(Context context) {
         LinearLayout grid = Ui.column(context);
-        ThemeColor[] presets = ThemeColor.values();
+        java.util.List<ThemeColor> normalPresets = new java.util.ArrayList<>();
+        for (ThemeColor c : ThemeColor.values()) {
+            if (!c.isGlass()) normalPresets.add(c);
+        }
         boolean monetSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
         boolean monetSelected = Prefs.get().dynamicColor() && monetSupported;
         int colorIndex = Prefs.get().colorSeed();
-        int total = presets.length + 1;
+        boolean glassSelected = !monetSelected && ThemeColor.of(colorIndex).isGlass();
+        int total = normalPresets.size() + 1;
         int columns = 3;
         for (int row = 0; row < (total + columns - 1) / columns; row++) {
             LinearLayout rowView = Ui.row(context);
@@ -923,9 +892,9 @@ public final class SettingsPage extends FrameLayout {
                 } else if (index == 0) {
                     chip = colorChip(context, null, monetSelected, monetSupported);
                 } else {
-                    ThemeColor preset = presets[index - 1];
+                    ThemeColor preset = normalPresets.get(index - 1);
                     chip = colorChip(context, preset,
-                            !monetSelected && colorIndex == preset.index(), true);
+                            !monetSelected && !glassSelected && colorIndex == preset.index(), true);
                 }
                 rowView.addView(chip, new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -935,7 +904,88 @@ public final class SettingsPage extends FrameLayout {
             if (row > 0) rlp.topMargin = Ui.dp(context, 4);
             grid.addView(rowView, rlp);
         }
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        glp.topMargin = Ui.dp(context, 10);
+        grid.addView(buildGlassColorTile(context, glassSelected), glp);
         return grid;
+    }
+
+    /** 独立的「柔光玻璃」主题色彩入口：自带专属晨雾/星夜配色，不与其他常规配色混叠。 */
+    private View buildGlassColorTile(Context context, boolean selected) {
+        LinearLayout tile = Ui.row(context);
+        tile.setGravity(Gravity.CENTER_VERTICAL);
+        tile.setPadding(Ui.dp(context, 12), Ui.dp(context, 10),
+                Ui.dp(context, 14), Ui.dp(context, 10));
+        int bgColor = selected
+                ? Theme.alpha(theme.primary, theme.dark ? 0.16f : 0.10f)
+                : Theme.alpha(theme.surfaceContainerHighest, theme.dark ? 0.42f : 0.52f);
+        int strokeColor = selected
+                ? Theme.alpha(theme.primary, theme.dark ? 0.55f : 0.45f)
+                : Theme.alpha(theme.outlineVariant, theme.dark ? 0.25f : 0.35f);
+        tile.setBackground(Ui.roundedStroke(context, bgColor, com.dsh.gamedock.ui.M3E.SHAPE_L,
+                strokeColor, selected ? 1.25f : 0.75f));
+        tile.setClickable(true);
+        tile.setFocusable(true);
+        Ui.setRipple(tile, theme, com.dsh.gamedock.ui.M3E.SHAPE_L);
+        Ui.pressScale(tile);
+        tile.setOnClickListener(v -> {
+            if (!selected) {
+                int glassIdx = ThemeColor.CRYSTAL.index();
+                Prefs.get().setDynamicColor(false);
+                Prefs.get().setColorSeed(glassIdx);
+                Prefs.get().setLiquidGlass(true);
+                Theme.invalidate();
+                int[] loc = new int[2];
+                v.getLocationOnScreen(loc);
+                host.switchIconColor(false, glassIdx,
+                        loc[0] + v.getWidth() / 2f, loc[1] + v.getHeight() / 2f);
+            }
+        });
+
+        FrameLayout ring = new FrameLayout(context);
+        int ringSize = Ui.dp(context, 36);
+        int dotSize = Ui.dp(context, 26);
+        ring.setBackground(selected
+                ? Ui.roundedStroke(context, Color.TRANSPARENT, com.dsh.gamedock.ui.M3E.SHAPE_FULL, theme.primary, 2)
+                : Ui.rounded(context, Color.TRANSPARENT, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        View orb = new View(context);
+        GradientDrawable orbBg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                theme.dark
+                        ? new int[]{0xFFDCEBFF, 0xFF7CA9F2, 0xFF7A6CD9}
+                        : new int[]{0xFFFFFFFF, 0xFFAECBFF, 0xFFC5B8F5});
+        orbBg.setShape(GradientDrawable.OVAL);
+        orbBg.setStroke(Math.max(1, Ui.dp(context, 0.75f)), Theme.alpha(Color.WHITE, 0.75f));
+        orb.setBackground(orbBg);
+        ring.addView(orb, new FrameLayout.LayoutParams(dotSize, dotSize, Gravity.CENTER));
+        tile.addView(ring, new LinearLayout.LayoutParams(ringSize, ringSize));
+
+        LinearLayout texts = Ui.column(context);
+        texts.addView(Ui.text(context, ThemeColor.CRYSTAL.label, 13.5f,
+                selected ? theme.primary : theme.onSurface, Typeface.BOLD));
+        TextView sub = Ui.text(context, "专属晨雾柔瓷 / 星夜琉璃柔光主题", 11.5f,
+                theme.onSurfaceVariant, Typeface.NORMAL);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(context, 2);
+        texts.addView(sub, slp);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.leftMargin = Ui.dp(context, 10);
+        tile.addView(texts, tlp);
+
+        if (selected) {
+            TextView tag = Ui.text(context, "使用中", 11f, theme.primary, Typeface.BOLD);
+            tag.setPadding(Ui.dp(context, 9), Ui.dp(context, 3),
+                    Ui.dp(context, 9), Ui.dp(context, 3));
+            tag.setBackground(Ui.rounded(context,
+                    Theme.alpha(theme.primary, theme.dark ? 0.22f : 0.14f),
+                    com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+            tile.addView(tag, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        return tile;
     }
 
     private View colorChip(Context context, ThemeColor preset, boolean selected, boolean enabled) {
@@ -952,8 +1002,9 @@ public final class SettingsPage extends FrameLayout {
             Ui.pressScale(chip);
             chip.setOnClickListener(v -> {
                 if (monet) {
-                    if (!Prefs.get().dynamicColor()) {
+                    if (!Prefs.get().dynamicColor() || Prefs.get().liquidGlass()) {
                         Prefs.get().setDynamicColor(true);
+                        Prefs.get().setLiquidGlass(false);
                         Theme.invalidate();
                         int[] loc = new int[2];
                         v.getLocationOnScreen(loc);
@@ -962,10 +1013,12 @@ public final class SettingsPage extends FrameLayout {
                     }
                 } else {
                     boolean wasDynamic = Prefs.get().dynamicColor();
+                    boolean wasGlass = Prefs.get().liquidGlass();
                     int current = Prefs.get().colorSeed();
-                    if (wasDynamic || current != preset.index()) {
+                    if (wasDynamic || wasGlass || current != preset.index()) {
                         Prefs.get().setDynamicColor(false);
                         Prefs.get().setColorSeed(preset.index());
+                        Prefs.get().setLiquidGlass(false);
                         Theme.invalidate();
                         int[] loc = new int[2];
                         v.getLocationOnScreen(loc);

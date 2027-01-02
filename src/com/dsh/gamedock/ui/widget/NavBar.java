@@ -206,7 +206,7 @@ public final class NavBar extends FrameLayout {
             if (floating) {
                 setBackground(null);
                 setClipToOutline(false);
-                com.dsh.gamedock.ui.theme.LiquidGlass.applySoftElevation(this, theme, radiusDp, 10f);
+                com.dsh.gamedock.ui.theme.LiquidGlass.applySoftElevation(this, theme, radiusDp, 5f);
             } else {
                 setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.sheetDrawable(getContext(), theme, 0));
                 setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);

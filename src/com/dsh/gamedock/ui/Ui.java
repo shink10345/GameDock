@@ -126,11 +126,18 @@ public final class Ui {
         }
     }
 
-    /** 页内固定顶栏背景：柔光玻璃下轻度雾化，避免生硬色块切断背景环境色。 */
+    /** 页内固定顶栏背景：柔光玻璃下使用顶部向下淡出渐变，彻底消除生硬的水平截断线。 */
     public static void applyHeaderSurface(View view, Theme theme) {
         if (view == null || theme == null) return;
         if (theme.liquidGlass) {
-            view.setBackgroundColor(Theme.alpha(theme.surface, theme.dark ? 0.68f : 0.74f));
+            GradientDrawable fade = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{
+                            Theme.alpha(theme.surface, theme.dark ? 0.66f : 0.72f),
+                            Theme.alpha(theme.surface, theme.dark ? 0.28f : 0.34f),
+                            Color.TRANSPARENT
+                    });
+            view.setBackground(fade);
         } else {
             view.setBackgroundColor(theme.surface);
         }
@@ -169,7 +176,10 @@ public final class Ui {
 
     public static View divider(Context context, Theme theme) {
         View v = new View(context);
-        v.setBackgroundColor(Theme.alpha(theme.outlineVariant, 0.7f));
+        float alpha = (theme != null && theme.liquidGlass)
+                ? (theme.dark ? 0.20f : 0.26f)
+                : 0.7f;
+        v.setBackgroundColor(Theme.alpha(theme.outlineVariant, alpha));
         v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(context, 0.5f))));
         return v;
     }

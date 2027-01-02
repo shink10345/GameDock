@@ -781,16 +781,24 @@ public final class LibraryPage extends FrameLayout {
             boolean active = tag != null ? tag.equals(tagFilter)
                     : tagFilter.isEmpty() && filterMode == index;
             TextView chip = Ui.text(context, labels.get(i), 13f,
-                    active ? theme.onSecondaryContainer : theme.onSurfaceVariant, Typeface.BOLD);
+                    active ? (theme.liquidGlass ? theme.primary : theme.onSecondaryContainer)
+                            : theme.onSurfaceVariant,
+                    Typeface.BOLD);
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(Ui.dp(context, 14), Ui.dp(context, 7),
                     Ui.dp(context, 14), Ui.dp(context, 7));
-            chip.setBackground(Ui.rounded(context,
-                    active ? theme.secondaryContainer : theme.surfaceContainerHigh,
-                    M3E.SHAPE_FULL));
+            if (theme.liquidGlass) {
+                chip.setBackground(active
+                        ? com.dsh.gamedock.ui.theme.LiquidGlass.dropletDrawable(context, theme, M3E.SHAPE_FULL)
+                        : com.dsh.gamedock.ui.theme.LiquidGlass.pillDrawable(context, theme, M3E.SHAPE_FULL));
+            } else {
+                chip.setBackground(Ui.rounded(context,
+                        active ? theme.secondaryContainer : theme.surfaceContainerHigh,
+                        M3E.SHAPE_FULL));
+            }
             chip.setClickable(true);
             chip.setFocusable(true);
-            Ui.setRipple(chip, theme.onSurface, M3E.SHAPE_FULL);
+            Ui.setRipple(chip, theme, M3E.SHAPE_FULL);
             chip.setOnClickListener(v -> {
                 if (tag != null) {
                     tagFilter = tag;

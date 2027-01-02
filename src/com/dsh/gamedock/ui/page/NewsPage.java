@@ -70,7 +70,6 @@ public final class NewsPage extends FrameLayout {
 
     private static final int PAGE_LIMIT = 300;
     private static final long REFRESH_COOLDOWN_MS = 8000L;
-    private static final int UNREAD_DOT_COLOR = 0xFFE5484D;
     private static final float COVER_FOCUS_Y = 0.42f;
 
     /** 单图缩略图尺寸（16:9 克制占位）与多图横滑缩略图尺寸。 */
@@ -227,16 +226,17 @@ public final class NewsPage extends FrameLayout {
         pillInner.setPadding(Ui.dp(ctx, 14), Ui.dp(ctx, 6), Ui.dp(ctx, 14), Ui.dp(ctx, 6));
 
         centerUnreadDot = new View(ctx);
-        centerUnreadDot.setBackground(Ui.rounded(ctx, UNREAD_DOT_COLOR, M3E.SHAPE_FULL));
+        centerUnreadDot.setBackground(Ui.rounded(ctx, theme.primary, M3E.SHAPE_FULL));
         centerUnreadDot.setVisibility(GONE);
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(
-                Ui.dp(ctx, 7), Ui.dp(ctx, 7));
+                Ui.dp(ctx, 5.5f), Ui.dp(ctx, 5.5f));
         dotLp.rightMargin = Ui.dp(ctx, 6);
         pillInner.addView(centerUnreadDot, dotLp);
 
         centerLabel = Ui.text(ctx, fixedGame.isEmpty() ? "资讯" : fixedGame,
                 13f, theme.onSurface, Typeface.BOLD);
         centerLabel.setSingleLine(true);
+        centerLabel.setFontFeatureSettings("tnum");
         centerLabel.setMaxWidth(Ui.dp(ctx, 180));
         pillInner.addView(centerLabel);
 
@@ -500,7 +500,7 @@ public final class NewsPage extends FrameLayout {
         GlassPillFrame(Context context, Theme theme, float radiusDp) {
             super(context);
             this.lens = new com.dsh.gamedock.ui.theme.LiquidGlass.BackdropLens(this, theme, radiusDp);
-            com.dsh.gamedock.ui.theme.LiquidGlass.applySoftElevation(this, theme, radiusDp, 6f);
+            com.dsh.gamedock.ui.theme.LiquidGlass.applySoftElevation(this, theme, radiusDp, 3f);
             setWillNotDraw(false);
         }
 
@@ -576,9 +576,9 @@ public final class NewsPage extends FrameLayout {
                 // 在「全部 / 未读」快捷筛选与具体游戏胶囊之间加一根柔和竖分隔线，层次更清楚。
                 if (i == 2 && key.startsWith("G:")) {
                     View sep = new View(ctx);
-                    sep.setBackgroundColor(Theme.alpha(theme.outlineVariant, theme.dark ? 0.45f : 0.65f));
+                    sep.setBackgroundColor(Theme.alpha(theme.outlineVariant, theme.dark ? 0.35f : 0.50f));
                     LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                            Math.max(1, Ui.dp(ctx, 1)), Ui.dp(ctx, 18));
+                            Math.max(1, Ui.dp(ctx, 1)), Ui.dp(ctx, 16));
                     slp.leftMargin = Ui.dp(ctx, 10);
                     slp.rightMargin = Ui.dp(ctx, 2);
                     chipsBar.addView(sep, slp);
@@ -600,7 +600,7 @@ public final class NewsPage extends FrameLayout {
 
         LinearLayout chip = Ui.row(ctx);
         chip.setGravity(Gravity.CENTER_VERTICAL);
-        chip.setPadding(Ui.dp(ctx, isGame ? 7 : 13), 0, Ui.dp(ctx, 12), 0);
+        chip.setPadding(Ui.dp(ctx, isGame ? 7 : 13), 0, Ui.dp(ctx, 11), 0);
         chip.setClickable(true);
         chip.setFocusable(true);
 
@@ -608,14 +608,7 @@ public final class NewsPage extends FrameLayout {
         ImageView iconView = null;
         TextView initialView = null;
 
-        if (isUnread) {
-            dot = new View(ctx);
-            dot.setBackground(Ui.rounded(ctx, UNREAD_DOT_COLOR, M3E.SHAPE_FULL));
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                    Ui.dp(ctx, 6), Ui.dp(ctx, 6));
-            dlp.rightMargin = Ui.dp(ctx, 6);
-            chip.addView(dot, dlp);
-        } else if (isGame) {
+        if (isGame) {
             int sz = Ui.dp(ctx, 20);
             FrameLayout iconWrap = new FrameLayout(ctx);
             iconWrap.setBackground(Ui.rounded(ctx,
@@ -646,14 +639,17 @@ public final class NewsPage extends FrameLayout {
 
         TextView badge = null;
         if (isGame || isUnread) {
-            badge = Ui.text(ctx, "", 10f, theme.onPrimary, Typeface.BOLD);
+            // 柔和主题色调等宽数字微胶囊（去掉刺眼大红点与发挤红气泡，关闭 includeFontPadding 保证光学居中）
+            badge = Ui.text(ctx, "", 10.5f, theme.primary, Typeface.BOLD);
             badge.setSingleLine(true);
+            badge.setIncludeFontPadding(false);
+            badge.setFontFeatureSettings("tnum");
             badge.setGravity(Gravity.CENTER);
-            badge.setMinWidth(Ui.dp(ctx, 16));
-            badge.setPadding(Ui.dp(ctx, 5), Ui.dp(ctx, 1), Ui.dp(ctx, 5), Ui.dp(ctx, 1));
+            badge.setMinWidth(Ui.dp(ctx, 18));
+            badge.setPadding(Ui.dp(ctx, 5.5f), 0, Ui.dp(ctx, 5.5f), 0);
             badge.setVisibility(GONE);
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                    LayoutParams.WRAP_CONTENT, Ui.dp(ctx, 16));
+                    LayoutParams.WRAP_CONTENT, Ui.dp(ctx, 18));
             blp.leftMargin = Ui.dp(ctx, 5);
             chip.addView(badge, blp);
         }
@@ -740,22 +736,19 @@ public final class NewsPage extends FrameLayout {
             ch.root.setAlpha(enabled ? 1f : 0.42f);
             ch.root.setSelected(active);
 
-            if (ch.dot != null) {
-                ch.dot.setVisibility(unreadCount > 0 ? VISIBLE : GONE);
-                ch.dot.setBackground(Ui.rounded(ctx,
-                        active ? theme.onPrimary : UNREAD_DOT_COLOR, M3E.SHAPE_FULL));
-            }
             if (ch.badge != null) {
                 if (unreadCount > 0) {
                     ch.badge.setVisibility(VISIBLE);
                     ch.badge.setText(unreadCount > 99 ? "99+" : String.valueOf(unreadCount));
                     if (active) {
+                        ch.badge.setTextColor(theme.onPrimary);
+                        ch.badge.setBackground(Ui.rounded(ctx,
+                                Theme.alpha(theme.onPrimary, 0.22f), M3E.SHAPE_FULL));
+                    } else {
                         ch.badge.setTextColor(theme.primary);
                         ch.badge.setBackground(Ui.rounded(ctx,
-                                Theme.alpha(theme.onPrimary, 0.92f), M3E.SHAPE_FULL));
-                    } else {
-                        ch.badge.setTextColor(android.graphics.Color.WHITE);
-                        ch.badge.setBackground(Ui.rounded(ctx, UNREAD_DOT_COLOR, M3E.SHAPE_FULL));
+                                Theme.alpha(theme.primary, theme.dark ? 0.20f : 0.12f),
+                                M3E.SHAPE_FULL));
                     }
                 } else {
                     ch.badge.setVisibility(GONE);
@@ -764,7 +757,10 @@ public final class NewsPage extends FrameLayout {
 
             if (active) {
                 ch.label.setTextColor(theme.onPrimary);
-                ch.root.setBackground(Ui.rounded(ctx, theme.primary, M3E.SHAPE_FULL));
+                int activeBg = theme.liquidGlass
+                        ? Theme.alpha(theme.primary, 0.90f)
+                        : theme.primary;
+                ch.root.setBackground(Ui.rounded(ctx, activeBg, M3E.SHAPE_FULL));
                 Ui.setRipple(ch.root, theme.onPrimary, M3E.SHAPE_FULL);
             } else {
                 ch.label.setTextColor(theme.onSurfaceVariant);
@@ -1265,10 +1261,11 @@ public final class NewsPage extends FrameLayout {
         holder.timeView = timeView;
 
         View unreadDot = new View(ctx);
-        unreadDot.setBackground(Ui.rounded(ctx, UNREAD_DOT_COLOR, M3E.SHAPE_FULL));
+        unreadDot.setBackground(Ui.rounded(ctx, theme.primary, M3E.SHAPE_FULL));
         unreadDot.setContentDescription("未读");
         unreadDot.setVisibility(unread ? VISIBLE : GONE);
-        LinearLayout.LayoutParams udlp = new LinearLayout.LayoutParams(Ui.dp(ctx, 7), Ui.dp(ctx, 7));
+        LinearLayout.LayoutParams udlp = new LinearLayout.LayoutParams(
+                Ui.dp(ctx, 5.5f), Ui.dp(ctx, 5.5f));
         udlp.leftMargin = Ui.dp(ctx, 7);
         footer.addView(unreadDot, udlp);
         holder.unreadDot = unreadDot;
