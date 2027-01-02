@@ -158,7 +158,7 @@ public final class DiaryActivity extends Activity {
 
     private void buildShell() {
         FrameLayout window = new FrameLayout(this);
-        Ui.applyWindowBackdrop(window, theme);
+        window.setBackgroundColor(theme.surface);
         setContentView(window);
         Ui.edgeToEdge(this, theme);
 
@@ -167,7 +167,7 @@ public final class DiaryActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         FrameLayout bar = new FrameLayout(this);
-        Ui.applyHeaderSurface(bar, theme);
+        bar.setBackgroundColor(theme.surface);
         root.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56)));
 
@@ -735,27 +735,22 @@ public final class DiaryActivity extends Activity {
 
     private View milestoneRow(Milestone milestone, boolean firstInMonth, boolean lastInMonth) {
         LinearLayout card = Ui.column(this);
-        card.setBackground(theme.liquidGlass
-                ? com.dsh.gamedock.ui.theme.LiquidGlass.tintedCardDrawable(
-                        this, theme, M3E.SHAPE_XL, theme.primary, 0.28f)
-                : Ui.rounded(this, theme.primaryContainer, M3E.SHAPE_XL));
+        card.setBackground(Ui.rounded(this, theme.primaryContainer, M3E.SHAPE_XL));
         card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14),
                 Ui.dp(this, 16), Ui.dp(this, 14));
-        int fg = theme.liquidGlass ? theme.onSurface : theme.onPrimaryContainer;
-        int fgSub = theme.liquidGlass ? theme.onSurfaceVariant
-                : Theme.alpha(theme.onPrimaryContainer, 0.82f);
+        int fg = theme.onPrimaryContainer;
+        int fgSub = Theme.alpha(theme.onPrimaryContainer, 0.82f);
 
         LinearLayout meta = Ui.row(this);
         meta.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout tag = Ui.row(this);
         tag.setGravity(Gravity.CENTER_VERTICAL);
         tag.setBackground(Ui.rounded(this,
-                theme.liquidGlass ? Theme.alpha(theme.primary, 0.18f)
-                        : Theme.alpha(theme.onPrimaryContainer, 0.12f),
+                Theme.alpha(theme.onPrimaryContainer, 0.12f),
                 M3E.SHAPE_FULL));
         tag.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 9), Ui.dp(this, 3));
-        tag.addView(Ui.icon(this, Icons.of("star"), 13, theme.liquidGlass ? theme.primary : fg));
-        TextView tagText = Ui.text(this, "里程碑", 11f, theme.liquidGlass ? theme.primary : fg, Typeface.BOLD);
+        tag.addView(Ui.icon(this, Icons.of("star"), 13, fg));
+        TextView tagText = Ui.text(this, "里程碑", 11f, fg, Typeface.BOLD);
         LinearLayout.LayoutParams ttlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ttlp.leftMargin = Ui.dp(this, 4);
@@ -1075,9 +1070,7 @@ public final class DiaryActivity extends Activity {
 
     private View editor(SessionRow session, DiaryEntry entry) {
         LinearLayout box = Ui.column(this);
-        box.setBackground(Ui.rounded(this,
-                Theme.alpha(theme.surfaceContainerLow, theme.liquidGlass ? 0.72f : 1f),
-                M3E.SHAPE_L));
+        box.setBackground(Ui.rounded(this, theme.surfaceContainerLow, M3E.SHAPE_L));
         box.setPadding(Ui.dp(this, 12), Ui.dp(this, 12),
                 Ui.dp(this, 12), Ui.dp(this, 12));
 
@@ -1096,8 +1089,7 @@ public final class DiaryActivity extends Activity {
 
         EditText input = new EditText(this);
         editorInput = input;
-        input.setBackground(Ui.roundedStroke(this,
-                Theme.alpha(theme.surfaceContainerHigh, theme.liquidGlass ? 0.78f : 1f),
+        input.setBackground(Ui.roundedStroke(this, theme.surfaceContainerHigh,
                 M3E.SHAPE_M, Theme.alpha(theme.outlineVariant, 0.55f), 0.75f));
         input.setHint("比如：今晚终于通关了……");
         input.setHintTextColor(theme.onSurfaceVariant);

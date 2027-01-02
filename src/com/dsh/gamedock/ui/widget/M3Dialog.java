@@ -31,10 +31,7 @@ public final class M3Dialog extends Dialog {
                     String negative, String positive, int positiveColor, Runnable onPositive) {
         super(context, R.style.Theme_GameDock_Dialog);
         LinearLayout card = Ui.column(context);
-        card.setBackground(theme.liquidGlass
-                ? com.dsh.gamedock.ui.theme.LiquidGlass.dialogDrawable(
-                        context, theme, com.dsh.gamedock.ui.M3E.SHAPE_XL)
-                : Ui.rounded(context, theme.surfaceContainerHigh, com.dsh.gamedock.ui.M3E.SHAPE_XL));
+        card.setBackground(Ui.rounded(context, theme.surfaceContainerHigh, 28));
         card.setPadding(Ui.dp(context, 24), Ui.dp(context, 24), Ui.dp(context, 16), Ui.dp(context, 12));
 
         TextView t = Ui.text(context, title, com.dsh.gamedock.ui.M3E.TITLE_LARGE,

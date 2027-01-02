@@ -51,7 +51,7 @@ public final class NewsSettingsActivity extends Activity {
         Ui.edgeToEdge(this, theme);
 
         sceneRoot = new FrameLayout(this);
-        Ui.applyWindowBackdrop(sceneRoot, theme);
+        sceneRoot.setBackgroundColor(theme.surface);
         sceneRoot.setAlpha(0f);
         sceneRoot.setScaleX(0.985f);
         sceneRoot.setScaleY(0.985f);

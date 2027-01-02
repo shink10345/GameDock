@@ -63,12 +63,10 @@ public final class M3Switch extends View {
         animator.start();
     }
 
-    private boolean pressed;
-
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int w = Ui.dp(getContext(), theme.liquidGlass ? 49 : 52);
-        int h = Ui.dp(getContext(), theme.liquidGlass ? 28 : 32);
+        int w = Ui.dp(getContext(), 52);
+        int h = Ui.dp(getContext(), 32);
         setMeasuredDimension(resolveSize(w, widthMeasureSpec), resolveSize(h, heightMeasureSpec));
     }
 
@@ -78,23 +76,6 @@ public final class M3Switch extends View {
         float w = getWidth();
         float h = getHeight();
         float radius = h / 2f;
-        if (theme.liquidGlass) {
-            // 官方 compose-miuix-ui/miuix Switch.kt 规格：49×28dp，20dp 纯白圆球，4dp 内边距，21dp 行程
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Theme.blend(theme.secondary, theme.primary, progress));
-            rect.set(0, 0, w, h);
-            canvas.drawRoundRect(rect, radius, radius, paint);
-
-            float inset = Ui.dpF(getContext(), 4f);
-            float baseR = Math.min(Ui.dpF(getContext(), 10f), (h - inset * 2f) * 0.5f);
-            float thumbR = baseR * (pressed ? 1.127f : 1f);
-            float travel = Math.max(0f, w - 2f * (inset + baseR));
-            float cx = inset + baseR + progress * travel;
-            float cy = h * 0.5f;
-            paint.setColor(theme.onPrimary);
-            canvas.drawCircle(cx, cy, thumbR, paint);
-            return;
-        }
         int trackColor = Theme.blend(theme.surfaceContainerHighest, theme.primary, progress);
         paint.setColor(trackColor);
         rect.set(0, 0, w, h);
@@ -122,16 +103,7 @@ public final class M3Switch extends View {
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (!isEnabled()) return false;
-        int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_DOWN) {
-            pressed = true;
-            if (theme.liquidGlass) invalidate();
-        } else if (action == MotionEvent.ACTION_CANCEL) {
-            pressed = false;
-            if (theme.liquidGlass) invalidate();
-        } else if (action == MotionEvent.ACTION_UP) {
-            pressed = false;
-            if (theme.liquidGlass) invalidate();
+        if (event.getActionMasked() == MotionEvent.ACTION_UP) {
             if (event.getX() >= 0 && event.getX() <= getWidth()) {
                 performClick();
             }

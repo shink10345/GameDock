@@ -27,6 +27,10 @@ public final class Changelog {
     /** 新版本在最前。 */
     public static List<Entry> all() {
         List<Entry> list = new ArrayList<>();
+        list.add(new Entry("0.48.1", "2027-01-02", 433,
+                "原生主题版专注纯 Material 3 Expressive 界面：彻底移除 Miuix 与玻璃主题分支，回归轻量纯净原生体验",
+                "保留全部功能与排版优化：最近游玩指标卡、资讯顶栏游戏筛选与未读角标、游戏日记时间线排版与 Root 增强校准",
+                "双版本同仓分流：与 Miuix 版（miuix-v1.0.0 起，独立包名 com.dsh.gamedock.miuix）在同仓库分别发布，更新检查按通道隔离互不冲突"));
         list.add(new Entry("0.48.0", "2026-12-31", 432,
                 "异常留痕补完：异常记录落盘保留最近 50 条，崩溃也会留下一条，诊断页可一键复制最近异常",
                 "计时与统计更稳：事件去重、单调时钟、跨月/跨午夜统计拆分，修复误删活跃会话等问题",

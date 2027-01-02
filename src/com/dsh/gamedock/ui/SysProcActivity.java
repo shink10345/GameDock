@@ -73,7 +73,7 @@ public final class SysProcActivity extends Activity {
 
     private void buildScene() {
         FrameLayout windowRoot = new FrameLayout(this);
-        Ui.applyWindowBackdrop(windowRoot, theme);
+        windowRoot.setBackgroundColor(theme.surface);
 
         LinearLayout root = Ui.column(this);
         windowRoot.addView(root, new FrameLayout.LayoutParams(
@@ -82,7 +82,7 @@ public final class SysProcActivity extends Activity {
         Ui.edgeToEdge(this, theme);
 
         FrameLayout topBar = new FrameLayout(this);
-        Ui.applyHeaderSurface(topBar, theme);
+        topBar.setBackgroundColor(theme.surface);
         root.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56)));
 

@@ -145,19 +145,15 @@ public final class HeroCarousel extends FrameLayout {
             pill.setBackground(Ui.rounded(context, theme.successContainer,
                     com.dsh.gamedock.ui.M3E.SHAPE_FULL));
         } else {
-            pill.setTextColor(theme.liquidGlass ? theme.primary : theme.onSecondaryContainer);
-            pill.setBackground(theme.liquidGlass
-                    ? com.dsh.gamedock.ui.theme.LiquidGlass.pillDrawable(
-                            context, theme, com.dsh.gamedock.ui.M3E.SHAPE_FULL)
-                    : Ui.rounded(context, Theme.alpha(theme.secondaryContainer, 0.86f),
-                            com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+            pill.setTextColor(theme.onSecondaryContainer);
+            pill.setBackground(Ui.rounded(context, Theme.alpha(theme.secondaryContainer, 0.86f),
+                    com.dsh.gamedock.ui.M3E.SHAPE_FULL));
         }
     }
 
     public void setItems(List<GameStat> list) {
         List<GameStat> next = list == null ? new ArrayList<>() : list;
-        StringBuilder sig = new StringBuilder().append("style").append(style)
-                .append('|').append(theme.liquidGlass ? 1 : 0).append('|');
+        StringBuilder sig = new StringBuilder().append("style").append(style).append('|');
         for (GameStat stat : next) {
             sig.append(stat.game.pkg).append(':').append(stat.totalMs)
                     .append(':').append(stat.lifetimeMs).append(':').append(stat.launches).append(';');
@@ -214,16 +210,11 @@ public final class HeroCarousel extends FrameLayout {
     private View buildLegacyCard(GameStat stat) {
         final Game game = stat.game;
         Context context = getContext();
-        // 头版背景与「全部游戏卡片背景」同一套四档：图标取色 / 跟随主题 / 描边 / 渐变；液态玻璃下走高光半透材质。
+        // 头版背景与「全部游戏卡片背景」同一套四档：图标取色 / 跟随主题 / 描边 / 渐变。
         int[] iconColors = IconColors.of(context, game.pkg, game.versionCode, theme);
         int tonal = com.dsh.gamedock.ui.theme.Tint.of(iconColors[0], theme);
         final android.graphics.drawable.Drawable cardBackground;
-        if (theme.liquidGlass) {
-            int auraColor = (style == 1 || style == 2 || iconColors == null || iconColors.length == 0)
-                    ? theme.primary : iconColors[0];
-            cardBackground = com.dsh.gamedock.ui.theme.LiquidGlass.auraCardDrawable(
-                    context, theme, Ui.RADIUS_SECTION, auraColor, 0.16f, 0.24f);
-        } else if (style == 1) {
+        if (style == 1) {
             cardBackground = Ui.rounded(context, theme.surfaceContainerHigh, Ui.RADIUS_SECTION);
         } else if (style == 2) {
             cardBackground = Ui.roundedStroke(context, theme.surfaceContainerLow,
@@ -250,9 +241,6 @@ public final class HeroCarousel extends FrameLayout {
 
         FrameLayout card = new FrameLayout(context);
         card.setBackground(cardBackground);
-        if (theme.liquidGlass) {
-            com.dsh.gamedock.ui.theme.LiquidGlass.applyCardElevation(card, theme, Ui.RADIUS_SECTION);
-        }
         card.setClipToOutline(true);
         card.setClickable(true);
         card.setFocusable(true);
@@ -281,7 +269,7 @@ public final class HeroCarousel extends FrameLayout {
         FrameLayout iconBox = new FrameLayout(context);
         iconBox.setBackground(Ui.roundedStroke(context, iconBoxColor,
                 com.dsh.gamedock.ui.M3E.SHAPE_M,
-                Theme.alpha(theme.outlineVariant, theme.liquidGlass ? 0.55f : 0.35f), 0.75f));
+                Theme.alpha(theme.outlineVariant, 0.35f), 0.75f));
         iconBox.setClipToOutline(true);
         head.addView(iconBox, new LinearLayout.LayoutParams(iconSize, iconSize));
 
@@ -346,16 +334,11 @@ public final class HeroCarousel extends FrameLayout {
         column.addView(head, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 2. 中段：柔光指标托盘（累计时长 | 启动次数 | 上次游玩，三列均分+竖分隔线）
+        // 2. 中段：指标托盘（累计时长 | 启动次数 | 上次游玩，三列均分+竖分隔线）
         LinearLayout statsTray = Ui.row(context);
         statsTray.setGravity(Gravity.CENTER_VERTICAL);
-        int trayBg = theme.liquidGlass
-                ? (theme.dark ? Theme.alpha(android.graphics.Color.WHITE, 0.06f) : 0xFFF5F5F5)
-                : Theme.alpha(theme.surfaceContainerLowest, theme.dark ? 0.45f : 0.62f);
-        statsTray.setBackground(theme.liquidGlass
-                ? new com.dsh.gamedock.ui.theme.MiuixSquircle.SquircleDrawable(
-                        context, trayBg, com.dsh.gamedock.ui.M3E.SHAPE_M)
-                : Ui.rounded(context, trayBg, com.dsh.gamedock.ui.M3E.SHAPE_M));
+        int trayBg = Theme.alpha(theme.surfaceContainerLowest, theme.dark ? 0.45f : 0.62f);
+        statsTray.setBackground(Ui.rounded(context, trayBg, com.dsh.gamedock.ui.M3E.SHAPE_M));
         statsTray.setPadding(Ui.dp(context, 8), Ui.dp(context, 10),
                 Ui.dp(context, 8), Ui.dp(context, 10));
         LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(
@@ -402,10 +385,7 @@ public final class HeroCarousel extends FrameLayout {
 
         LinearLayout cta = Ui.row(context);
         cta.setGravity(Gravity.CENTER_VERTICAL);
-        cta.setBackground(theme.liquidGlass
-                ? com.dsh.gamedock.ui.theme.LiquidGlass.luminousButtonDrawable(
-                        context, theme, ctaBg, com.dsh.gamedock.ui.M3E.SHAPE_FULL)
-                : Ui.rounded(context, ctaBg, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
+        cta.setBackground(Ui.rounded(context, ctaBg, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
         cta.setPadding(Ui.dp(context, 16), Ui.dp(context, 8),
                 Ui.dp(context, 18), Ui.dp(context, 8));
         cta.setClickable(true);

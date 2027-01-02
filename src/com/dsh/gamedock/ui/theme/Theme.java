@@ -20,7 +20,6 @@ public final class Theme {
 
     public final boolean dark;
     public final boolean dynamic;
-    public final boolean liquidGlass;
     public final String colorName;
 
     public final int primary;
@@ -64,99 +63,54 @@ public final class Theme {
     private static int cachedMode = -1;
     private static boolean cachedDynamic;
     private static boolean cachedDark;
-    private static boolean cachedLiquid;
     private static int cachedColor;
 
-    private Theme(boolean dark, boolean dynamic, boolean liquidGlass, String colorName,
-                  Palette accent, Palette secondaryPal, Palette tertiaryPal,
-                  Palette neutral, Palette neutralVariant, Palette errorPal) {
+    private Theme(boolean dark, boolean dynamic, String colorName, Palette accent, Palette secondaryPal,
+                  Palette tertiaryPal, Palette neutral, Palette neutralVariant, Palette errorPal) {
         this.dark = dark;
         this.dynamic = dynamic;
-        this.liquidGlass = liquidGlass;
         this.colorName = colorName;
 
-        if (liquidGlass) {
-            // 官方 compose-miuix-ui/miuix lightColorScheme() / darkColorScheme()（Apache-2.0）
-            primary = dark ? 0xFF277AF7 : 0xFF3482FF;
-            onPrimary = 0xFFFFFFFF;
-            primaryContainer = dark ? 0xFF2B3B54 : 0xFFEAF2FF;
-            onPrimaryContainer = dark ? 0xFF99C7F1 : 0xFF3482FF;
+        primary = accent.at(dark ? 80 : 40);
+        onPrimary = accent.at(dark ? 20 : 100);
+        primaryContainer = accent.at(dark ? 30 : 90);
+        onPrimaryContainer = accent.at(dark ? 90 : 10);
 
-            secondary = dark ? 0xFF505050 : 0xFFE6E6E6;
-            onSecondary = dark ? 0xFFFFFFFF : 0xFF303030;
-            secondaryContainer = dark ? 0xFF333333 : 0xFFF0F0F0;
-            onSecondaryContainer = dark ? 0xFFD9D9D9 : 0xFF303030;
+        secondary = secondaryPal.at(dark ? 80 : 40);
+        onSecondary = secondaryPal.at(dark ? 20 : 100);
+        secondaryContainer = secondaryPal.at(dark ? 30 : 90);
+        onSecondaryContainer = secondaryPal.at(dark ? 90 : 10);
 
-            tertiary = dark ? 0xFF4788FF : 0xFF3482FF;
-            onTertiary = 0xFFFFFFFF;
-            tertiaryContainer = dark ? 0xFF2B3B54 : 0xFFEAF2FF;
-            onTertiaryContainer = dark ? 0xFF4788FF : 0xFF3482FF;
+        tertiary = tertiaryPal.at(dark ? 80 : 40);
+        onTertiary = tertiaryPal.at(dark ? 20 : 100);
+        tertiaryContainer = tertiaryPal.at(dark ? 30 : 90);
+        onTertiaryContainer = tertiaryPal.at(dark ? 90 : 10);
 
-            error = dark ? 0xFFF12522 : 0xFFE94634;
-            onError = 0xFFFFFFFF;
-            errorContainer = dark ? 0xFF2E0603 : 0xFFFDF6F4;
-            onErrorContainer = dark ? 0xFFFFDAD6 : 0xFF410002;
+        error = errorPal.at(dark ? 80 : 40);
+        onError = errorPal.at(dark ? 20 : 100);
+        errorContainer = errorPal.at(dark ? 30 : 90);
+        onErrorContainer = errorPal.at(dark ? 90 : 10);
 
-            success = dark ? 0xFF34C759 : 0xFF1F9D45;
-            successContainer = dark ? 0xFF12301C : 0xFFE6F6EC;
-            onSuccessContainer = dark ? 0xFFA6F0BA : 0xFF0E5A25;
+        success = seedTone(148f, 0.55f, dark ? 80 : 40);
+        successContainer = seedTone(148f, 0.55f, dark ? 30 : 90);
+        onSuccessContainer = seedTone(148f, 0.55f, dark ? 90 : 10);
 
-            surface = dark ? 0xFF000000 : 0xFFF7F7F7;
-            onSurface = dark ? 0xFFF2F2F2 : 0xFF000000;
-            surfaceVariant = dark ? 0xFF242424 : 0xFFF0F0F0;
-            onSurfaceVariant = dark ? 0x80FFFFFF : 0x99000000;
-            surfaceDim = dark ? 0xFF000000 : 0xFFE8E8E8;
-            surfaceBright = dark ? 0xFF2D2D2D : 0xFFFFFFFF;
-            surfaceContainerLowest = dark ? 0xFF141414 : 0xFFFFFFFF;
-            surfaceContainerLow = dark ? 0xFF1C1C1C : 0xFFFAFAFA;
-            surfaceContainer = dark ? 0xFF242424 : 0xFFFFFFFF;
-            surfaceContainerHigh = dark ? 0xFF292929 : 0xFFF0F0F0;
-            surfaceContainerHighest = dark ? 0xFF2D2D2D : 0xFFE8E8E8;
-            outline = dark ? 0xFF404040 : 0xFFD9D9D9;
-            outlineVariant = dark ? 0xFF393939 : 0xFFE0E0E0;
-            inverseSurface = dark ? 0xFFF2F2F2 : 0xFF242424;
-            inverseOnSurface = dark ? 0xFF000000 : 0xFFFFFFFF;
-        } else {
-            primary = accent.at(dark ? 80 : 40);
-            onPrimary = accent.at(dark ? 20 : 100);
-            primaryContainer = accent.at(dark ? 30 : 90);
-            onPrimaryContainer = accent.at(dark ? 90 : 10);
+        surface = neutral.at(dark ? 6 : 98);
+        onSurface = neutral.at(dark ? 90 : 10);
+        surfaceVariant = neutralVariant.at(dark ? 30 : 90);
+        onSurfaceVariant = neutralVariant.at(dark ? 80 : 30);
+        surfaceDim = neutral.at(dark ? 6 : 87);
+        surfaceBright = neutral.at(dark ? 24 : 98);
+        surfaceContainerLowest = neutral.at(dark ? 4 : 100);
+        surfaceContainerLow = neutral.at(dark ? 10 : 96);
+        surfaceContainer = neutral.at(dark ? 12 : 94);
+        surfaceContainerHigh = neutral.at(dark ? 17 : 92);
+        surfaceContainerHighest = neutral.at(dark ? 22 : 90);
 
-            secondary = secondaryPal.at(dark ? 80 : 40);
-            onSecondary = secondaryPal.at(dark ? 20 : 100);
-            secondaryContainer = secondaryPal.at(dark ? 30 : 90);
-            onSecondaryContainer = secondaryPal.at(dark ? 90 : 10);
-
-            tertiary = tertiaryPal.at(dark ? 80 : 40);
-            onTertiary = tertiaryPal.at(dark ? 20 : 100);
-            tertiaryContainer = tertiaryPal.at(dark ? 30 : 90);
-            onTertiaryContainer = tertiaryPal.at(dark ? 90 : 10);
-
-            error = errorPal.at(dark ? 80 : 40);
-            onError = errorPal.at(dark ? 20 : 100);
-            errorContainer = errorPal.at(dark ? 30 : 90);
-            onErrorContainer = errorPal.at(dark ? 90 : 10);
-
-            success = seedTone(148f, 0.55f, dark ? 80 : 40);
-            successContainer = seedTone(148f, 0.55f, dark ? 30 : 90);
-            onSuccessContainer = seedTone(148f, 0.55f, dark ? 90 : 10);
-
-            surface = neutral.at(dark ? 6 : 98);
-            onSurface = neutral.at(dark ? 90 : 10);
-            surfaceVariant = neutralVariant.at(dark ? 30 : 90);
-            onSurfaceVariant = neutralVariant.at(dark ? 80 : 30);
-            surfaceDim = neutral.at(dark ? 6 : 87);
-            surfaceBright = neutral.at(dark ? 24 : 98);
-            surfaceContainerLowest = neutral.at(dark ? 4 : 100);
-            surfaceContainerLow = neutral.at(dark ? 10 : 96);
-            surfaceContainer = neutral.at(dark ? 12 : 94);
-            surfaceContainerHigh = neutral.at(dark ? 17 : 92);
-            surfaceContainerHighest = neutral.at(dark ? 22 : 90);
-            outline = neutralVariant.at(dark ? 60 : 50);
-            outlineVariant = neutralVariant.at(dark ? 30 : 80);
-            inverseSurface = neutral.at(dark ? 90 : 20);
-            inverseOnSurface = neutral.at(dark ? 20 : 95);
-        }
+        outline = neutralVariant.at(dark ? 60 : 50);
+        outlineVariant = neutralVariant.at(dark ? 30 : 80);
+        inverseSurface = neutral.at(dark ? 90 : 20);
+        inverseOnSurface = neutral.at(dark ? 20 : 95);
     }
 
     public boolean isDark() {
@@ -164,12 +118,12 @@ public final class Theme {
     }
 
     /**
-     * 两套配色在视觉上是否完全相同（逐项比较全部色 token + 明暗 + 柔光玻璃开关）。
+     * 两套配色在视觉上是否完全相同（逐项比较全部色 token + 明暗）。
      * 用于“同色切换”：例如跟随系统本来就在浅色、用户又点“浅色”，
      * 此时重建场景并播放整屏揭示只会闪一下，应直接跳过。
      */
     public boolean sameScheme(Theme other) {
-        if (other == null || dark != other.dark || liquidGlass != other.liquidGlass) return false;
+        if (other == null || dark != other.dark) return false;
         return java.util.Arrays.equals(tokens(), other.tokens());
     }
 
@@ -198,18 +152,10 @@ public final class Theme {
     public static synchronized Theme get(Context context) {
         int mode = Prefs.get().themeMode();
         int colorSeed = Prefs.get().colorSeed();
-        boolean dynamicPref = Prefs.get().dynamicColor();
-        boolean liquid = Prefs.get().liquidGlass();
         ThemeColor preset = ThemeColor.of(colorSeed);
-        // 若旧版保存的 colorSeed 是 CRYSTAL 且已关闭玻璃主题，回退到默认品牌紫，保持 M3 色板纯净。
-        if (!liquid && preset.isGlass()) {
-            preset = ThemeColor.PURPLE;
-            colorSeed = preset.index();
-        }
         boolean dark = isDarkMode(context, mode);
-        boolean dynamic = !liquid && dynamicPref && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
+        boolean dynamic = Prefs.get().dynamicColor() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
         if (cached != null && cachedDark == dark && cachedDynamic == dynamic
-                && cachedLiquid == liquid
                 && cachedMode == mode && cachedColor == colorSeed) {
             return cached;
         }
@@ -248,13 +194,11 @@ public final class Theme {
             neutralVariant = Palette.seed(preset.hue, 0.07f);
         }
         error = Palette.seed(25f, 0.72f);
-        cached = new Theme(dark, usedDynamic, liquid,
-                liquid ? ThemeColor.CRYSTAL.label : (usedDynamic ? "莫奈取色" : preset.label),
+        cached = new Theme(dark, usedDynamic, usedDynamic ? "莫奈取色" : preset.label,
                 accent, second, tertiary, neutral, neutralVariant, error);
         cachedMode = mode;
         cachedDynamic = dynamic;
         cachedDark = dark;
-        cachedLiquid = liquid;
         cachedColor = colorSeed;
         return cached;
     }
@@ -263,7 +207,6 @@ public final class Theme {
         cached = null;
         cachedMode = -1;
         cachedColor = -1;
-        cachedLiquid = false;
     }
 
     /** 设置页色板预览：用同一套 L* 逻辑生成主色。 */

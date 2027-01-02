@@ -144,20 +144,19 @@ public final class LibraryPage extends FrameLayout {
     private int topInset;
     private int bottomInset;
     private int savedScroll;
-    private com.dsh.gamedock.ui.theme.LiquidGlass.GlassHeaderDock glassHeaderDock;
 
     public LibraryPage(Context context, Host host) {
         super(context);
         this.host = host;
         this.theme = host.theme();
-        setBackgroundColor(theme.liquidGlass ? android.graphics.Color.TRANSPARENT : theme.surface);
+        setBackgroundColor(theme.surface);
+
+        LinearLayout root = Ui.column(context);
+        addView(root, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         // 头部：标题 + 四个入口
         header = Ui.column(context);
-        header.setPadding(Ui.dp(context, theme.liquidGlass ? 16 : 20),
-                Ui.dp(context, 12),
-                Ui.dp(context, theme.liquidGlass ? 12 : 20),
-                Ui.dp(context, theme.liquidGlass ? 12 : 8));
+        header.setPadding(Ui.dp(context, 20), Ui.dp(context, 12), Ui.dp(context, 20), Ui.dp(context, 8));
         LinearLayout titleRow = Ui.row(context);
         TextView big = Ui.text(context, "游迹", M3E.HEADLINE_LARGE, theme.onSurface, Typeface.BOLD);
         titleRow.addView(big, new LinearLayout.LayoutParams(0,
@@ -174,11 +173,10 @@ public final class LibraryPage extends FrameLayout {
                     host.requestScan();
                 });
         scanIcon = (ImageView) ((ViewGroup) scanButton).getChildAt(0);
-        int btnGap = theme.liquidGlass ? Ui.dp(context, 6) : 0;
         titleRow.addView(searchButton);
-        addWithLeftGap(titleRow, sortButton, btnGap);
-        addWithLeftGap(titleRow, batchButton, btnGap);
-        addWithLeftGap(titleRow, scanButton, btnGap);
+        titleRow.addView(sortButton);
+        titleRow.addView(batchButton);
+        titleRow.addView(scanButton);
         header.addView(titleRow);
         subtitle = Ui.text(context, "自动识别手机游戏与渠道", 12f,
                 theme.onSurfaceVariant, Typeface.NORMAL);
@@ -186,49 +184,22 @@ public final class LibraryPage extends FrameLayout {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slp.topMargin = Ui.dp(context, 2);
         header.addView(subtitle, slp);
+        root.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // 搜索栏（默认隐藏）
         searchWrap = buildSearchBar(context);
-
+        root.addView(searchWrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         scroll = new ScrollView(context);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         content = Ui.column(context);
         content.setPadding(Ui.dp(context, 16), 0, Ui.dp(context, 16), Ui.dp(context, 32));
         scroll.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        if (theme.liquidGlass) {
-            // 柔光玻璃模式：全屏滚动贯穿，顶部悬浮 32dp 实时模糊玻璃岛，卡片从顶栏下方滑过自然虚化。
-            addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-            glassHeaderDock = new com.dsh.gamedock.ui.theme.LiquidGlass.GlassHeaderDock(
-                    context, theme, Ui.RADIUS_SECTION);
-            LinearLayout dockBody = Ui.column(context);
-            dockBody.addView(header, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            dockBody.addView(searchWrap, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            glassHeaderDock.addView(dockBody, new LayoutParams(
-                    LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-            glassHeaderDock.attachBackdrop(scroll);
-            LayoutParams dockLp = new LayoutParams(
-                    LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP);
-            dockLp.leftMargin = Ui.dp(context, 12);
-            dockLp.rightMargin = Ui.dp(context, 12);
-            dockLp.topMargin = Ui.dp(context, 6);
-            addView(glassHeaderDock, dockLp);
-            glassHeaderDock.addOnLayoutChangeListener(
-                    (v, l, t, r, b, ol, ot, or, ob) -> syncGlassContentPadding());
-        } else {
-            LinearLayout root = Ui.column(context);
-            addView(root, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-            root.addView(header, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            root.addView(searchWrap, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            root.addView(scroll, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        }
 
         banner = buildPermissionBanner(context);
         // 初始即按真实授权状态显示，避免先渲染横幅、数据到达后再收起导致整页上跳。
@@ -306,27 +277,6 @@ public final class LibraryPage extends FrameLayout {
         updateStyleButton();
     }
 
-    private static void addWithLeftGap(LinearLayout row, View child, int gapPx) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = gapPx;
-        row.addView(child, lp);
-    }
-
-    private void syncGlassContentPadding() {
-        if (glassHeaderDock == null || content == null) return;
-        int dockH = glassHeaderDock.getHeight();
-        int topPad = dockH > 0
-                ? (topInset + Ui.dp(getContext(), 6) + dockH + Ui.dp(getContext(), 10))
-                : (topInset + Ui.dp(getContext(), 96));
-        int bottomPad = bottomInset + Ui.dp(getContext(), 16);
-        int side = Ui.dp(getContext(), 16);
-        if (Math.abs(content.getPaddingTop() - topPad) > 2
-                || content.getPaddingBottom() != bottomPad) {
-            content.setPadding(side, topPad, side, bottomPad);
-        }
-    }
-
     // ------------------------------------------------------------------
     // 对外 API
     // ------------------------------------------------------------------
@@ -334,13 +284,6 @@ public final class LibraryPage extends FrameLayout {
     public void setInsets(int top, int bottom) {
         topInset = top;
         bottomInset = bottom;
-        if (glassHeaderDock != null) {
-            LayoutParams lp = (LayoutParams) glassHeaderDock.getLayoutParams();
-            lp.topMargin = top + Ui.dp(getContext(), 6);
-            glassHeaderDock.setLayoutParams(lp);
-            syncGlassContentPadding();
-            return;
-        }
         // 头部必须让开状态栏，否则标题会压在时间/信号上。
         if (header != null) {
             header.setPadding(Ui.dp(getContext(), 20), top + Ui.dp(getContext(), 12),
@@ -692,7 +635,7 @@ public final class LibraryPage extends FrameLayout {
 
     private View buildPermissionBanner(Context context) {
         LinearLayout box = Ui.row(context);
-        Ui.applyCard(box, theme);
+        box.setBackground(Ui.card(context, theme));
         box.setPadding(Ui.dp(context, 14), Ui.dp(context, 12), Ui.dp(context, 14), Ui.dp(context, 12));
         box.addView(Ui.icon(context, Icons.of("bolt"), 20, theme.primary));
         LinearLayout texts = Ui.column(context);
@@ -837,25 +780,16 @@ public final class LibraryPage extends FrameLayout {
             boolean active = tag != null ? tag.equals(tagFilter)
                     : tagFilter.isEmpty() && filterMode == index;
             TextView chip = Ui.text(context, labels.get(i), 13f,
-                    active ? (theme.liquidGlass ? theme.onPrimary : theme.onSecondaryContainer)
-                            : theme.onSurfaceVariant,
-                    (theme.liquidGlass && !active) ? Typeface.NORMAL : Typeface.BOLD);
+                    active ? theme.onSecondaryContainer : theme.onSurfaceVariant, Typeface.BOLD);
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(Ui.dp(context, 14), Ui.dp(context, 7),
                     Ui.dp(context, 14), Ui.dp(context, 7));
-            if (theme.liquidGlass) {
-                chip.setBackground(new com.dsh.gamedock.ui.theme.MiuixSquircle.SquircleDrawable(
-                        context,
-                        active ? theme.primary : theme.surfaceContainer,
-                        M3E.SHAPE_FULL));
-            } else {
-                chip.setBackground(Ui.rounded(context,
-                        active ? theme.secondaryContainer : theme.surfaceContainerHigh,
-                        M3E.SHAPE_FULL));
-            }
+            chip.setBackground(Ui.rounded(context,
+                    active ? theme.secondaryContainer : theme.surfaceContainerHigh,
+                    M3E.SHAPE_FULL));
             chip.setClickable(true);
             chip.setFocusable(true);
-            Ui.setRipple(chip, theme, M3E.SHAPE_FULL);
+            Ui.setRipple(chip, theme.onSurface, M3E.SHAPE_FULL);
             chip.setOnClickListener(v -> {
                 if (tag != null) {
                     tagFilter = tag;

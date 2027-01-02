@@ -51,8 +51,6 @@ public final class NavBar extends FrameLayout {
     private float pressProgress = 1f;
     /** 涟漪的裁剪区域（选中胶囊的圆角矩形），在按下时更新。 */
     private android.graphics.Path pressClip;
-    /** 液态玻璃主题下的实时光学折射镜片（捕获同级内容层）。 */
-    private com.dsh.gamedock.ui.theme.LiquidGlass.BackdropLens glassLens;
 
     public NavBar(Context context, Theme theme, int[] icons, String[] labels, int initial, OnSelect listener) {
         super(context);
@@ -61,19 +59,11 @@ public final class NavBar extends FrameLayout {
         this.labels = labels;
         this.listener = listener;
         this.selected = Math.max(0, Math.min(icons.length - 1, initial));
-        if (theme.liquidGlass) {
-            glassLens = new com.dsh.gamedock.ui.theme.LiquidGlass.BackdropLens(
-                    this, theme, radiusDp, com.dsh.gamedock.ui.theme.LiquidGlass.Preset.PURE_THIN);
-            setWillNotDraw(false);
-        } else {
-            setBackgroundColor(theme.surfaceContainer);
-        }
+        setBackgroundColor(theme.surfaceContainer);
         setPadding(Ui.dp(context, 8), Ui.dp(context, 6), Ui.dp(context, 8), Ui.dp(context, 8));
 
         indicator = new View(context);
-        indicator.setBackground(theme.liquidGlass
-                ? com.dsh.gamedock.ui.theme.LiquidGlass.navIndicatorDrawable(context, theme, false)
-                : Ui.rounded(context, theme.secondaryContainer, 16));
+        indicator.setBackground(Ui.rounded(context, theme.secondaryContainer, 16));
         A11y.decorative(indicator);
         addView(indicator, new LayoutParams(Ui.dp(context, 62), Ui.dp(context, 32)));
 
@@ -202,21 +192,6 @@ public final class NavBar extends FrameLayout {
     }
 
     private void applyStyle() {
-        if (theme.liquidGlass) {
-            if (glassLens != null) glassLens.setRadiusDp(radiusDp);
-            if (floating) {
-                setBackground(null);
-                setClipToOutline(false);
-                com.dsh.gamedock.ui.theme.LiquidGlass.applySoftElevation(this, theme, radiusDp, 5f);
-            } else {
-                setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.sheetDrawable(getContext(), theme, 0));
-                setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
-                setClipToOutline(false);
-                setElevation(0f);
-            }
-            invalidate();
-            return;
-        }
         if (floating) {
             setBackground(Ui.rounded(getContext(), theme.surfaceContainerHigh, radiusDp));
             setClipToOutline(true);
@@ -226,26 +201,6 @@ public final class NavBar extends FrameLayout {
             setClipToOutline(false);
             setElevation(0f);
         }
-    }
-
-    /** 绑定底栏下方的内容容器（同级 View），用于柔光玻璃实时深层模糊与环境光采样。 */
-    public void attachBackdrop(View source) {
-        if (glassLens != null) {
-            glassLens.setSource(source);
-            invalidate();
-        }
-    }
-
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        if (glassLens != null) glassLens.onAttachedToWindow();
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        if (glassLens != null) glassLens.onDetachedFromWindow();
-        super.onDetachedFromWindow();
     }
 
     private ImageView icon(Context context, int index) {
@@ -286,37 +241,19 @@ public final class NavBar extends FrameLayout {
         FrameLayout p1 = pills[second];
         LinearLayout i0 = (LinearLayout) p0.getParent();
         LinearLayout i1 = (LinearLayout) p1.getParent();
-        int targetW;
-        int targetH;
-        float x0;
-        float x1;
-        float y;
-        if (theme.liquidGlass) {
-            int insetX = Ui.dp(getContext(), 2);
-            int insetY = Ui.dp(getContext(), 3);
-            targetW = Math.max(1, i0.getWidth() - insetX * 2);
-            targetH = Math.max(1, i0.getHeight() - insetY * 2);
-            x0 = row.getLeft() + i0.getLeft() + insetX;
-            x1 = row.getLeft() + i1.getLeft() + insetX;
-            y = row.getTop() + i0.getTop() + insetY;
-        } else {
-            targetW = p0.getWidth();
-            targetH = p0.getHeight();
-            x0 = row.getLeft() + i0.getLeft() + p0.getLeft();
-            x1 = row.getLeft() + i1.getLeft() + p1.getLeft();
-            y = row.getTop() + i0.getTop() + p0.getTop();
-        }
         LayoutParams lp = (LayoutParams) indicator.getLayoutParams();
-        if (lp.width != targetW || lp.height != targetH) {
-            lp.width = targetW;
-            lp.height = targetH;
+        if (lp.width != p0.getWidth() || lp.height != p0.getHeight()) {
+            lp.width = p0.getWidth();
+            lp.height = p0.getHeight();
             indicator.setLayoutParams(lp);
             return;
         }
+        float x0 = row.getLeft() + i0.getLeft() + p0.getLeft();
+        float x1 = row.getLeft() + i1.getLeft() + p1.getLeft();
+        float y = row.getTop() + i0.getTop() + p0.getTop();
         indicator.animate().cancel();
         indicator.setX(x0 + (x1 - x0) * fraction);
         indicator.setY(y);
-        if (glassLens != null) invalidate();
     }
 
     public void select(int index, boolean notify) {
@@ -325,7 +262,6 @@ public final class NavBar extends FrameLayout {
         selected = index;
         updateColors();
         positionIndicator(changed);
-        if (glassLens != null) invalidate();
         if (notify) playPress(index);
         if (notify && listener != null) listener.onSelect(index);
     }
@@ -335,60 +271,45 @@ public final class NavBar extends FrameLayout {
             boolean on = i == selected;
             // 选中态进无障碍树：读屏念“已选择”，底栏才像一个真正的 Tab 栏。
             ((View) labelViews[i].getParent()).setSelected(on);
-            labelViews[i].setTextColor(on
-                    ? (theme.liquidGlass ? theme.primary : theme.onSurface)
-                    : theme.onSurfaceVariant);
-            labelViews[i].setTypeface(Typeface.create("sans-serif",
-                    (theme.liquidGlass && !on) ? Typeface.NORMAL : Typeface.BOLD));
+            labelViews[i].setTextColor(on ? theme.onSurface : theme.onSurfaceVariant);
+            labelViews[i].setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
             ImageView icon = (ImageView) pills[i].getChildAt(0);
             icon.setImageResource(icons[i]);
-            icon.setColorFilter(on ? (theme.liquidGlass ? theme.primary : theme.onSecondaryContainer)
-                    : theme.onSurfaceVariant);
+            icon.setColorFilter(on ? theme.onSecondaryContainer : theme.onSurfaceVariant);
         }
     }
 
-    /** 点击时的主题色扩散（M3）或 Miuix 指示胶囊压感与微缩放反馈 + 图标弹跳。 */
+    /** 点击时的主题色扩散（限制在胶囊内）+ 图标弹跳（胶囊位移不弹）。 */
     private void playPress(int index) {
         if (index < 0 || index >= pills.length) return;
         FrameLayout pill = pills[index];
         if (pill == null || row.getWidth() <= 0) return;
         LinearLayout item = (LinearLayout) pill.getParent();
-        float x = theme.liquidGlass
-                ? (row.getLeft() + item.getLeft() + Ui.dp(getContext(), 2))
-                : (row.getLeft() + item.getLeft() + pill.getLeft());
-        float y = theme.liquidGlass
-                ? (row.getTop() + item.getTop() + Ui.dp(getContext(), 3))
-                : (row.getTop() + item.getTop() + pill.getTop());
-        float w = theme.liquidGlass ? Math.max(1, item.getWidth() - Ui.dp(getContext(), 4)) : pill.getWidth();
-        float h = theme.liquidGlass ? Math.max(1, item.getHeight() - Ui.dp(getContext(), 6)) : pill.getHeight();
-        pressCx = x + w / 2f;
-        pressCy = y + h / 2f;
+        float x = row.getLeft() + item.getLeft() + pill.getLeft();
+        float y = row.getTop() + item.getTop() + pill.getTop();
+        pressCx = x + pill.getWidth() / 2f;
+        pressCy = y + pill.getHeight() / 2f;
         android.graphics.Path clip = new android.graphics.Path();
-        clip.addRoundRect(new android.graphics.RectF(x, y, x + w, y + h),
-                h / 2f, h / 2f, android.graphics.Path.Direction.CW);
+        clip.addRoundRect(new android.graphics.RectF(x, y,
+                x + pill.getWidth(), y + pill.getHeight()),
+                pill.getHeight() / 2f, pill.getHeight() / 2f, android.graphics.Path.Direction.CW);
         pressClip = clip;
         if (pressAnimator != null) pressAnimator.cancel();
-        long pressMs = Motion.duration(380);
-        if (pressMs <= 0) {
-            pressProgress = 1f;
+        pressAnimator = ValueAnimator.ofFloat(0f, 1f);
+        pressAnimator.setDuration(Motion.duration(380));
+        pressAnimator.setInterpolator(Motion.SLIDE);
+        pressAnimator.addUpdateListener(a -> {
+            pressProgress = (float) a.getAnimatedValue();
             invalidate();
-        } else {
-            pressAnimator = ValueAnimator.ofFloat(0f, 1f);
-            pressAnimator.setDuration(pressMs);
-            pressAnimator.setInterpolator(Motion.SLIDE);
-            pressAnimator.addUpdateListener(a -> {
-                pressProgress = (float) a.getAnimatedValue();
-                invalidate();
-            });
-            pressAnimator.start();
-        }
+        });
+        pressAnimator.start();
 
         View icon = pill.getChildAt(0);
         if (icon == null) return;
         icon.animate().cancel();
         icon.setScaleX(1f);
         icon.setScaleY(1f);
-        icon.animate().scaleX(1.16f).scaleY(1.16f)
+        icon.animate().scaleX(1.22f).scaleY(1.22f)
                 .setDuration(Motion.duration(90))
                 .setInterpolator(Motion.STANDARD)
                 .withEndAction(() -> icon.animate().scaleX(1f).scaleY(1f)
@@ -401,30 +322,15 @@ public final class NavBar extends FrameLayout {
         if (pills[selected] == null || row.getWidth() <= 0) return;
         FrameLayout pill = pills[selected];
         LinearLayout item = (LinearLayout) pill.getParent();
-        int targetW;
-        int targetH;
-        float x;
-        float y;
-        if (theme.liquidGlass) {
-            int insetX = Ui.dp(getContext(), 2);
-            int insetY = Ui.dp(getContext(), 3);
-            targetW = Math.max(1, item.getWidth() - insetX * 2);
-            targetH = Math.max(1, item.getHeight() - insetY * 2);
-            x = row.getLeft() + item.getLeft() + insetX;
-            y = row.getTop() + item.getTop() + insetY;
-        } else {
-            targetW = pill.getWidth();
-            targetH = pill.getHeight();
-            x = row.getLeft() + item.getLeft() + pill.getLeft();
-            y = row.getTop() + item.getTop() + pill.getTop();
-        }
         LayoutParams lp = (LayoutParams) indicator.getLayoutParams();
-        if (lp.width != targetW || lp.height != targetH) {
-            lp.width = targetW;
-            lp.height = targetH;
+        if (lp.width != pill.getWidth() || lp.height != pill.getHeight()) {
+            lp.width = pill.getWidth();
+            lp.height = pill.getHeight();
             indicator.setLayoutParams(lp);
             return;
         }
+        float x = row.getLeft() + item.getLeft() + pill.getLeft();
+        float y = row.getTop() + item.getTop() + pill.getTop();
         indicator.animate().cancel();
         if (animate && indicator.getWidth() > 0) {
             // 胶囊位移用无过冲曲线：滑过去就停，不再先冲过头再弹回。
@@ -438,18 +344,15 @@ public final class NavBar extends FrameLayout {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if (glassLens != null && floating) {
-            glassLens.draw(canvas);
-        }
         super.onDraw(canvas);
         if (pressProgress >= 1f) return;
         float t = pressProgress;
         float radius = Ui.dpF(getContext(), PRESS_DIAMETER_DP / 2f) * contentScale
                 * (0.10f + 0.90f * t);
-        // Miuix 玻璃底栏按压仅在全包裹指示胶囊内给出一层极轻按压加深（GlassNavigationIndicator）；M3 保留主题色扩散。
-        pressPaint.setColor(theme.liquidGlass ? (theme.dark ? Color.WHITE : Color.BLACK) : theme.primary);
-        float maxAlpha = theme.liquidGlass ? (theme.dark ? 0.14f : 0.10f) : 0.16f;
-        pressPaint.setAlpha(Math.round(255 * maxAlpha * (1f - t)));
+        // 用主题主色的半透明叠加（原来是白色，深色主题下会泛白）；
+        // 并把扩散圆裁剪在选中胶囊内，读起来是"胶囊被按下"，不再糊到整条底栏。
+        pressPaint.setColor(theme.primary);
+        pressPaint.setAlpha(Math.round(255 * 0.16f * (1f - t)));
         if (pressClip != null) {
             int save = canvas.save();
             canvas.clipPath(pressClip);

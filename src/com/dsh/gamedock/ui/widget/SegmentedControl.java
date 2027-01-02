@@ -41,9 +41,6 @@ public final class SegmentedControl extends FrameLayout {
     private final Paint trackFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint trackStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint thumbRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final android.graphics.drawable.Drawable glassTrack;
-    private final android.graphics.drawable.Drawable glassThumb;
     private final RectF trackRect = new RectF();
     private final RectF thumbRect = new RectF();
 
@@ -68,23 +65,11 @@ public final class SegmentedControl extends FrameLayout {
         setWillNotDraw(false);
         setPadding(padPx, padPx, padPx, padPx);
 
-        if (theme.liquidGlass) {
-            glassTrack = com.dsh.gamedock.ui.theme.LiquidGlass.trackDrawable(context, theme,
-                    com.dsh.gamedock.ui.M3E.SHAPE_FULL);
-            glassThumb = com.dsh.gamedock.ui.theme.LiquidGlass.dropletDrawable(context, theme,
-                    com.dsh.gamedock.ui.M3E.SHAPE_FULL);
-        } else {
-            glassTrack = null;
-            glassThumb = null;
-        }
         trackFillPaint.setColor(theme.surfaceContainerHigh);
         trackStrokePaint.setStyle(Paint.Style.STROKE);
         trackStrokePaint.setStrokeWidth(strokeWidthPx);
         trackStrokePaint.setColor(Theme.alpha(theme.outlineVariant, theme.dark ? 0.65f : 0.8f));
         thumbPaint.setColor(fillColor(theme));
-        thumbRimPaint.setStyle(Paint.Style.STROKE);
-        thumbRimPaint.setStrokeWidth(Math.max(1f, Ui.dpF(context, 1f)));
-        thumbRimPaint.setColor(Theme.alpha(Color.WHITE, theme.dark ? 0.32f : 0.72f));
 
         row = Ui.row(context);
         row.setGravity(Gravity.CENTER);
@@ -137,12 +122,10 @@ public final class SegmentedControl extends FrameLayout {
 
     private void updateTextColors(boolean animate) {
         for (int i = 0; i < texts.length; i++) {
-            boolean on = i == selected;
-            texts[i].setTextColor(on ? selectedTextColor(theme) : theme.onSurfaceVariant);
-            texts[i].setTypeface(Typeface.create("sans-serif",
-                    (theme.liquidGlass && !on) ? Typeface.NORMAL : Typeface.BOLD));
+            texts[i].setTextColor(i == selected ? selectedTextColor(theme) : theme.onSurfaceVariant);
+            texts[i].setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
             texts[i].setBackgroundColor(Color.TRANSPARENT);
-            texts[i].setSelected(on);
+            texts[i].setSelected(i == selected);
         }
         moveIndicator(animate);
     }
@@ -195,17 +178,12 @@ public final class SegmentedControl extends FrameLayout {
         if (w <= 0 || h <= 0) return;
 
         // 1. 外层胶囊轨道与描边
-        if (glassTrack != null) {
-            glassTrack.setBounds(0, 0, w, h);
-            glassTrack.draw(canvas);
-        } else {
-            float half = strokeWidthPx / 2f;
-            trackRect.set(half, half, w - half, h - half);
-            float trackRadius = trackRect.height() / 2f;
-            canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackFillPaint);
-            if (strokeWidthPx > 0f && Color.alpha(trackStrokePaint.getColor()) > 0) {
-                canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackStrokePaint);
-            }
+        float half = strokeWidthPx / 2f;
+        trackRect.set(half, half, w - half, h - half);
+        float trackRadius = trackRect.height() / 2f;
+        canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackFillPaint);
+        if (strokeWidthPx > 0f && Color.alpha(trackStrokePaint.getColor()) > 0) {
+            canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackStrokePaint);
         }
 
         // 2. 选中滑块（始终按当前真实宽高计算，绝不会出现 0 宽消失）
@@ -219,14 +197,8 @@ public final class SegmentedControl extends FrameLayout {
         float cy = h / 2f;
         float halfH = (innerH * indicatorScaleY) / 2f;
         thumbRect.set(left, cy - halfH, right, cy + halfH);
-        if (glassThumb != null) {
-            glassThumb.setBounds(Math.round(thumbRect.left), Math.round(thumbRect.top),
-                    Math.round(thumbRect.right), Math.round(thumbRect.bottom));
-            glassThumb.draw(canvas);
-        } else {
-            float thumbRadius = thumbRect.height() / 2f;
-            canvas.drawRoundRect(thumbRect, thumbRadius, thumbRadius, thumbPaint);
-        }
+        float thumbRadius = thumbRect.height() / 2f;
+        canvas.drawRoundRect(thumbRect, thumbRadius, thumbRadius, thumbPaint);
     }
 
     @Override
@@ -240,7 +212,7 @@ public final class SegmentedControl extends FrameLayout {
     }
 
     private static int selectedTextColor(Theme theme) {
-        return theme.liquidGlass ? theme.onSurface : theme.onPrimary;
+        return theme.onPrimary;
     }
 
     private void cancelIndicatorAnimation() {

@@ -6,6 +6,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -15,15 +16,15 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 
 /**
- * GitHub Releases 更新检查。
+ * GitHub Releases 更新检查（原生主题版通道）。
  *
- * <p>只读 {@code /releases/latest}，解析 tag_name / body / html_url；
- * 网络失败或没有更新时不打扰用户。</p>
+ * <p>同一仓库同时分发「原生主题版（v*）」与「Miuix 版（miuix-v*）」，
+ * 本客户端仅匹配 {@code v} 开头且非 {@code miuix-} 前缀的正式发布。</p>
  */
 public final class GithubUpdates {
 
     public static final String REPO = "shink10345/GameDock";
-    private static final String API = "https://api.github.com/repos/" + REPO + "/releases/latest";
+    private static final String API = "https://api.github.com/repos/" + REPO + "/releases?per_page=25";
 
     public interface Callback {
         /** release 为 null 表示"已是最新"；error 非空表示检查失败。 */
@@ -51,7 +52,7 @@ public final class GithubUpdates {
         }
     }
 
-    private static final int MAX_RESPONSE_BYTES = 512 * 1024;
+    private static final int MAX_RESPONSE_BYTES = 768 * 1024;
 
     /** 后台线程请求，回调在主线程。 */
     public static void check(final Context context, final Callback callback) {
@@ -75,13 +76,23 @@ public final class GithubUpdates {
                     if (payload == null) {
                         error = "ResponseTooLarge";
                     } else {
-                        JSONObject o = new JSONObject(payload);
-                        String tag = o.optString("tag_name", "").trim();
-                        String body = o.optString("body", "");
-                        String url = o.optString("html_url", "");
-                        String version = tag.startsWith("v") ? tag.substring(1) : tag;
-                        if (!version.isEmpty() && compare(version, currentVersion(app)) > 0) {
-                            release = new Release(version, body, url);
+                        JSONArray arr = new JSONArray(payload);
+                        Release best = null;
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject o = arr.optJSONObject(i);
+                            if (o == null || o.optBoolean("draft", false)) continue;
+                            String tag = o.optString("tag_name", "").trim();
+                            if (!tag.startsWith("v") || tag.startsWith("miuix-")) continue;
+                            String version = tag.substring(1).trim();
+                            if (version.isEmpty()) continue;
+                            if (best == null || compare(version, best.version) > 0) {
+                                String body = o.optString("body", "");
+                                String url = o.optString("html_url", "");
+                                best = new Release(version, body, url);
+                            }
+                        }
+                        if (best != null && compare(best.version, currentVersion(app)) > 0) {
+                            release = best;
                         }
                     }
                 }
@@ -98,12 +109,12 @@ public final class GithubUpdates {
         worker.start();
     }
 
-    private static String readBounded(java.io.InputStream in, int maxBytes) throws java.io.IOException {
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+    private static String readBounded(InputStream in, int maxBytes) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         int total = 0;
         int n;
-        try (java.io.InputStream stream = in) {
+        try (InputStream stream = in) {
             while ((n = stream.read(buf)) > 0) {
                 total += n;
                 if (total > maxBytes) return null;

@@ -322,29 +322,6 @@ public final class GameCard extends FrameLayout {
         int radius = style == STYLE_COMPACT
                 ? com.dsh.gamedock.ui.M3E.SHAPE_M : com.dsh.gamedock.ui.M3E.SHAPE_L;
         // 描边：浅底 + 1dp 描边，图标与文字都保持原样。
-        if (theme.liquidGlass) {
-            int accent = 0;
-            if ((tint == 0 || tint == 3) && game != null) {
-                int[] icon = com.dsh.gamedock.util.IconColors.of(getContext(), game.pkg,
-                        game.versionCode, theme);
-                if (icon != null && icon.length > 0) accent = icon[0];
-            }
-            int keyColor = (tint == 0 || tint == 3) ? accent : 0;
-            if (bgApplied && boundTint == tint && boundBgColor == keyColor) return;
-            bgApplied = true;
-            boundTint = tint;
-            boundBgColor = keyColor;
-            if (tint == 1 || tint == 2 || accent == 0) {
-                setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.cardDrawable(
-                        getContext(), theme, radius));
-            } else {
-                setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.tintedCardDrawable(
-                        getContext(), theme, radius, accent, tint == 3 ? 0.24f : 0.34f));
-            }
-            com.dsh.gamedock.ui.theme.LiquidGlass.applyCardElevation(this, theme, radius);
-            updateTextColors();
-            return;
-        }
         if (tint == 2) {
             if (bgApplied && boundTint == tint) return;
             bgApplied = true;
@@ -396,7 +373,7 @@ public final class GameCard extends FrameLayout {
     /** 主题底/描边沿用主题令牌；图标取色/渐变按背景亮度与对比度自适应文字与强调色。 */
     private void updateTextColors() {
         int bg = boundBgColor == 0 ? theme.surfaceContainerHigh : boundBgColor;
-        if (theme.liquidGlass || boundTint == 1 || boundTint == 2) {
+        if (boundTint == 1 || boundTint == 2) {
             onCardTitle = theme.onSurface;
             onCardMuted = theme.onSurfaceVariant;
             onCardAccent = theme.primary;

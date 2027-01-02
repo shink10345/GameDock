@@ -397,15 +397,6 @@ public final class Prefs {
         sp.edit().putBoolean("frosted_glass", value).apply();
     }
 
-    /** 液态玻璃主题：流体光晕画布 + 透明玻璃高光卡片 + Android 13+ AGSL 实时光学折射。 */
-    public boolean liquidGlass() {
-        return sp.getBoolean("liquid_glass", false);
-    }
-
-    public void setLiquidGlass(boolean value) {
-        sp.edit().putBoolean("liquid_glass", value).apply();
-    }
-
     /** 悬浮底栏内部上间距（dp）。 */
     public int navTopPadDp() {
         return Math.max(0, Math.min(26, sp.getInt("nav_top_pad_dp", 6)));

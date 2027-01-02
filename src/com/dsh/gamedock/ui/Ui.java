@@ -75,26 +75,15 @@ public final class Ui {
     public static FrameLayout iconButton(Context context, Theme theme, int res, int sizeDp,
                                          int color, View.OnClickListener listener, int padDp) {
         FrameLayout box = new FrameLayout(context);
-        boolean glassCircle = theme != null && theme.liquidGlass && padDp >= 10;
-        if (glassCircle) {
-            int circlePad = Math.max(8, padDp - 2);
-            box.setPadding(dp(context, circlePad), dp(context, circlePad),
-                    dp(context, circlePad), dp(context, circlePad));
-            int dim = dp(context, 38);
-            box.setMinimumWidth(dim);
-            box.setMinimumHeight(dim);
-            box.setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.circleButtonDrawable(context, theme));
-        } else {
-            box.setPadding(dp(context, padDp), dp(context, padDp), dp(context, padDp), dp(context, padDp));
-            box.setMinimumWidth(dp(context, Math.max(44, sizeDp + padDp * 2)));
-            box.setMinimumHeight(dp(context, Math.max(44, sizeDp + padDp * 2)));
-        }
+        box.setPadding(dp(context, padDp), dp(context, padDp), dp(context, padDp), dp(context, padDp));
+        box.setMinimumWidth(dp(context, Math.max(44, sizeDp + padDp * 2)));
+        box.setMinimumHeight(dp(context, Math.max(44, sizeDp + padDp * 2)));
         ImageView iv = new ImageView(context);
         iv.setImageResource(res);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
         iv.setColorFilter(color);
-        int iconPx = dp(context, glassCircle ? Math.min(sizeDp, 19) : sizeDp);
-        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(iconPx, iconPx, Gravity.CENTER);
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(context, sizeDp), dp(context, sizeDp),
+                Gravity.CENTER);
         box.addView(iv, ilp);
         box.setForeground(circleRipple(theme, color));
         box.setClickable(true);
@@ -116,54 +105,12 @@ public final class Ui {
     /** 小卡片圆角（网格卡片、图标块、标签块）。 */
     public static final float RADIUS_CARD = 16f;
 
-    /** Miuix 区块超椭圆卡片圆角（对齐 GlassCardDefaults.CornerRadius = 20.dp）。 */
-    private static final float MIUIX_SECTION_CORNER = 20f;
-
     /**
-     * 区块卡片统一底色与圆角：Material 3 下为 surfaceContainerHigh 实心块，
-     * Miuix 澎湃玻璃下为官方 20dp G2 超椭圆卡片（#FFFFFF / #242424）。
+     * 区块卡片统一底色与圆角：surfaceContainerHigh 实心块、无描边。
+     * 所有页面/面板的卡片都必须走这里，禁止各自写 surfaceContainerLow/22 之类的组合。
      */
     public static Drawable card(Context context, Theme theme) {
-        if (theme != null && theme.liquidGlass) {
-            return com.dsh.gamedock.ui.theme.LiquidGlass.cardDrawable(context, theme, MIUIX_SECTION_CORNER);
-        }
         return rounded(context, theme.surfaceContainerHigh, RADIUS_SECTION);
-    }
-
-    /** 为区块卡片一次性套用背景与 Miuix 超椭圆轮廓。 */
-    public static void applyCard(View view, Theme theme) {
-        if (view == null || theme == null) return;
-        view.setBackground(card(view.getContext(), theme));
-        if (theme.liquidGlass) {
-            com.dsh.gamedock.ui.theme.LiquidGlass.applyCardElevation(view, theme, MIUIX_SECTION_CORNER);
-        }
-    }
-
-    /** 窗口/独立 Activity 根画布背景：Miuix 下为纯净 #F7F7F7 / #000000 画布，M3 下为实色 surface。 */
-    public static void applyWindowBackdrop(View view, Theme theme) {
-        if (view == null || theme == null) return;
-        if (theme.liquidGlass) {
-            view.setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.backdropDrawable(view.getContext(), theme));
-        } else {
-            view.setBackgroundColor(theme.surface);
-        }
-    }
-
-    /** 页内固定顶栏背景：Miuix 玻璃下使用顶部平滑淡出（TopAppBarBandBrush），消除水平截断线。 */
-    public static void applyHeaderSurface(View view, Theme theme) {
-        if (view == null || theme == null) return;
-        if (theme.liquidGlass) {
-            GradientDrawable fade = new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{
-                            Theme.alpha(theme.surface, 0.90f),
-                            Theme.alpha(theme.surface, 0.45f),
-                            Color.TRANSPARENT
-                    });
-            view.setBackground(fade);
-        } else {
-            view.setBackgroundColor(theme.surface);
-        }
     }
 
     public static Drawable roundedStroke(Context context, int color, float radiusDp, int strokeColor, float strokeDp) {
@@ -174,14 +121,12 @@ public final class Ui {
         return d;
     }
 
-    /** 圆形涟漪，用于 icon button（Miuix 对齐 GlassTopAppBarDefaults.buttonPressedOverlay）。 */
+    /** 圆形涟漪，用于 icon button。 */
     public static Drawable circleRipple(Theme theme, int contentColor) {
         GradientDrawable mask = new GradientDrawable();
         mask.setShape(GradientDrawable.OVAL);
-        int tint = (theme != null && theme.liquidGlass)
-                ? Theme.alpha(theme.dark ? Color.WHITE : Color.BLACK, theme.dark ? 0.14f : 0.10f)
-                : Theme.alpha(contentColor, 0.14f);
-        return new RippleDrawable(ColorStateList.valueOf(tint), null, mask);
+        return new RippleDrawable(
+                ColorStateList.valueOf(Theme.alpha(contentColor, 0.14f)), null, mask);
     }
 
     public static LinearLayout column(Context context) {
@@ -199,10 +144,7 @@ public final class Ui {
 
     public static View divider(Context context, Theme theme) {
         View v = new View(context);
-        float alpha = (theme != null && theme.liquidGlass)
-                ? (theme.dark ? 0.65f : 0.72f)
-                : 0.7f;
-        v.setBackgroundColor(Theme.alpha(theme.outlineVariant, alpha));
+        v.setBackgroundColor(Theme.alpha(theme.outlineVariant, 0.7f));
         v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(context, 0.5f))));
         return v;
     }
@@ -228,15 +170,6 @@ public final class Ui {
     }
 
     public static void setRipple(View view, Theme theme, float radiusDp) {
-        if (theme != null && theme.liquidGlass) {
-            int press = theme.dark
-                    ? Theme.alpha(Color.WHITE, 0.14f)
-                    : Theme.alpha(Color.BLACK, 0.06f);
-            view.setForeground(new RippleDrawable(
-                    ColorStateList.valueOf(press), null,
-                    shapeMask(radiusDp, view.getContext())));
-            return;
-        }
         setRipple(view, theme.onSurface, radiusDp);
     }
 

@@ -109,9 +109,6 @@ public final class SettingsPage extends FrameLayout {
     private TextView backupTimeSubtitle;
     private SegmentedControl themeSegmented;
     private int refreshToken;
-    private com.dsh.gamedock.ui.theme.LiquidGlass.GlassHeaderDock glassHeaderDock;
-    private int topInset;
-    private int bottomInset;
 
     public SettingsPage(Context context, Host host) {
         this(context, host, -1);
@@ -127,23 +124,23 @@ public final class SettingsPage extends FrameLayout {
         this.theme = host.theme();
         this.themeModeFrom = themeModeFrom;
         this.themeSlidePending = themeModeFrom >= 0 && themeModeFrom != Prefs.get().themeMode();
-        setBackgroundColor(theme.liquidGlass ? Color.TRANSPARENT : theme.surface);
+        setBackgroundColor(theme.surface);
+
+        LinearLayout root = Ui.column(context);
+        addView(root, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         header = Ui.row(context);
-        if (!theme.liquidGlass) header.setBackgroundColor(theme.surface);
-        header.setPadding(Ui.dp(context, theme.liquidGlass ? 14 : 12),
-                Ui.dp(context, 12),
-                Ui.dp(context, theme.liquidGlass ? 16 : 20),
-                Ui.dp(context, theme.liquidGlass ? 12 : 10));
+        header.setBackgroundColor(theme.surface);
+        header.setPadding(Ui.dp(context, 12), Ui.dp(context, 12), Ui.dp(context, 20), Ui.dp(context, 10));
         // 菜单与子页标题同字号、头部同高：进出子页时列表不会上下跳。
-        header.setMinimumHeight(Ui.dp(context, theme.liquidGlass ? 76 : 100));
+        header.setMinimumHeight(Ui.dp(context, 100));
         backButton = Ui.iconButton(context, theme, Icons.of("back"), 22, theme.onSurface,
                 v -> goBack());
         backButton.setContentDescription("返回设置");
         backButton.setVisibility(View.GONE);
-        int backDim = Ui.dp(context, theme.liquidGlass ? 38 : 44);
-        LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(backDim, backDim);
-        backLp.rightMargin = Ui.dp(context, theme.liquidGlass ? 10 : 4);
+        LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(
+                Ui.dp(context, 44), Ui.dp(context, 44));
+        backLp.rightMargin = Ui.dp(context, 4);
         backLp.gravity = Gravity.CENTER_VERTICAL;
         header.addView(backButton, backLp);
         LinearLayout titles = Ui.column(context);
@@ -161,32 +158,12 @@ public final class SettingsPage extends FrameLayout {
         headerTitle.setOnClickListener(v -> toggleSysProcEntry());
         header.addView(titles, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         body = new FrameLayout(context);
-
-        if (theme.liquidGlass) {
-            addView(body, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-            glassHeaderDock = new com.dsh.gamedock.ui.theme.LiquidGlass.GlassHeaderDock(
-                    context, theme, Ui.RADIUS_SECTION);
-            glassHeaderDock.addView(header, new LayoutParams(
-                    LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-            glassHeaderDock.attachBackdrop(body);
-            LayoutParams dockLp = new LayoutParams(
-                    LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP);
-            dockLp.leftMargin = Ui.dp(context, 12);
-            dockLp.rightMargin = Ui.dp(context, 12);
-            dockLp.topMargin = Ui.dp(context, 6);
-            addView(glassHeaderDock, dockLp);
-            glassHeaderDock.addOnLayoutChangeListener(
-                    (v, l, t, r, b, ol, ot, or, ob) -> syncGlassContentPadding());
-        } else {
-            LinearLayout root = Ui.column(context);
-            addView(root, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-            root.addView(header, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            root.addView(body, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        }
+        root.addView(body, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         menuScroll = new ScrollView(context);
         menuScroll.setClipToPadding(false);
@@ -247,7 +224,7 @@ public final class SettingsPage extends FrameLayout {
     private void buildMenu(LinearLayout parent) {
         buildCommon(parent);
         LinearLayout card = Ui.column(getContext());
-        Ui.applyCard(card, theme);
+        card.setBackground(Ui.card(getContext(), theme));
         card.setPadding(Ui.dp(getContext(), 6), Ui.dp(getContext(), 4),
                 Ui.dp(getContext(), 6), Ui.dp(getContext(), 4));
         LinearLayout.LayoutParams menuLp = new LinearLayout.LayoutParams(
@@ -267,7 +244,7 @@ public final class SettingsPage extends FrameLayout {
         }
 
         LinearLayout more = Ui.column(getContext());
-        Ui.applyCard(more, theme);
+        more.setBackground(Ui.card(getContext(), theme));
         more.setPadding(Ui.dp(getContext(), 6), Ui.dp(getContext(), 4),
                 Ui.dp(getContext(), 6), Ui.dp(getContext(), 4));
         LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(
@@ -350,7 +327,6 @@ public final class SettingsPage extends FrameLayout {
             target.setScaleX(1f);
             target.setScaleY(1f);
         }
-        if (glassHeaderDock != null) glassHeaderDock.invalidate();
     }
 
     private ScrollView activeScroll() {
@@ -372,7 +348,7 @@ public final class SettingsPage extends FrameLayout {
             cardLp.topMargin = Ui.dp(getContext(), 12);
         }
         LinearLayout card = Ui.column(getContext());
-        Ui.applyCard(card, theme);
+        card.setBackground(Ui.card(getContext(), theme));
         card.setPadding(Ui.dp(getContext(), 6), Ui.dp(getContext(), 4),
                 Ui.dp(getContext(), 6), Ui.dp(getContext(), 4));
         content.addView(card, cardLp);
@@ -383,7 +359,7 @@ public final class SettingsPage extends FrameLayout {
         View divider = Ui.divider(getContext(), theme);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(getContext(), 0.5f)));
-        dlp.leftMargin = Ui.dp(getContext(), theme.liquidGlass ? 56 : 43);
+        dlp.leftMargin = Ui.dp(getContext(), 43);
         dlp.rightMargin = Ui.dp(getContext(), 14);
         card.addView(divider, dlp);
         return divider;
@@ -441,11 +417,11 @@ public final class SettingsPage extends FrameLayout {
                 });
     }
 
-    /** 一级页外露的常用项：双体系界面风格预览切换 + 深浅模式 + 两个基础权限。 */
+    /** 一级页外露的常用项：主题与两个基础权限。 */
     private void buildCommon(LinearLayout parent) {
         Context context = getContext();
         LinearLayout card = Ui.column(context);
-        Ui.applyCard(card, theme);
+        card.setBackground(Ui.card(context, theme));
         card.setPadding(Ui.dp(context, 6), Ui.dp(context, 4),
                 Ui.dp(context, 6), Ui.dp(context, 4));
         parent.addView(card, new LinearLayout.LayoutParams(
@@ -454,20 +430,8 @@ public final class SettingsPage extends FrameLayout {
         LinearLayout themeBlock = Ui.column(context);
         themeBlock.setPadding(Ui.dp(context, 10), Ui.dp(context, 12),
                 Ui.dp(context, 10), Ui.dp(context, 12));
-        themeBlock.addView(Ui.text(context, "界面风格",
+        themeBlock.addView(Ui.text(context, "主题",
                 com.dsh.gamedock.ui.M3E.TITLE_MEDIUM, theme.onSurface, Typeface.BOLD));
-
-        LinearLayout.LayoutParams showLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        showLp.topMargin = Ui.dp(context, 10);
-        themeBlock.addView(buildStyleShowcase(context), showLp);
-
-        TextView modeLabel = Ui.text(context, "深浅外观", 12f,
-                theme.onSurfaceVariant, Typeface.BOLD);
-        LinearLayout.LayoutParams modeLabelLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        modeLabelLp.topMargin = Ui.dp(context, 14);
-        themeBlock.addView(modeLabel, modeLabelLp);
 
         int themeInitial = themeModeFrom >= 0 ? themeModeFrom : Prefs.get().themeMode();
         themeSegmented = new SegmentedControl(context, theme,
@@ -480,14 +444,14 @@ public final class SettingsPage extends FrameLayout {
                 });
         LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 44));
-        segLp.topMargin = Ui.dp(context, 8);
+        segLp.topMargin = Ui.dp(context, 10);
         themeBlock.addView(themeSegmented, segLp);
         card.addView(themeBlock, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // 权限单独成组，不与主题混在一张卡里。
         LinearLayout perm = Ui.column(context);
-        Ui.applyCard(perm, theme);
+        perm.setBackground(Ui.card(context, theme));
         perm.setPadding(Ui.dp(context, 6), Ui.dp(context, 4),
                 Ui.dp(context, 6), Ui.dp(context, 4));
         LinearLayout.LayoutParams permLp = new LinearLayout.LayoutParams(
@@ -504,75 +468,6 @@ public final class SettingsPage extends FrameLayout {
         RowRef notif = statusRow(card, Icons.of("verified"), "通知权限", null,
                 "", true, host::requestNotifications);
         notificationStatus = notif.status;
-    }
-
-    /** 双设计体系可视化切换卡片：左「Material 3」、右「Miuix 澎湃玻璃」，点选即整套界面体系切换。 */
-    private View buildStyleShowcase(Context context) {
-        boolean isGlass = Prefs.get().liquidGlass();
-        LinearLayout row = Ui.row(context);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        View m3Card = stylePreviewCard(context, false, !isGlass, "Material 3", "莫奈扁平材质");
-        View glassCard = stylePreviewCard(context, true, isGlass, "Miuix 澎湃玻璃", "超椭圆 · 实时柔光");
-        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        leftLp.rightMargin = Ui.dp(context, 6);
-        LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        rightLp.leftMargin = Ui.dp(context, 6);
-        row.addView(m3Card, leftLp);
-        row.addView(glassCard, rightLp);
-        return row;
-    }
-
-    private View stylePreviewCard(Context context, boolean glassOption, boolean selected,
-                                  String title, String caption) {
-        LinearLayout box = Ui.column(context);
-        box.setPadding(Ui.dp(context, 8), Ui.dp(context, 8), Ui.dp(context, 8), Ui.dp(context, 10));
-        int bg = selected
-                ? Theme.alpha(theme.primary, theme.dark ? 0.16f : 0.10f)
-                : Theme.alpha(theme.surfaceContainerHighest, theme.dark ? 0.36f : 0.50f);
-        int stroke = selected
-                ? theme.primary
-                : Theme.alpha(theme.outlineVariant, theme.dark ? 0.28f : 0.42f);
-        box.setBackground(Ui.roundedStroke(context, bg, com.dsh.gamedock.ui.M3E.SHAPE_L,
-                stroke, selected ? 1.5f : 0.75f));
-        box.setClickable(true);
-        box.setFocusable(true);
-        Ui.setRipple(box, theme, com.dsh.gamedock.ui.M3E.SHAPE_L);
-        Ui.pressScale(box);
-        box.setOnClickListener(v -> {
-            if (Prefs.get().liquidGlass() == glassOption) return;
-            Prefs.get().setLiquidGlass(glassOption);
-            Theme.invalidate();
-            host.onThemeChanged();
-        });
-
-        ThemeStylePreview preview = new ThemeStylePreview(context, theme, glassOption);
-        box.addView(preview, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 88)));
-
-        LinearLayout metaRow = Ui.row(context);
-        metaRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mlp.topMargin = Ui.dp(context, 8);
-        TextView titleTv = Ui.text(context, title, 13f,
-                selected ? theme.primary : theme.onSurface, Typeface.BOLD);
-        metaRow.addView(titleTv, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (selected) {
-            View dot = new View(context);
-            dot.setBackground(Ui.rounded(context, theme.primary, com.dsh.gamedock.ui.M3E.SHAPE_FULL));
-            metaRow.addView(dot, new LinearLayout.LayoutParams(Ui.dp(context, 7), Ui.dp(context, 7)));
-        }
-        box.addView(metaRow, mlp);
-
-        TextView capTv = Ui.text(context, caption, 11f, theme.onSurfaceVariant, Typeface.NORMAL);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.topMargin = Ui.dp(context, 2);
-        box.addView(capTv, clp);
-        return box;
     }
 
     private void buildRecording(Context context) {
@@ -745,26 +640,11 @@ public final class SettingsPage extends FrameLayout {
         LinearLayout section = section(null);
         section.setPadding(Ui.dp(context, 14), Ui.dp(context, 4),
                 Ui.dp(context, 14), Ui.dp(context, 4));
-        LinearLayout styleBlock = Ui.column(context);
-        styleBlock.setPadding(0, Ui.dp(context, 14), 0, Ui.dp(context, 14));
-        styleBlock.addView(Ui.text(context, "界面风格", 14f, theme.onSurface, Typeface.BOLD));
-        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sLp.topMargin = Ui.dp(context, 10);
-        styleBlock.addView(buildStyleShowcase(context), sLp);
-        section.addView(styleBlock, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        addDivider(section);
-
         LinearLayout colorBlock = Ui.column(context);
         colorBlock.setPadding(0, Ui.dp(context, 14), 0, Ui.dp(context, 14));
-        colorBlock.addView(Ui.text(context, theme.liquidGlass ? "专属色彩" : "配色",
-                14f, theme.onSurface, Typeface.NORMAL));
-        LinearLayout.LayoutParams cgLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cgLp.topMargin = Ui.dp(context, 8);
-        colorBlock.addView(theme.liquidGlass
-                ? buildGlassPaletteCard(context) : buildColorGrid(context), cgLp);
+        colorBlock.addView(Ui.text(context, "配色", 14f, theme.onSurface, Typeface.NORMAL));
+        colorBlock.addView(buildColorGrid(context), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         section.addView(colorBlock, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addDivider(section);
@@ -992,15 +872,11 @@ public final class SettingsPage extends FrameLayout {
 
     private View buildColorGrid(Context context) {
         LinearLayout grid = Ui.column(context);
-        java.util.List<ThemeColor> normalPresets = new java.util.ArrayList<>();
-        for (ThemeColor c : ThemeColor.values()) {
-            if (!c.isGlass()) normalPresets.add(c);
-        }
+        ThemeColor[] presets = ThemeColor.values();
         boolean monetSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
         boolean monetSelected = Prefs.get().dynamicColor() && monetSupported;
         int colorIndex = Prefs.get().colorSeed();
-        if (ThemeColor.of(colorIndex).isGlass()) colorIndex = ThemeColor.PURPLE.index();
-        int total = normalPresets.size() + 1;
+        int total = presets.length + 1;
         int columns = 3;
         for (int row = 0; row < (total + columns - 1) / columns; row++) {
             LinearLayout rowView = Ui.row(context);
@@ -1012,7 +888,7 @@ public final class SettingsPage extends FrameLayout {
                 } else if (index == 0) {
                     chip = colorChip(context, null, monetSelected, monetSupported);
                 } else {
-                    ThemeColor preset = normalPresets.get(index - 1);
+                    ThemeColor preset = presets[index - 1];
                     chip = colorChip(context, preset,
                             !monetSelected && colorIndex == preset.index(), true);
                 }
@@ -1025,42 +901,6 @@ public final class SettingsPage extends FrameLayout {
             grid.addView(rowView, rlp);
         }
         return grid;
-    }
-
-    /** Miuix 澎湃玻璃模式下的官方色板说明卡：切回 Material 3 即恢复自定义莫奈配色。 */
-    private View buildGlassPaletteCard(Context context) {
-        LinearLayout tile = Ui.row(context);
-        tile.setGravity(Gravity.CENTER_VERTICAL);
-        tile.setPadding(Ui.dp(context, 12), Ui.dp(context, 12),
-                Ui.dp(context, 14), Ui.dp(context, 12));
-        tile.setBackground(com.dsh.gamedock.ui.theme.LiquidGlass.pillDrawable(
-                context, theme, com.dsh.gamedock.ui.M3E.SHAPE_L));
-
-        View orb = new View(context);
-        GradientDrawable orbBg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                theme.dark
-                        ? new int[]{0xFF4788FF, 0xFF277AF7, 0xFF1A2A44}
-                        : new int[]{0xFF6BA6FF, 0xFF3482FF, 0xFFDCEBFF});
-        orbBg.setShape(GradientDrawable.OVAL);
-        orbBg.setStroke(Math.max(1, Ui.dp(context, 0.75f)), Theme.alpha(Color.WHITE, theme.dark ? 0.35f : 0.85f));
-        orb.setBackground(orbBg);
-        tile.addView(orb, new LinearLayout.LayoutParams(Ui.dp(context, 30), Ui.dp(context, 30)));
-
-        LinearLayout texts = Ui.column(context);
-        texts.addView(Ui.text(context, theme.dark ? "Miuix 澎湃深色" : "Miuix 澎湃浅色",
-                13.5f, theme.onSurface, Typeface.BOLD));
-        TextView sub = Ui.text(context, "Miuix 官方 HyperOS 色板 · 切回 Material 3 可选 9 种配色",
-                11f, theme.onSurfaceVariant, Typeface.NORMAL);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = Ui.dp(context, 2);
-        texts.addView(sub, slp);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tlp.leftMargin = Ui.dp(context, 12);
-        tile.addView(texts, tlp);
-        return tile;
     }
 
     private View colorChip(Context context, ThemeColor preset, boolean selected, boolean enabled) {
@@ -1077,9 +917,8 @@ public final class SettingsPage extends FrameLayout {
             Ui.pressScale(chip);
             chip.setOnClickListener(v -> {
                 if (monet) {
-                    if (!Prefs.get().dynamicColor() || Prefs.get().liquidGlass()) {
+                    if (!Prefs.get().dynamicColor()) {
                         Prefs.get().setDynamicColor(true);
-                        Prefs.get().setLiquidGlass(false);
                         Theme.invalidate();
                         int[] loc = new int[2];
                         v.getLocationOnScreen(loc);
@@ -1088,12 +927,10 @@ public final class SettingsPage extends FrameLayout {
                     }
                 } else {
                     boolean wasDynamic = Prefs.get().dynamicColor();
-                    boolean wasGlass = Prefs.get().liquidGlass();
                     int current = Prefs.get().colorSeed();
-                    if (wasDynamic || wasGlass || current != preset.index()) {
+                    if (wasDynamic || current != preset.index()) {
                         Prefs.get().setDynamicColor(false);
                         Prefs.get().setColorSeed(preset.index());
-                        Prefs.get().setLiquidGlass(false);
                         Theme.invalidate();
                         int[] loc = new int[2];
                         v.getLocationOnScreen(loc);
@@ -1690,37 +1527,7 @@ public final class SettingsPage extends FrameLayout {
         target.post(() -> target.scrollTo(0, y));
     }
 
-    private void syncGlassContentPadding() {
-        if (glassHeaderDock == null) return;
-        int dockH = glassHeaderDock.getHeight();
-        int topPad = dockH > 0
-                ? (topInset + Ui.dp(getContext(), 6) + dockH + Ui.dp(getContext(), 10))
-                : (topInset + Ui.dp(getContext(), 92));
-        int padBottom = bottomInset + Ui.dp(getContext(), 32);
-        int padSide = Ui.dp(getContext(), 16);
-        View menuContent = menuScroll.getChildAt(0);
-        if (menuContent != null && (Math.abs(menuContent.getPaddingTop() - topPad) > 2
-                || menuContent.getPaddingBottom() != padBottom)) {
-            menuContent.setPadding(padSide, topPad, padSide, padBottom);
-        }
-        for (LinearLayout column : sectionContents) {
-            if (Math.abs(column.getPaddingTop() - topPad) > 2
-                    || column.getPaddingBottom() != padBottom) {
-                column.setPadding(padSide, topPad, padSide, padBottom);
-            }
-        }
-    }
-
     public void setInsets(int top, int bottom) {
-        topInset = top;
-        bottomInset = bottom;
-        if (glassHeaderDock != null) {
-            LayoutParams lp = (LayoutParams) glassHeaderDock.getLayoutParams();
-            lp.topMargin = top + Ui.dp(getContext(), 6);
-            glassHeaderDock.setLayoutParams(lp);
-            syncGlassContentPadding();
-            return;
-        }
         header.setPadding(Ui.dp(getContext(), 12), top + Ui.dp(getContext(), 14),
                 Ui.dp(getContext(), 20), Ui.dp(getContext(), 8));
         int padBottom = bottom + Ui.dp(getContext(), 32);
@@ -1857,142 +1664,5 @@ public final class SettingsPage extends FrameLayout {
     /** 供“清除统计”后刷新界面。 */
     public void afterClear() {
         refreshState();
-    }
-
-    /** 双风格缩略预览画布：直观对比 Material 3 扁平卡片架构与柔光玻璃悬浮模糊架构。 */
-    private static final class ThemeStylePreview extends View {
-        private final boolean dark;
-        private final boolean glass;
-        private final android.graphics.Paint p = new android.graphics.Paint(
-                android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.RectF r = new android.graphics.RectF();
-        private final android.graphics.Path clip = new android.graphics.Path();
-
-        ThemeStylePreview(Context context, Theme theme, boolean glass) {
-            super(context);
-            this.dark = theme.dark;
-            this.glass = glass;
-        }
-
-        @Override
-        protected void onDraw(android.graphics.Canvas canvas) {
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            float cr = Ui.dpF(getContext(), com.dsh.gamedock.ui.M3E.SHAPE_M);
-            clip.reset();
-            r.set(0f, 0f, w, h);
-            clip.addRoundRect(r, cr, cr, android.graphics.Path.Direction.CW);
-            canvas.save();
-            canvas.clipPath(clip);
-
-            if (glass) {
-                // Miuix 澎湃玻璃微缩预览：纯净中性画布（#F7F7F7 / #000000）+ 超椭圆卡片 + 澎湃蓝 + 悬浮玻璃顶/底栏
-                p.setShader(null);
-                p.setColor(dark ? 0xFF000000 : 0xFFF7F7F7);
-                canvas.drawRect(0f, 0f, w, h, p);
-
-                // 顶部悬浮玻璃岛（PuredThinGlass + EdgeStroke 高光）
-                float pad = Ui.dpF(getContext(), 7f);
-                float topH = Ui.dpF(getContext(), 16f);
-                r.set(pad, Ui.dpF(getContext(), 6f), w - pad, Ui.dpF(getContext(), 6f) + topH);
-                p.setColor(dark ? Theme.alpha(0xFF292929, 0.88f) : Theme.alpha(Color.WHITE, 0.90f));
-                canvas.drawRoundRect(r, Ui.dpF(getContext(), 8f), Ui.dpF(getContext(), 8f), p);
-                p.setStyle(android.graphics.Paint.Style.STROKE);
-                p.setStrokeWidth(Math.max(1f, Ui.dpF(getContext(), 0.7f)));
-                p.setColor(Theme.alpha(Color.WHITE, dark ? 0.20f : 0.95f));
-                canvas.drawRoundRect(r, Ui.dpF(getContext(), 8f), Ui.dpF(getContext(), 8f), p);
-                p.setStyle(android.graphics.Paint.Style.FILL);
-                p.setColor(dark ? 0xFF277AF7 : 0xFF3482FF);
-                canvas.drawCircle(r.right - Ui.dpF(getContext(), 7f), r.centerY(), Ui.dpF(getContext(), 3.2f), p);
-                p.setColor(dark ? 0xFFF2F2F2 : 0xFF000000);
-                r.set(pad + Ui.dpF(getContext(), 6f), r.centerY() - Ui.dpF(getContext(), 2f),
-                        pad + Ui.dpF(getContext(), 28f), r.centerY() + Ui.dpF(getContext(), 2f));
-                canvas.drawRoundRect(r, Ui.dpF(getContext(), 2f), Ui.dpF(getContext(), 2f), p);
-
-                // 中间两张 Miuix 超椭圆卡片（#FFFFFF / #242424 + 澎湃蓝微底图标块）
-                float cardTop = Ui.dpF(getContext(), 27f);
-                float cardH = Ui.dpF(getContext(), 32f);
-                float midGap = Ui.dpF(getContext(), 6f);
-                float cardW = (w - pad * 2f - midGap) * 0.5f;
-                for (int i = 0; i < 2; i++) {
-                    float left = pad + i * (cardW + midGap);
-                    r.set(left, cardTop, left + cardW, cardTop + cardH);
-                    p.setColor(dark ? 0xFF242424 : 0xFFFFFFFF);
-                    canvas.drawRoundRect(r, Ui.dpF(getContext(), 8f), Ui.dpF(getContext(), 8f), p);
-                    float sq = Ui.dpF(getContext(), 10f);
-                    r.set(left + Ui.dpF(getContext(), 6f), cardTop + Ui.dpF(getContext(), 6f),
-                            left + Ui.dpF(getContext(), 6f) + sq, cardTop + Ui.dpF(getContext(), 6f) + sq);
-                    p.setColor(i == 0
-                            ? (dark ? 0xFF2B3B54 : 0xFFEAF2FF)
-                            : (dark ? 0xFF333333 : 0xFFF0F0F0));
-                    canvas.drawRoundRect(r, Ui.dpF(getContext(), 4f), Ui.dpF(getContext(), 4f), p);
-                    if (i == 0) {
-                        p.setColor(dark ? 0xFF277AF7 : 0xFF3482FF);
-                        canvas.drawCircle(r.centerX(), r.centerY(), Ui.dpF(getContext(), 2.2f), p);
-                    }
-                }
-
-                // 底部 Miuix GlassNavigationBar 悬浮玻璃胶囊 + 半透指示胶囊
-                float navW = w * 0.74f;
-                float navL = (w - navW) * 0.5f;
-                float navH = Ui.dpF(getContext(), 15f);
-                float navTop = h - navH - Ui.dpF(getContext(), 5f);
-                r.set(navL, navTop, navL + navW, navTop + navH);
-                p.setColor(dark ? Theme.alpha(0xFF262626, 0.90f) : Theme.alpha(Color.WHITE, 0.92f));
-                canvas.drawRoundRect(r, navH / 2f, navH / 2f, p);
-                p.setStyle(android.graphics.Paint.Style.STROKE);
-                p.setStrokeWidth(Math.max(1f, Ui.dpF(getContext(), 0.7f)));
-                p.setColor(Theme.alpha(Color.WHITE, dark ? 0.22f : 0.95f));
-                canvas.drawRoundRect(r, navH / 2f, navH / 2f, p);
-                p.setStyle(android.graphics.Paint.Style.FILL);
-                r.set(navL + Ui.dpF(getContext(), 2.5f), navTop + Ui.dpF(getContext(), 2f),
-                        navL + navW * 0.36f, navTop + navH - Ui.dpF(getContext(), 2f));
-                p.setColor(dark ? Theme.alpha(Color.WHITE, 0.14f) : Theme.alpha(Color.BLACK, 0.08f));
-                canvas.drawRoundRect(r, navH / 2f, navH / 2f, p);
-                p.setColor(dark ? 0xFF277AF7 : 0xFF3482FF);
-                canvas.drawCircle(r.centerX(), r.centerY(), Ui.dpF(getContext(), 2.3f), p);
-            } else {
-                // Material 3 微缩预览：实色表面 + 扁平色调卡 + 贴底实色底栏
-                p.setShader(null);
-                p.setColor(dark ? 0xFF141218 : 0xFFFAF7FD);
-                canvas.drawRect(0f, 0f, w, h, p);
-
-                float pad = Ui.dpF(getContext(), 8f);
-                // 顶部扁平标题条
-                p.setColor(dark ? Theme.alpha(0xFFE6E0E9, 0.75f) : Theme.alpha(0xFF1D1B20, 0.70f));
-                r.set(pad, Ui.dpF(getContext(), 10f), pad + Ui.dpF(getContext(), 26f), Ui.dpF(getContext(), 15f));
-                canvas.drawRoundRect(r, Ui.dpF(getContext(), 2f), Ui.dpF(getContext(), 2f), p);
-
-                // 扁平 M3 色调主卡
-                r.set(pad, Ui.dpF(getContext(), 22f), w - pad, Ui.dpF(getContext(), 44f));
-                p.setColor(dark ? 0xFF2B2834 : 0xFFEBE4F5);
-                canvas.drawRoundRect(r, Ui.dpF(getContext(), 8f), Ui.dpF(getContext(), 8f), p);
-                r.set(pad + Ui.dpF(getContext(), 7f), Ui.dpF(getContext(), 29f),
-                        pad + Ui.dpF(getContext(), 36f), Ui.dpF(getContext(), 37f));
-                p.setColor(dark ? 0xFFD0BCFF : 0xFF6750A4);
-                canvas.drawRoundRect(r, Ui.dpF(getContext(), 4f), Ui.dpF(getContext(), 4f), p);
-
-                // 下方两张扁平卡
-                float y2 = Ui.dpF(getContext(), 49f);
-                float cw = (w - pad * 2f - Ui.dpF(getContext(), 6f)) * 0.5f;
-                for (int i = 0; i < 2; i++) {
-                    float left = pad + i * (cw + Ui.dpF(getContext(), 6f));
-                    r.set(left, y2, left + cw, y2 + Ui.dpF(getContext(), 17f));
-                    p.setColor(dark ? 0xFF23202A : 0xFFF2ECF8);
-                    canvas.drawRoundRect(r, Ui.dpF(getContext(), 8f), Ui.dpF(getContext(), 8f), p);
-                }
-
-                // 贴底 M3 导航栏
-                float navH = Ui.dpF(getContext(), 15f);
-                p.setColor(dark ? 0xFF1F1C26 : 0xFFF3EDF7);
-                canvas.drawRect(0f, h - navH, w, h, p);
-                r.set(pad + Ui.dpF(getContext(), 4f), h - navH + Ui.dpF(getContext(), 3.5f),
-                        pad + Ui.dpF(getContext(), 26f), h - Ui.dpF(getContext(), 3.5f));
-                p.setColor(dark ? 0xFF4A4458 : 0xFFE8DEF8);
-                canvas.drawRoundRect(r, navH / 2f, navH / 2f, p);
-            }
-            canvas.restore();
-        }
     }
 }

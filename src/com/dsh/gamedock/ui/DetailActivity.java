@@ -101,7 +101,7 @@ public final class DetailActivity extends Activity {
         android.widget.FrameLayout windowRoot = new android.widget.FrameLayout(this);
         android.widget.FrameLayout shell = new android.widget.FrameLayout(this);
         final android.view.View surface = new android.view.View(this);
-        Ui.applyWindowBackdrop(surface, theme);
+        surface.setBackgroundColor(theme.surface);
         shell.addView(surface, new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout root = Ui.column(this);
@@ -119,7 +119,7 @@ public final class DetailActivity extends Activity {
         sceneRoot = shell;
 
         topBar = new FrameLayout(this);
-        Ui.applyHeaderSurface(topBar, theme);
+        topBar.setBackgroundColor(theme.surface);
         root.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56)));
 
@@ -1425,9 +1425,7 @@ public final class DetailActivity extends Activity {
                     firstGroup = false;
 
                     LinearLayout groupCard = Ui.column(this);
-                    groupCard.setBackground(Ui.rounded(this,
-                            Theme.alpha(theme.surfaceContainerHigh, theme.liquidGlass ? 0.62f : 1f),
-                            M3E.SHAPE_L));
+                    groupCard.setBackground(Ui.rounded(this, theme.surfaceContainerHigh, M3E.SHAPE_L));
                     groupCard.setPadding(Ui.dp(this, 12), Ui.dp(this, 4),
                             Ui.dp(this, 12), Ui.dp(this, 4));
                     for (int i = 0; i < dayRows.size(); i++) {

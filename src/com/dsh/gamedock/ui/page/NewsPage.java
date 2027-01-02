@@ -163,7 +163,7 @@ public final class NewsPage extends FrameLayout {
         this.fixedGame = initialGame == null ? "" : initialGame.trim();
         this.selectedGame = this.fixedGame;
 
-        setBackgroundColor(theme.liquidGlass ? android.graphics.Color.TRANSPARENT : theme.surface);
+        setBackgroundColor(theme.surface);
 
         // 0. 全屏沉浸式滚动信息流
         scroll = new ScrollView(ctx);
@@ -178,7 +178,7 @@ public final class NewsPage extends FrameLayout {
 
         // 1. 顶部渐隐遮罩（覆盖悬浮控制行 + 筛选芯片行）
         topScrim = new View(ctx);
-        topScrim.setBackground(makeVerticalScrim(theme.surface, true, theme.liquidGlass));
+        topScrim.setBackground(makeVerticalScrim(theme.surface, true));
         topScrim.setClickable(false);
         topScrim.setFocusable(false);
         A11y.decorative(topScrim);
@@ -204,17 +204,11 @@ public final class NewsPage extends FrameLayout {
         leftLp.leftMargin = Ui.dp(ctx, 16);
         topRow.addView(leftBtn, leftLp);
 
-        // 居中悬浮状态胶囊：点击平滑回顶；液态玻璃模式下支持实时 AGSL 光学折射
-        if (theme.liquidGlass) {
-            GlassPillFrame glassPill = new GlassPillFrame(ctx, theme, M3E.SHAPE_FULL);
-            glassPill.attachBackdrop(scroll);
-            centerPill = glassPill;
-        } else {
-            centerPill = new FrameLayout(ctx);
-            centerPill.setBackground(floatingSurfaceDrawable(M3E.SHAPE_FULL));
-            centerPill.setElevation(Ui.dp(ctx, 2));
-            centerPill.setClipToOutline(true);
-        }
+        // 居中悬浮状态胶囊：点击平滑回顶
+        centerPill = new FrameLayout(ctx);
+        centerPill.setBackground(floatingSurfaceDrawable(M3E.SHAPE_FULL));
+        centerPill.setElevation(Ui.dp(ctx, 2));
+        centerPill.setClipToOutline(true);
         Ui.setRipple(centerPill, theme, M3E.SHAPE_FULL);
         centerPill.setClickable(true);
         centerPill.setFocusable(true);
@@ -274,7 +268,7 @@ public final class NewsPage extends FrameLayout {
 
         // 3. 底部轻微渐隐遮罩
         bottomScrim = new View(ctx);
-        bottomScrim.setBackground(makeVerticalScrim(theme.surface, false, theme.liquidGlass));
+        bottomScrim.setBackground(makeVerticalScrim(theme.surface, false));
         bottomScrim.setClickable(false);
         bottomScrim.setFocusable(false);
         A11y.decorative(bottomScrim);
@@ -446,26 +440,16 @@ public final class NewsPage extends FrameLayout {
     // ------------------------------------------------------------------
 
     private Drawable floatingSurfaceDrawable(float radiusDp) {
-        if (theme.liquidGlass) {
-            return com.dsh.gamedock.ui.theme.LiquidGlass.pillDrawable(ctx, theme, radiusDp);
-        }
         int bg = Theme.alpha(theme.surfaceContainerHigh, theme.dark ? 0.90f : 0.95f);
         int stroke = Theme.alpha(theme.outlineVariant, theme.dark ? 0.42f : 0.65f);
         return Ui.roundedStroke(ctx, bg, radiusDp, stroke, 0.5f);
     }
 
     private FrameLayout makeFloatingCircleButton(int iconRes, String desc, OnClickListener listener) {
-        FrameLayout box;
-        if (theme.liquidGlass) {
-            GlassPillFrame glassBtn = new GlassPillFrame(ctx, theme, M3E.SHAPE_FULL);
-            glassBtn.attachBackdrop(scroll);
-            box = glassBtn;
-        } else {
-            box = new FrameLayout(ctx);
-            box.setBackground(floatingSurfaceDrawable(M3E.SHAPE_FULL));
-            box.setElevation(Ui.dp(ctx, 2));
-            box.setClipToOutline(true);
-        }
+        FrameLayout box = new FrameLayout(ctx);
+        box.setBackground(floatingSurfaceDrawable(M3E.SHAPE_FULL));
+        box.setElevation(Ui.dp(ctx, 2));
+        box.setClipToOutline(true);
         box.setForeground(Ui.circleRipple(theme, theme.onSurface));
         box.setClickable(true);
         box.setFocusable(true);
@@ -481,9 +465,9 @@ public final class NewsPage extends FrameLayout {
         return box;
     }
 
-    private static Drawable makeVerticalScrim(int surfaceColor, boolean topDown, boolean liquidGlass) {
-        int solid = Theme.alpha(surfaceColor, liquidGlass ? (topDown ? 0.90f : 0.48f) : 1f);
-        int mid = Theme.alpha(surfaceColor, liquidGlass ? (topDown ? 0.46f : 0.16f) : (topDown ? 0.92f : 0.58f));
+    private static Drawable makeVerticalScrim(int surfaceColor, boolean topDown) {
+        int solid = Theme.alpha(surfaceColor, 1f);
+        int mid = Theme.alpha(surfaceColor, topDown ? 0.92f : 0.58f);
         int clear = Theme.alpha(surfaceColor, 0f);
         GradientDrawable gd = new GradientDrawable(
                 topDown ? GradientDrawable.Orientation.TOP_BOTTOM
@@ -491,49 +475,6 @@ public final class NewsPage extends FrameLayout {
                 new int[]{solid, mid, clear});
         gd.setGradientType(GradientDrawable.LINEAR_GRADIENT);
         return gd;
-    }
-
-    /** Miuix 顶部悬浮玻璃胶囊（PuredThinGlass 20dp 实时模糊 + Small EdgeStroke BlendMode.PLUS 边缘光）。 */
-    private static final class GlassPillFrame extends FrameLayout {
-        private final com.dsh.gamedock.ui.theme.LiquidGlass.BackdropLens lens;
-
-        GlassPillFrame(Context context, Theme theme, float radiusDp) {
-            super(context);
-            this.lens = new com.dsh.gamedock.ui.theme.LiquidGlass.BackdropLens(
-                    this, theme, radiusDp, com.dsh.gamedock.ui.theme.LiquidGlass.Preset.SMALL_PILL);
-            com.dsh.gamedock.ui.theme.LiquidGlass.applySoftElevation(this, theme, radiusDp, 3f);
-            setWillNotDraw(false);
-        }
-
-        void attachBackdrop(View source) {
-            lens.setSource(source);
-        }
-
-        @Override
-        public void setPressed(boolean pressed) {
-            super.setPressed(pressed);
-            if (getWidth() > 0 && getHeight() > 0) {
-                lens.setTouchLight(getWidth() * 0.5f, getHeight() * 0.5f, pressed ? 0.85f : 0f);
-            }
-        }
-
-        @Override
-        protected void onAttachedToWindow() {
-            super.onAttachedToWindow();
-            lens.onAttachedToWindow();
-        }
-
-        @Override
-        protected void onDetachedFromWindow() {
-            lens.onDetachedFromWindow();
-            super.onDetachedFromWindow();
-        }
-
-        @Override
-        protected void onDraw(android.graphics.Canvas canvas) {
-            lens.draw(canvas);
-            super.onDraw(canvas);
-        }
     }
 
     private static final class ChipHolder {
@@ -758,10 +699,7 @@ public final class NewsPage extends FrameLayout {
 
             if (active) {
                 ch.label.setTextColor(theme.onPrimary);
-                int activeBg = theme.liquidGlass
-                        ? Theme.alpha(theme.primary, 0.90f)
-                        : theme.primary;
-                ch.root.setBackground(Ui.rounded(ctx, activeBg, M3E.SHAPE_FULL));
+                ch.root.setBackground(Ui.rounded(ctx, theme.primary, M3E.SHAPE_FULL));
                 Ui.setRipple(ch.root, theme.onPrimary, M3E.SHAPE_FULL);
             } else {
                 ch.label.setTextColor(theme.onSurfaceVariant);

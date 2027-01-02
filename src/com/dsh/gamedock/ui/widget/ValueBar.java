@@ -151,29 +151,10 @@ public final class ValueBar extends View {
         super.onDraw(canvas);
         float w = getWidth();
         float h = getHeight();
-        float cy = h / 2f;
-        float fraction = (value - min) / (max - min);
-
-        if (theme.liquidGlass) {
-            // 官方 compose-miuix-ui/miuix Slider.kt 风格：纯净胶囊滑条（sliderBackground + primary 实心填充）
-            float pad = 2f * density;
-            float trackH = 22f * density;
-            float r = trackH / 2f;
-            rect.set(pad, cy - r, w - pad, cy + r);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(theme.dark ? 0x26FFFFFF : 0x0F000000);
-            canvas.drawRoundRect(rect, r, r, paint);
-
-            float avail = Math.max(trackH, w - 2f * pad);
-            float fillRight = pad + trackH + (avail - trackH) * fraction;
-            rect.set(pad, cy - r, fillRight, cy + r);
-            paint.setColor(theme.primary);
-            canvas.drawRoundRect(rect, r, r, paint);
-            return;
-        }
-
         float pad = 10f * density;
         float trackH = 4f * density;
+        float cy = h / 2f;
+        float fraction = (value - min) / (max - min);
         float thumbR = 8f * density;
 
         rect.set(pad, cy - trackH / 2f, w - pad, cy + trackH / 2f);
@@ -213,7 +194,7 @@ public final class ValueBar extends View {
 
     private void update(float x) {
         stopAnimation();
-        float pad = (theme.liquidGlass ? 11f : 10f) * density;
+        float pad = 10f * density;
         float w = Math.max(1, getWidth() - 2 * pad);
         float fraction = Math.max(0f, Math.min(1f, (x - pad) / w));
         float next = snap(min + fraction * (max - min));
